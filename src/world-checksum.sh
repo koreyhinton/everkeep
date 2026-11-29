@@ -15,6 +15,8 @@ cat << EOF
         ${!world}.next_id,
         ${!world}.objectives[0],
         ${!world}.objectives[1],
+        ${!world}.rng as u32,
+        (${!world}.rng >> 32) as u32,
     ];
     for ${v}unit in ${!world}.units.iter() {
         ${v}words.extend([
@@ -26,6 +28,13 @@ cat << EOF
             ${v}unit.target.y.to_bits(),
             ${v}unit.path.len() as u32,
             ${v}unit.builds.map_or(u32::MAX, |id| id),
+            ${v}unit.kind as u32,
+            ${v}unit.tool as u32,
+            ${v}unit.home.map_or(u32::MAX, |id| id),
+            ${v}unit.chore as u32,
+            ${v}unit.timer,
+            ${v}unit.carrying as u32,
+            ${v}unit.tribute,
         ]);
         for ${v}point in ${v}unit.path.iter() {
             ${v}words.extend([${v}point.x.to_bits(), ${v}point.y.to_bits()]);
@@ -39,6 +48,16 @@ cat << EOF
             ${v}building.pos.y.to_bits(),
             ${v}building.built,
             ${v}building.training,
+            ${v}building.variant as u32,
+        ]);
+    }
+    for ${v}prop in ${!world}.props.iter() {
+        ${v}words.extend([
+            ${v}prop.kind as u32,
+            ${v}prop.pos.x.to_bits(),
+            ${v}prop.pos.y.to_bits(),
+            ${v}prop.house,
+            ${v}prop.variant as u32,
         ]);
     }
     for ${v}word in ${v}words {

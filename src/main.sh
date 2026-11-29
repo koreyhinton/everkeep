@@ -55,6 +55,12 @@ export ${v}apply_Buildings=world.buildings
 export ${v}apply_Gold=world.gold
 export ${v}apply_NextId=world.next_id
 export ${v}apply_Grid=world.grid
+export ${v}apply_Props=world.props
+export ${v}apply_Rng=world.rng
+export ${v}vill_Units=world.units
+export ${v}vill_Buildings=world.buildings
+export ${v}vill_Props=world.props
+export ${v}vill_Gold=world.gold
 export ${v}path_Grid=world.grid
 export ${v}path_Start=path_start
 export ${v}path_Goal=path_goal
@@ -70,6 +76,7 @@ export ${v}bld_Units=world.units
 export ${v}bld_Buildings=world.buildings
 export ${v}bld_Grid=world.grid
 export ${v}bld_NextId=world.next_id
+export ${v}bld_Rng=world.rng
 export ${v}obj_Units=world.units
 export ${v}obj_Buildings=world.buildings
 export ${v}obj_Objectives=world.objectives
@@ -112,7 +119,9 @@ export ${v}ground_View=world.view
 export ${v}world_Units=world.units
 export ${v}world_Buildings=world.buildings
 export ${v}world_View=world.view
-export ${v}world_HallTextures=resources.hall_textures
+export ${v}world_BuildingTextures=resources.building_textures
+export ${v}world_Props=world.props
+export ${v}world_PropTextures=resources.prop_textures
 export ${v}world_PawnTextures=resources.pawn_textures
 export ${v}world_Tiles=DEFAULT_MAP.tiles
 export ${v}world_TreeTextures=resources.tree_textures
@@ -130,7 +139,7 @@ export ${v}fogdraw_View=world.view
 export ${v}fogdraw_FogImage=fog_image
 export ${v}fogdraw_FogTexture=fog_texture
 export ${v}ghost_Placing=world.placing
-export ${v}ghost_HallTexture=resources.hall_textures[world.me]
+export ${v}ghost_BuildingTextures=resources.building_textures[world.me]
 export ${v}dragbox_DragStart=world.drag_start
 export ${v}minimap_Units=world.units
 export ${v}minimap_Buildings=world.buildings
@@ -203,8 +212,9 @@ cat << EOF
     }
 
     struct Resources {
-        pawn_textures: [[Texture2D; 3]; 2],
-        hall_textures: [Texture2D; 2],
+        pawn_textures: Vec<Vec<Texture2D>>,     // per owner, then PAWN_SHEETS
+        building_textures: Vec<Vec<Texture2D>>, // per owner, then [Castle, House1-3]
+        prop_textures: Vec<Texture2D>,          // gold stones 1-6, then the sheep
         bar_textures: [Texture2D; 2],
         paper_texture: Texture2D,
         tree_textures: [Texture2D; 4],
@@ -213,16 +223,11 @@ cat << EOF
     }
 
     struct ResourceCoroutines {
-        blue_idle_co: Coroutine<Result<Texture2D, Error>>,
-        blue_run_co: Coroutine<Result<Texture2D, Error>>,
-        red_idle_co: Coroutine<Result<Texture2D, Error>>,
-        red_run_co: Coroutine<Result<Texture2D, Error>>,
-        blue_hammer_co: Coroutine<Result<Texture2D, Error>>,
-        red_hammer_co: Coroutine<Result<Texture2D, Error>>,
+        pawn_cos: Vec<Vec<Coroutine<Result<Texture2D, Error>>>>,
+        building_cos: Vec<Vec<Coroutine<Result<Texture2D, Error>>>>,
+        prop_cos: Vec<Coroutine<Result<Texture2D, Error>>>,
         bar_cos: [Coroutine<Result<Texture2D, Error>>; 2],
         paper_co: Coroutine<Result<Texture2D, Error>>,
-        blue_hall_co: Coroutine<Result<Texture2D, Error>>,
-        red_hall_co: Coroutine<Result<Texture2D, Error>>,
         grass_co: Coroutine<Result<Texture2D, Error>>,
         tree_cos: [Coroutine<Result<Texture2D, Error>>; 4],
     }
@@ -236,6 +241,7 @@ cat << EOF
         let mut world = World {
             units: vec![],
             buildings: vec![],
+            props: vec![],
             gold: [START_GOLD; 2],
             me: 0,
             placing: None,
@@ -247,6 +253,7 @@ cat << EOF
             grid: PathGrid { w: 0, h: 0, blocked: vec![] },
             explored: vec![],
             objectives_open: false,
+            rng: 0,
         };
 
         // lockstep: offline games run the same turns, confirmed locally
@@ -274,26 +281,11 @@ cat << EOF
 
         ` ./resources-load-async-loop.sh ${v}res_ `
 
-        let idle_animation = Animation {
-            id: "idle".to_string(),
-            row: 0,
-            frames: 8,
-            fps: 10.0,
-        };
-
-        let run_animation = Animation {
-            id: "run".to_string(),
-            row: 0,
-            frames: 6,
-            fps: 10.0,
-        };
-
-        let hammer_animation = Animation {
-            id: "hammer".to_string(),
-            row: 0,
-            frames: 3,
-            fps: 8.0,
-        };
+        // one animation per pawn sheet (PAWN_SHEETS); pawn_sheet picks a unit's
+        let pawn_animations: Vec<Animation> = PAWN_SHEETS
+            .iter()
+            .map(|(sheet, frames)| Animation { id: sheet.to_string(), row: 0, frames: *frames, fps: 10.0 })
+            .collect();
 
         // one sprite per unit, in step with world.units (units are never removed)
         let mut pawn_sprites: Vec<AnimatedSprite> = vec![];
@@ -509,6 +501,8 @@ cat << EOF
                                 for player in 0..2usize {
                                     ` ./apply-commands.sh ${v}apply_ `
                                 }
+                                // villagers go about their rounds (and pay)
+                                ` ./update-villagers.sh ${v}vill_ `
                                 // new orders (or a new hall in the way): find
                                 // those units' paths, in unit order
                                 for unit_i in 0..world.units.len() {
@@ -550,27 +544,21 @@ cat << EOF
 
                 ` ./update-scroll.sh ${v}scroll_ `
 
-                // animate each unit's sprite: hammer while building, run while
-                // walking, idle otherwise
+                // animate each unit's sprite, on the sheet pawn_sheet picks
+                // (working, carrying, running or idle, with its tool)
                 while pawn_sprites.len() < world.units.len() {
                     pawn_sprites.push(AnimatedSprite {
                         w: 192.0,
                         h: 192.0,
                         frame: 0,
                         frame_time: 0.0,
-                        animation: &idle_animation,
+                        animation: &pawn_animations[0],
                         last_animation_id: String::new(),
                         paint_frame: None,
                     });
                 }
                 for (unit, pawn_sprite) in world.units.iter_mut().zip(pawn_sprites.iter_mut()) {
-                    pawn_sprite.animation = if unit.working {
-                        &hammer_animation
-                    } else if unit.running {
-                        &run_animation
-                    } else {
-                        &idle_animation
-                    };
+                    pawn_sprite.animation = &pawn_animations[pawn_sheet(unit)];
                     pawn_sprite.frame_time += t;
                     ` ${ORC_ANIMATE}/snippets/macroquad/animate-sprite.sh ${v}anim_ `
                     ` ./update-unit-frame.sh ${v}frame_ `

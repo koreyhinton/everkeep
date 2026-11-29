@@ -95,7 +95,7 @@ tests_for() {
     case "$1" in
         src/apply-commands.sh | src/update-units.sh | src/update-buildings.sh | src/world-reset.sh | \
             src/world-checksum.sh | src/apply-path.sh | src/update-objectives.sh | src/net-recv.sh | \
-            src/net-turn-msg.sh) echo lockstep ;;
+            src/net-turn-msg.sh | src/update-villagers.sh) echo lockstep ;;
         src/update-unit-frame.sh) echo draw_unit ;;
         src/draw-world.sh) echo draw_unit drag_select rts_flow ;;
         src/update-select.sh) echo drag_select rts_flow ;;
@@ -111,7 +111,7 @@ for snippet in hud-layout update-hud update-placement update-select update-order
     apply-commands update-units update-scroll draw-world draw-placement draw-minimap \
     draw-hud update-unit-frame world-reset world-checksum net-recv net-turn-msg \
     update-objectives draw-objectives draw-drag-box update-minimap-view apply-path \
-    update-fog draw-fog update-quests update-buildings hud-buttons draw-preamble; do
+    update-fog draw-fog update-quests update-buildings hud-buttons draw-preamble update-villagers; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
 mutant missing "orc websockets not wired in" "orc-env.sh build-web.sh src/main.sh" '/ORC_WS/d'
@@ -213,7 +213,7 @@ mutant bug "a hall is built without the gold" src/apply-commands.sh \
 mutant bug "halls can overlap" src/apply-commands.sh \
     's/if !\${v}blocked && /if /'
 mutant bug "a player can move the other player's units" src/apply-commands.sh \
-    's/ && \${v}unit\.owner == \${!player} {/ {/'
+    's/ \&\& \${v}unit\.owner == \${!player} \&\& \${v}unit\.selectable() {/ \&\& ${v}unit.selectable() {/'
 mutant bug "a player can train at the other player's hall" src/apply-commands.sh \
     '/\&\& \${v}building\.owner == \${!player}$/d'
 # (no "positions aren't clamped" mutant: since pathfinding, it can't be
@@ -253,11 +253,11 @@ mutant bug "builders stay builders once it's finished" src/update-buildings.sh \
 mutant bug "a pawn trains at once" src/apply-commands.sh \
     's/\${v}building\.training = PAWN_TRAIN_TICKS;/${v}building.training = 1;/'
 mutant bug "a hall trains while it's busy" src/apply-commands.sh \
-    '/\&\& \${v}building\.training == 0;/d; s/\&\& \${v}building\.finished()$/\&\& ${v}building.finished();/'
+    '/\&\& \${v}building\.training == 0;/d; /BuildingKind::MainHall$/{n;s/finished()$/finished();/}'
 mutant bug "an unfinished hall trains" src/apply-commands.sh \
     '/\&\& \${v}building\.finished()$/d'
 mutant bug "a building takes the other player's pawns" src/apply-commands.sh \
-    's/unit\.id == \*\${v}id \&\& unit\.owner == \${!player})/unit.id == *${v}id)/'
+    's/unit\.id == \*\${v}id \&\& unit\.owner == \${!player} \&\& /unit.id == *${v}id \&\& /'
 mutant bug "a building goes up without a pawn" src/apply-commands.sh \
     's/ \&\& !\${v}builders\.is_empty()//'
 mutant bug "a Move keeps a pawn building" src/apply-commands.sh \
@@ -265,7 +265,7 @@ mutant bug "a Move keeps a pawn building" src/apply-commands.sh \
 mutant bug "a Move onto the site doesn't send pawns back to build" src/apply-commands.sh \
     's/\${v}unit\.builds = \${v}site;/${v}unit.builds = None;/'
 mutant bug "the offline rival's hall starts unfinished" src/world-reset.sh \
-    's/built: HALL_BUILD_TICKS, \/\/ already standing/built: 0,/'
+    's/\${v}hall\.built = HALL_BUILD_TICKS; \/\/ already standing/let _ = ();/'
 mutant bug "an unfinished hall counts as built" src/update-objectives.sh \
     's/ \&\& building\.owner == \${v}player \&\& building\.finished())/ \&\& building.owner == ${v}player)/'
 mutant bug "the checksum ignores building and training" src/world-checksum.sh \
@@ -278,8 +278,8 @@ mutant bug "the progress bar shows over the rival's buildings" src/draw-world.sh
     's/filter(|building| building\.owner == \${!me})/filter(|_| true)/'
 mutant bug "an unfinished building is drawn solid" src/draw-world.sh \
     's/let \${v}tint = if .*;/let ${v}tint = WHITE;/'
-mutant bug "a working pawn doesn't hammer" src/draw-world.sh \
-    's/if \${v}unit\.working { 2 }/if false { 2 }/'
+mutant bug "a working pawn doesn't hammer" src/models.sh \
+    's/^        if unit\.working {$/        if false {/' draw_unit
 
 # ---- the preamble ----
 mutant bug "the preamble doesn't wrap" src/draw-preamble.sh \
@@ -288,6 +288,102 @@ mutant bug "the preamble drops each paragraph's last line" src/draw-preamble.sh 
     '/^            if !\${v}line\.is_empty() {$/{n;d}'
 mutant bug "the preamble runs off a small screen" src/draw-preamble.sh \
     's/let \${v}panel_w = (screen_width() - 32\.0)\.min(720\.0);/let ${v}panel_w = 720.0;/'
+
+# ---- the village ----
+mutant bug "a house goes up without a hall" src/apply-commands.sh \
+    's/ \&\& \${v}needs_met \&\& / \&\& /'
+mutant bug "a house's yard needn't be clear" src/models.sh \
+    's/BuildingKind::House => HOUSE_YARD,/BuildingKind::House => HOUSE_HITBOX,/' "lockstep"
+mutant bug "every house gets the same picture" src/apply-commands.sh \
+    's/\${v}building\.variant = (next_random(\&mut \${!rng}) % 3) as u8;/${v}building.variant = 0;/'
+mutant bug "the yard isn't shuffled" src/apply-commands.sh \
+    '/\${v}slots\.swap(\${v}i, \${v}j);/d'
+mutant bug "a yard's tree and gold stone don't block the ground" src/apply-commands.sh \
+    's/if \${v}prop\.blocks() {/if false {/'
+mutant bug "a yard's sheep blocks the ground" src/models.sh \
+    's/self\.kind != PropKind::Sheep/true/' "lockstep"
+mutant bug "a house sells more than three villagers" src/apply-commands.sh \
+    's/ \&\& \${v}living < HOUSE_VILLAGERS;/;/'
+mutant bug "a busy house sells a villager" src/apply-commands.sh \
+    '/\&\& \${v}building\.training == 0$/d'
+mutant bug "an unfinished house sells a villager" src/apply-commands.sh \
+    '/BuildingKind::House$/{n;d}'
+mutant bug "a villager is free" src/apply-commands.sh \
+    '/-= VILLAGER_COST;/d'
+mutant bug "villagers can be moved" src/apply-commands.sh \
+    's/ \&\& \${v}unit\.selectable() {/ {/'
+mutant bug "villagers can be sent to build" src/apply-commands.sh \
+    's/ \&\& unit\.selectable());/);/'
+mutant bug "a house trains pawns" src/update-buildings.sh \
+    's/if \${v}kind == UnitKind::Villager {/if false {/'
+mutant bug "every villager gets the same tool" src/update-buildings.sh \
+    's/TOOLS\[(next_random(\&mut \${!rng}) % TOOLS\.len() as u64) as usize\]/TOOLS[0]/'
+mutant bug "a villager has no house" src/update-buildings.sh \
+    's/\${v}unit\.home = Some(\${v}from);/${v}unit.home = None;/'
+mutant bug "a villager's work is cleared every tick" src/update-buildings.sh \
+    's/if \${v}unit\.kind == UnitKind::Pawn {/if true {/'
+mutant bug "villagers never pay tribute" src/update-villagers.sh \
+    's/\${!gold}\[\${v}unit\.owner\] += TRIBUTE;/let _ = ();/'
+mutant bug "villagers pay tribute every turn" src/update-villagers.sh \
+    's/\${v}unit\.tribute = TRIBUTE_TURNS;/${v}unit.tribute = 1;/'
+mutant bug "a villager with no house pays" src/update-villagers.sh \
+    's/None => continue,/None => { ${!gold}[${v}unit.owner] += TRIBUTE; continue }/'
+mutant bug "villagers never go to work" src/update-villagers.sh \
+    's/\${v}unit\.chore = Chore::ToWork;/let _ = ();/'
+mutant bug "a pickaxe works the tree" src/update-villagers.sh \
+    's/Tool::Pickaxe => PropKind::Gold,/Tool::Pickaxe => PropKind::Tree,/'
+mutant bug "villagers work facing away" src/update-villagers.sh \
+    's/\${v}unit\.flip = \${v}thing\.x < \${v}unit\.pos\.x;/${v}unit.flip = true;/'
+mutant bug "villagers carry nothing home" src/update-villagers.sh \
+    's/\${v}unit\.carrying = \${v}unit\.tool != Tool::Hammer;/${v}unit.carrying = false;/'
+mutant bug "a hammer carries a load home" src/update-villagers.sh \
+    's/ != Tool::Hammer;/ != Tool::None;/'
+mutant bug "villagers keep working on the way home" src/update-villagers.sh \
+    's/^                    \${v}unit\.working = false;$/                    let _ = ();/'
+mutant bug "villagers never rest" src/update-villagers.sh \
+    's/\${v}unit\.chore = Chore::Resting;/let _ = ();/'
+mutant bug "an unfinished house counts as built" src/update-objectives.sh \
+    's/building\.kind == BuildingKind::House \&\& building\.owner == \${v}player \&\& building\.finished()/building.kind == BuildingKind::House \&\& building.owner == ${v}player/'
+mutant bug "buying a villager doesn't count" src/update-objectives.sh \
+    's/\${!objectives}\[\${v}player\] |= OBJ_BUY_VILLAGER;/let _ = ();/'
+mutant bug "the rival's villager counts" src/update-objectives.sh \
+    's/unit\.kind == UnitKind::Villager \&\& unit\.owner == \${v}player/unit.kind == UnitKind::Villager/'
+mutant bug "the checksum ignores the rng" src/world-checksum.sh \
+    '/\${!world}\.rng/d'
+mutant bug "the checksum ignores the props" src/world-checksum.sh \
+    's/\${v}prop\.pos\.x\.to_bits(),/0,/'
+mutant bug "the checksum ignores a house's picture" src/world-checksum.sh \
+    '/\${v}building\.variant as u32,/d'
+mutant bug "the checksum ignores villagers" src/world-checksum.sh \
+    '/\${v}unit\.\(tool\|chore\|carrying\|tribute\)/d'
+mutant bug "Build Village House needs no hall" src/hud-buttons.sh \
+    's/ \&\& \${v}needs_met,/,/'
+mutant bug "a full house sells villagers" src/hud-buttons.sh \
+    's/ \&\& \${v}living < HOUSE_VILLAGERS,/,/'
+mutant bug "Buy Villager isn't greyed out while training" src/hud-buttons.sh \
+    's/ \&\& \${v}house\.training == 0 \&\& / \&\& /'
+mutant bug "Buy Villager shows on an unfinished house" src/hud-buttons.sh \
+    's/building\.kind == BuildingKind::House \&\& building\.finished()/building.kind == BuildingKind::House/'
+mutant bug "Buy Villager orders nothing" src/update-hud.sh \
+    's/=> \${!outbox}\.push(Command::BuyVillager { house: \${v}house }),/=> {}/'
+mutant bug "the HUD doesn't count villagers" src/draw-hud.sh \
+    's/\${v}building\.kind\.label(), \${v}living, HOUSE_VILLAGERS/${v}building.kind.label(), 0, HOUSE_VILLAGERS/'
+mutant bug "a drag selects villagers" src/update-select.sh \
+    's/ \&\& \${v}hit \&\& \${v}unit\.selectable();/ \&\& ${v}hit;/'
+mutant bug "a click selects a villager" src/update-select.sh \
+    's/ \&\& \${v}unit\.selectable() {/ {/'
+mutant bug "a yard's props aren't drawn" src/draw-world.sh \
+    's/if \${v}shown {/if false {/'
+mutant bug "a rival's yard is drawn before it's seen" src/draw-world.sh \
+    's/(building\.owner == \${!me} || building\.seen)/true/'
+mutant bug "every house draws House1" src/models.sh \
+    's/BuildingKind::House => 1 + (variant as usize % 3),/BuildingKind::House => 1,/' "rts_flow"
+mutant bug "a working villager doesn't use its tool" src/models.sh \
+    's/^                Tool::Pickaxe => 13,$/                Tool::Pickaxe => 2,/' "draw_unit"
+mutant bug "a villager's load isn't drawn" src/models.sh \
+    's/} else if unit\.carrying {/} else if false {/' "draw_unit"
+mutant bug "a villager doesn't hold its tool" src/models.sh \
+    's/} else if tool > 0 {/} else if false {/' "draw_unit"
 
 # ---- objectives ----
 mutant bug "a player's own hall counts as the rival's" src/update-objectives.sh \
@@ -398,8 +494,8 @@ mutant bug "the minimap has no fog" src/draw-minimap.sh \
 # ---- drawing ----
 mutant bug "selection rects ignore the view" src/draw-world.sh \
     's/ - \${v}pad - \${!view}\.\([xy]\),/ - ${v}pad,/'
-mutant bug "running units draw the idle sheet" src/draw-world.sh \
-    's/} else { \${v}unit\.running as usize }/} else { 0 }/'
+mutant bug "running units draw the idle sheet" src/models.sh \
+    's/^            unit\.running as usize$/            0/' draw_unit
 mutant bug "every unit draws in blue" src/draw-world.sh \
     's/pawn_textures}\[\${v}unit\.owner\.min(1)\]/pawn_textures}[0]/'
 mutant bug "units ignore flip" src/draw-world.sh \

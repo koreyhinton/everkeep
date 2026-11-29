@@ -7,8 +7,8 @@
 # only if the sim is deterministic: the same seed and the same commands on
 # the same turns must give the same world on every machine. These tests run
 # the game's sim steps (world-reset, apply-commands, find-path and
-# apply-path, update-units, update-buildings, update-objectives,
-# world-checksum) the way
+# apply-path, update-villagers, update-units, update-buildings,
+# update-objectives, world-checksum) the way
 # main.sh's tick loop does, and check the rules that keep a command from the
 # network from cheating or crashing the sim, and units out of trees and
 # halls. They
@@ -32,6 +32,12 @@ export ${v}apply_Buildings=world.buildings
 export ${v}apply_Gold=world.gold
 export ${v}apply_NextId=world.next_id
 export ${v}apply_Grid=world.grid
+export ${v}apply_Props=world.props
+export ${v}apply_Rng=world.rng
+export ${v}vill_Units=world.units
+export ${v}vill_Buildings=world.buildings
+export ${v}vill_Props=world.props
+export ${v}vill_Gold=world.gold
 export ${v}path_Grid=world.grid
 export ${v}path_Start=path_start
 export ${v}path_Goal=path_goal
@@ -47,6 +53,7 @@ export ${v}bld_Units=world.units
 export ${v}bld_Buildings=world.buildings
 export ${v}bld_Grid=world.grid
 export ${v}bld_NextId=world.next_id
+export ${v}bld_Rng=world.rng
 export ${v}obj_Units=world.units
 export ${v}obj_Buildings=world.buildings
 export ${v}obj_Objectives=world.objectives
@@ -89,6 +96,7 @@ fn new_world(players: u32, seed: u64) -> World {
     let mut world = World {
         units: vec![],
         buildings: vec![],
+        props: vec![],
         gold: [START_GOLD; 2],
         me: 0,
         placing: None,
@@ -100,6 +108,7 @@ fn new_world(players: u32, seed: u64) -> World {
         grid: PathGrid { w: 0, h: 0, blocked: vec![] },
         explored: vec![],
         objectives_open: false,
+        rng: 0,
     };
     ` ./world-reset.sh ${v}reset_ `
     world
@@ -125,6 +134,7 @@ fn run_turns_watching(
             for player in 0..2usize {
                 ` ./apply-commands.sh ${v}apply_ `
             }
+            ` ./update-villagers.sh ${v}vill_ `
             for unit_i in 0..world.units.len() {
                 if world.units[unit_i].repath {
                     let unit_pos = world.units[unit_i].pos;
@@ -158,20 +168,18 @@ fn place(x: i32, y: i32, pawns: &[u32]) -> Command {
 // puts up the offline rival's: for tests about something other than building
 // it (its id is the world's next_id)
 fn finished_hall(world: &mut World, owner: usize, pos: Vec2) -> u32 {
+    finished(world, owner, BuildingKind::MainHall, pos)
+}
+
+// a finished building of owner's, with no yard: its id is the world's next_id
+fn finished(world: &mut World, owner: usize, kind: BuildingKind, pos: Vec2) -> u32 {
     let id = world.next_id;
-    world.buildings.push(Building {
-        id,
-        owner,
-        kind: BuildingKind::MainHall,
-        pos,
-        hitbox: HALL_HITBOX,
-        selected: false,
-        seen: false,
-        built: HALL_BUILD_TICKS,
-        training: 0,
-    });
+    let mut building = Building::new(id, owner, kind, pos);
+    building.built = kind.build_ticks();
+    world.buildings.push(building);
     world.next_id += 1;
-    let rect = Rect::new(pos.x + HALL_HITBOX.x, pos.y + HALL_HITBOX.y, HALL_HITBOX.w, HALL_HITBOX.h);
+    let hitbox = kind.hitbox();
+    let rect = Rect::new(pos.x + hitbox.x, pos.y + hitbox.y, hitbox.w, hitbox.h);
     for cy in (rect.y / CELL).floor() as usize..(rect.bottom() / CELL).ceil() as usize {
         for cx in (rect.x / CELL).floor() as usize..(rect.right() / CELL).ceil() as usize {
             world.grid.blocked[cy * world.grid.w + cx] = true;
@@ -676,6 +684,282 @@ fn the_checksum_covers_building_and_training() {
     assert_ne!(checksum_of(&changed), before, "a unit's building isn't in the checksum");
 }
 
+// ---- the village ----
+
+// an order to build a village house at (x, y), by these pawns
+fn place_house(x: i32, y: i32, pawns: &[u32]) -> Command {
+    Command::PlaceBuilding { kind: BuildingKind::House, x, y, pawns: pawns.to_vec() }
+}
+
+// player 0's orders on turn 0
+fn orders(commands: Vec<Command>) -> BTreeMap<u32, [Vec<Command>; 2]> {
+    let mut confirmed = BTreeMap::new();
+    confirmed.insert(0, [commands, vec![]]);
+    confirmed
+}
+
+const HOUSE_AT: Vec2 = Vec2::new(1600.0, 1200.0);
+
+// offline, with player 0's finished hall at (1000, 1200) and a house (with
+// its yard) placed at HOUSE_AT by pawn 0, then finished; the house's id
+fn village(seed: u64) -> (World, u32) {
+    let mut world = new_world(1, seed);
+    finished_hall(&mut world, 0, vec2(1000.0, 1200.0));
+    run_turns(&mut world, orders(vec![place_house(HOUSE_AT.x as i32, HOUSE_AT.y as i32, &[0])]), 1);
+    let house = world.buildings.iter_mut().find(|building| building.kind == BuildingKind::House).expect("the house wasn't placed");
+    house.built = HOUSE_BUILD_TICKS;
+    let id = house.id;
+    (world, id)
+}
+
+// runs turns until house has a new villager (buying one first), and returns it
+fn buy_villager(world: &mut World, house: u32) -> usize {
+    let before = world.units.len();
+    run_turns(world, orders(vec![Command::BuyVillager { house }]), VILLAGER_TRAIN_TICKS / TICKS_PER_TURN + 1);
+    assert_eq!(world.units.len(), before + 1, "no villager came out of the house");
+    world.units.len() - 1
+}
+
+// a village house needs a finished main hall of the player's own
+#[test]
+fn a_house_needs_a_finished_main_hall() {
+    let mut world = new_world(2, 7);
+    let at = (1600, 1200);
+    run_turns(&mut world, orders(vec![place_house(at.0, at.1, &[0])]), 1);
+    assert!(world.buildings.is_empty(), "a house went up without a hall");
+    // the rival's finished hall doesn't count, nor an unfinished one
+    finished_hall(&mut world, 1, vec2(2400.0, 1800.0));
+    let mine = finished_hall(&mut world, 0, vec2(1000.0, 1200.0));
+    let hall = world.buildings.iter_mut().find(|building| building.id == mine).unwrap();
+    hall.built = 0;
+    run_turns(&mut world, orders(vec![place_house(at.0, at.1, &[0])]), 1);
+    assert_eq!(world.buildings.len(), 2, "a house went up without a finished hall of the player's");
+    assert_eq!(world.gold[0], START_GOLD);
+    world.buildings.iter_mut().find(|building| building.id == mine).unwrap().built = HALL_BUILD_TICKS;
+    run_turns(&mut world, orders(vec![place_house(at.0, at.1, &[0])]), 1);
+    assert_eq!(world.buildings.len(), 3, "the house didn't go up with a finished hall");
+    assert_eq!(world.gold[0], START_GOLD - HOUSE_COST);
+}
+
+// a house comes with a yard: a tree, a gold stone and a sheep in three of
+// its slots; the tree and the stone block the ground, the sheep doesn't
+#[test]
+fn a_house_gets_a_yard_with_a_tree_gold_and_a_sheep() {
+    let (world, house) = village(7);
+    let building = world.buildings.iter().find(|building| building.id == house).unwrap();
+    assert!(building.variant < 3, "house picture {} isn't House1-3", building.variant);
+    assert_eq!(world.props.len(), 3);
+    let kinds: Vec<PropKind> = world.props.iter().map(|prop| prop.kind).collect();
+    assert_eq!(kinds, [PropKind::Tree, PropKind::Gold, PropKind::Sheep]);
+    let mut slots = vec![];
+    for prop in world.props.iter() {
+        assert_eq!(prop.house, house);
+        let slot = YARD_SLOTS.iter().position(|slot| HOUSE_AT + *slot == prop.pos);
+        assert!(slot.is_some(), "{:?} at {:?} isn't in a yard slot", prop.kind, prop.pos);
+        slots.push(slot);
+        let base = prop.pos - vec2(0.0, 8.0);
+        assert_eq!(blocked_at(&world, base), prop.kind != PropKind::Sheep, "{:?}'s ground blocked: {}", prop.kind, blocked_at(&world, base));
+    }
+    slots.sort();
+    slots.dedup();
+    assert_eq!(slots.len(), 3, "two props share a slot");
+    assert!(matches!(world.props[0].variant, 2 | 3), "the tree isn't Tree3 or Tree4");
+    assert!(world.props[1].variant < 6, "the gold stone isn't one of six");
+}
+
+// a house needs its whole yard clear: next to the trees along the map's
+// edge, where a hall would fit, it doesn't go up
+#[test]
+fn a_house_needs_a_clear_yard() {
+    let mut world = new_world(1, 7);
+    finished_hall(&mut world, 0, vec2(2000.0, 1200.0));
+    // there the edge's trees reach x = 128; the house's footprint starts at
+    // 236, but its yard at 108
+    run_turns(&mut world, orders(vec![place_house(300, 1200, &[0])]), 1);
+    assert!(world.buildings.iter().all(|building| building.kind != BuildingKind::House), "a house went up with trees in its yard");
+    assert!(world.props.is_empty());
+    assert_eq!(world.gold[0], START_GOLD);
+    run_turns(&mut world, orders(vec![place(300, 1200, &[0])]), 1);
+    assert_eq!(world.buildings.len(), 3, "a hall should fit there");
+}
+
+// a house's picture and yard come from the seed: the same on every machine
+// with the same seed, and not the same for every seed
+#[test]
+fn a_houses_picture_and_yard_follow_the_seed() {
+    let layout = |world: &World| {
+        let house = world.buildings.iter().find(|building| building.kind == BuildingKind::House).unwrap();
+        (house.variant, world.props.iter().map(|prop| (prop.pos, prop.variant)).collect::<Vec<_>>())
+    };
+    let (a, _) = village(3);
+    let (b, _) = village(3);
+    assert_eq!(layout(&a), layout(&b), "the same seed gave different houses");
+    assert_eq!(checksum_of(&a), checksum_of(&b));
+    // each pick varies on its own: the picture, which slots the props take,
+    // and a new villager's tool
+    let mut pictures = vec![];
+    let mut slots = vec![];
+    let mut tools = vec![];
+    for seed in 0..12 {
+        let (mut world, house) = village(seed);
+        pictures.push(world.buildings.iter().find(|building| building.id == house).unwrap().variant);
+        slots.push(world.props.iter().map(|prop| prop.pos - HOUSE_AT).collect::<Vec<_>>());
+        let i = buy_villager(&mut world, house);
+        tools.push(world.units[i].tool);
+    }
+    pictures.dedup();
+    assert!(pictures.len() > 1, "every seed gave the same house picture");
+    assert!(slots.iter().any(|layout| *layout != slots[0]), "every seed laid the yard out the same");
+    assert!(tools.iter().any(|tool| *tool != tools[0]), "every villager got the same tool");
+}
+
+// a finished house sells villagers, one at a time, up to HOUSE_VILLAGERS;
+// each lives there and has a tool
+#[test]
+fn a_house_sells_up_to_three_villagers() {
+    let (mut world, house) = village(7);
+    world.gold[0] = 1000;
+    for n in 1..=HOUSE_VILLAGERS {
+        let i = buy_villager(&mut world, house);
+        // no tribute in this test: only what villagers cost
+        world.units.iter_mut().for_each(|unit| unit.tribute = 1_000_000);
+        let villager = &world.units[i];
+        assert_eq!(villager.kind, UnitKind::Villager);
+        assert_eq!(villager.owner, 0);
+        assert_eq!(villager.home, Some(house));
+        assert_ne!(villager.tool, Tool::None, "the villager has no tool");
+        assert_eq!(world.gold[0], 1000 - n as u32 * VILLAGER_COST);
+    }
+    run_turns(&mut world, orders(vec![Command::BuyVillager { house }]), 60);
+    assert_eq!(world.units.iter().filter(|unit| unit.home == Some(house)).count(), HOUSE_VILLAGERS, "a fourth villager moved in");
+    assert_eq!(world.gold[0], 1000 - 3 * VILLAGER_COST, "a full house took gold");
+
+    // an unfinished house sells none, nor a busy one
+    let (mut world, house) = village(7);
+    world.buildings.iter_mut().find(|building| building.id == house).unwrap().built = 0;
+    run_turns(&mut world, orders(vec![Command::BuyVillager { house }]), 60);
+    assert_eq!(world.units.len(), 1, "an unfinished house sold a villager");
+    let (mut world, house) = village(7);
+    run_turns(&mut world, orders(vec![Command::BuyVillager { house }, Command::BuyVillager { house }]), 1);
+    assert_eq!(world.gold[0], START_GOLD - HOUSE_COST - VILLAGER_COST, "a busy house sold a second villager");
+}
+
+// villagers work on their own: they can't be moved, or sent to build
+#[test]
+fn villagers_take_no_orders() {
+    let (mut world, house) = village(7);
+    let i = buy_villager(&mut world, house);
+    let id = world.units[i].id;
+    run_turns(&mut world, orders(vec![Command::Move { units: vec![id], x: 300, y: 300 }]), 1);
+    assert!(world.units[i].target.distance(vec2(300.0, 300.0)) > 200.0, "a villager was moved");
+    let buildings = world.buildings.len();
+    run_turns(&mut world, orders(vec![place(2400, 1200, &[id])]), 1);
+    assert_eq!(world.buildings.len(), buildings, "a villager was sent to build");
+    assert_eq!(world.units[i].builds, None);
+}
+
+// each tool's round: to its chore (a pickaxe's gold stone, an axe's tree, a
+// knife's sheep, a hammer's house), working it facing it, carrying the load
+// home (a hammer carries nothing), resting, and again
+#[test]
+fn a_villager_works_its_chore_and_carries_the_load_home() {
+    for (tool, works) in [(Tool::Pickaxe, Some(PropKind::Gold)), (Tool::Axe, Some(PropKind::Tree)), (Tool::Knife, Some(PropKind::Sheep)), (Tool::Hammer, None)] {
+        let (mut world, house) = village(7);
+        let i = buy_villager(&mut world, house);
+        world.units[i].tool = tool;
+        let chore_at = match works {
+            Some(kind) => world.props.iter().find(|prop| prop.kind == kind).unwrap().pos,
+            None => HOUSE_AT,
+        };
+        let mut seen = vec![];
+        let mut worked = false;
+        let mut carried = false;
+        run_turns_watching(&mut world, BTreeMap::new(), 300, |world| {
+            let unit = &world.units[i];
+            if seen.last() != Some(&unit.chore) {
+                seen.push(unit.chore);
+            }
+            if unit.working {
+                worked = true;
+                assert!(unit.pos.distance(chore_at) < 140.0, "{tool:?}: working at {:?}, far from its chore at {chore_at:?}", unit.pos);
+                assert_eq!(unit.flip, chore_at.x < unit.pos.x, "{tool:?}: working with its back to its chore");
+                assert_eq!(unit.pos, unit.target, "{tool:?}: working while walking");
+            }
+            if unit.carrying {
+                carried = true;
+                assert_eq!(unit.chore, Chore::ToHome, "{tool:?}: carrying while not headed home");
+            }
+            if unit.chore == Chore::Resting && unit.pos == unit.target {
+                assert!(unit.pos.distance(HOUSE_AT) < 120.0, "{tool:?}: resting away from home, at {:?}", unit.pos);
+            }
+        });
+        assert!(worked, "{tool:?}: the villager never worked");
+        assert_eq!(carried, tool != Tool::Hammer, "{tool:?}: carrying home");
+        let round = [Chore::Resting, Chore::ToWork, Chore::Working, Chore::ToHome];
+        let first = seen.windows(4).position(|w| w == round);
+        assert!(first.is_some(), "{tool:?}: never went through a full round: {seen:?}");
+        assert!(seen.len() >= 8, "{tool:?}: didn't start a second round: {seen:?}");
+    }
+}
+
+// each villager pays TRIBUTE every TRIBUTE_TURNS turns; one whose house is
+// gone pays nothing
+#[test]
+fn villagers_pay_tribute() {
+    let (mut world, house) = village(7);
+    buy_villager(&mut world, house);
+    let i = buy_villager(&mut world, house);
+    let gold = world.gold[0];
+    run_turns(&mut world, BTreeMap::new(), TRIBUTE_TURNS);
+    assert_eq!(world.gold[0], gold + 2 * TRIBUTE, "two villagers didn't each pay once in TRIBUTE_TURNS");
+    world.units[i].home = Some(999);
+    let gold = world.gold[0];
+    run_turns(&mut world, BTreeMap::new(), TRIBUTE_TURNS);
+    assert_eq!(world.gold[0], gold + TRIBUTE, "a villager with no house paid");
+}
+
+// building a house, and buying a villager, complete objectives 3 and 4,
+// for that player only
+#[test]
+fn a_house_and_a_villager_complete_their_objectives() {
+    let (mut world, house) = village(7);
+    world.buildings.iter_mut().find(|building| building.id == house).unwrap().built = 0;
+    run_turns(&mut world, BTreeMap::new(), 1);
+    assert_eq!(world.objectives[0] & OBJ_BUILD_HOUSE, 0, "an unfinished house counted");
+    world.buildings.iter_mut().find(|building| building.id == house).unwrap().built = HOUSE_BUILD_TICKS;
+    run_turns(&mut world, BTreeMap::new(), 1);
+    assert_ne!(world.objectives[0] & OBJ_BUILD_HOUSE, 0, "the finished house didn't count");
+    assert_eq!(world.objectives[0] & OBJ_BUY_VILLAGER, 0, "a villager counted before one was bought");
+    buy_villager(&mut world, house);
+    assert_ne!(world.objectives[0] & OBJ_BUY_VILLAGER, 0, "buying a villager didn't count");
+    assert_eq!(world.objectives[1] & (OBJ_BUILD_HOUSE | OBJ_BUY_VILLAGER), 0, "the rival got player 0's village");
+}
+
+#[test]
+fn the_checksum_covers_the_village() {
+    let (mut world, house) = village(7);
+    let i = buy_villager(&mut world, house);
+    let before = checksum_of(&world);
+    let changes: [(&str, fn(&mut World, usize)); 7] = [
+        ("the rng", |world, _| world.rng ^= 1),
+        ("a prop", |world, _| world.props[0].pos.x += 1.0),
+        ("a house's picture", |world, _| world.buildings.last_mut().unwrap().variant ^= 1),
+        ("a villager's tool", |world, i| world.units[i].tool = if world.units[i].tool == Tool::Axe { Tool::Knife } else { Tool::Axe }),
+        ("a villager's chore", |world, i| world.units[i].chore = if world.units[i].chore == Chore::Working { Chore::ToHome } else { Chore::Working }),
+        ("a villager's load", |world, i| world.units[i].carrying = !world.units[i].carrying),
+        ("a villager's tribute", |world, i| world.units[i].tribute += 1),
+    ];
+    for (what, change) in changes {
+        let (mut changed, house) = village(7);
+        buy_villager(&mut changed, house);
+        assert_eq!(checksum_of(&changed), before);
+        change(&mut changed, i);
+        assert_ne!(checksum_of(&changed), before, "{what} isn't in the checksum");
+    }
+    world.units[i].home = None;
+    assert_ne!(checksum_of(&world), before, "a villager's house isn't in the checksum");
+}
+
 // ---- terrain and pathfinding ----
 
 // whether the cell under a world point is blocked (off the grid counts)
@@ -833,6 +1117,17 @@ fn paths_are_the_same_on_every_machine() {
         assert_eq!(checksum_of(world), sums[i], "the worlds differ after tick {i}");
         i += 1;
     });
+}
+
+#[test]
+fn the_checksum_covers_unit_positions() {
+    let before = checksum_of(&new_world(1, 5));
+    let mut moved = new_world(1, 5);
+    moved.units[0].pos.x += 1.0;
+    assert_ne!(checksum_of(&moved), before, "a unit's position isn't in the checksum");
+    let mut sent = new_world(1, 5);
+    sent.units[0].target.y += 1.0;
+    assert_ne!(checksum_of(&sent), before, "a unit's target isn't in the checksum");
 }
 
 #[test]

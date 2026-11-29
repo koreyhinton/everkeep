@@ -140,6 +140,12 @@ export ${v}apply_Buildings=world.buildings
 export ${v}apply_Gold=world.gold
 export ${v}apply_NextId=world.next_id
 export ${v}apply_Grid=world.grid
+export ${v}apply_Props=world.props
+export ${v}apply_Rng=world.rng
+export ${v}vill_Units=world.units
+export ${v}vill_Buildings=world.buildings
+export ${v}vill_Props=world.props
+export ${v}vill_Gold=world.gold
 export ${v}path_Grid=world.grid
 export ${v}path_Start=path_start
 export ${v}path_Goal=path_goal
@@ -153,6 +159,7 @@ export ${v}bld_Units=world.units
 export ${v}bld_Buildings=world.buildings
 export ${v}bld_Grid=world.grid
 export ${v}bld_NextId=world.next_id
+export ${v}bld_Rng=world.rng
 export ${v}units_Units=world.units
 export ${v}units_DeltaT=t
 export ${v}scroll_Units=world.units
@@ -161,7 +168,9 @@ export ${v}scroll_Me=world.me
 export ${v}world_Units=world.units
 export ${v}world_Buildings=world.buildings
 export ${v}world_View=world.view
-export ${v}world_HallTextures=hall_textures
+export ${v}world_BuildingTextures=hall_textures
+export ${v}world_Props=world.props
+export ${v}world_PropTextures=prop_textures
 export ${v}world_PawnTextures=pawn_textures
 export ${v}world_Tiles=tiles
 export ${v}world_TreeTextures=tree_textures
@@ -179,7 +188,7 @@ export ${v}fogdraw_View=world.view
 export ${v}fogdraw_FogImage=fog_image
 export ${v}fogdraw_FogTexture=fog_texture
 export ${v}ghost_Placing=world.placing
-export ${v}ghost_HallTexture=hall_texture
+export ${v}ghost_BuildingTextures=hall_texture
 export ${v}minimap_Units=world.units
 export ${v}minimap_Buildings=world.buildings
 export ${v}minimap_View=world.view
@@ -232,24 +241,9 @@ impl World {
     fn new() -> World {
         let pos = vec2(150.0, 450.0);
         World {
-            units: vec![Unit {
-                id: 0,
-                owner: 0,
-                pos,
-                target: pos,
-                dir: Vec2::ZERO,
-                speed: UNIT_SPEED,
-                hitbox: UNIT_HITBOX,
-                selected: false,
-                flip: false,
-                running: false,
-                frame: Rect::new(0.0, 0.0, 0.0, 0.0),
-                path: vec![],
-                repath: false,
-                builds: None,
-                working: false,
-            }],
+            units: vec![Unit::new(0, 0, pos)],
             buildings: vec![],
+            props: vec![],
             gold: [START_GOLD; 2],
             me: 0,
             placing: None,
@@ -262,6 +256,7 @@ impl World {
             grid: PathGrid { w: GRID_W, h: GRID_H, blocked: vec![false; GRID_W * GRID_H] },
             explored: vec![false; FOG_W * FOG_H],
             objectives_open: false,
+            rng: 0,
         }
     }
 }
@@ -451,21 +446,38 @@ fn set_camera(_camera: &dyn Camera) {}
 
 fn set_default_camera() {}
 
+// a test name for each pawn sheet (PAWN_SHEETS), such as "red_idle" or
+// "interact_hammer", after a prefix
+fn sheet_names(prefix: &str) -> Vec<String> {
+    PAWN_SHEETS.iter().map(|(sheet, _)| format!("{prefix}{}", sheet.to_lowercase().replace(' ', "_"))).collect()
+}
+
+// building textures per owner, [Castle, House1-3], as "hall", "house1", ...
+fn building_names() -> [[String; 4]; 2] {
+    [
+        ["hall", "house1", "house2", "house3"].map(String::from),
+        ["red_hall", "red_house1", "red_house2", "red_house3"].map(String::from),
+    ]
+}
+
+// the gold stones, then the sheep
+fn prop_names() -> Vec<String> {
+    (1..=6).map(|n| format!("gold{n}")).chain(["sheep".to_string()]).collect()
+}
+
 // ---- one frame of the game ----
 
 fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     MOUSE.with(|mouse| *mouse.borrow_mut() = input);
     let t = get_frame_time();
-    let hall_textures = ["hall".to_string(), "red_hall".to_string()];
+    let hall_textures = building_names();
     let hall_texture = hall_textures[world.me].clone();
+    let prop_textures = prop_names();
     let tree_textures = ["tree1", "tree2", "tree3", "tree4"].map(String::from);
     let tiles: &[&str] = TILES.with(|tiles| *tiles.borrow());
     let mut fog_image = FogImage { bytes: vec![0; FOG_W * FOG_H * 4] };
     let fog_texture = FogTexture;
-    let pawn_textures = [
-        ["pawn".to_string(), "pawn_run".to_string(), "pawn_hammer".to_string()],
-        ["red_pawn".to_string(), "red_pawn_run".to_string(), "red_pawn_hammer".to_string()],
-    ];
+    let pawn_textures = [sheet_names("pawn_"), sheet_names("red_pawn_")];
     let bar_textures = ["bar".to_string(), "bar_fill".to_string()];
 
     // Update
@@ -483,6 +495,8 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     // offline, this frame's orders apply at once (the game's loopback)
     ` ./apply-commands.sh ${v}apply_ `
     world.outbox.clear();
+    // (once a frame here, not once a turn: these tests don't time villagers)
+    ` ./update-villagers.sh ${v}vill_ `
     for unit_i in 0..world.units.len() {
         if world.units[unit_i].repath {
             let unit_pos = world.units[unit_i].pos;
@@ -1321,7 +1335,7 @@ fn the_minimap_shows_trees() {
 
 // a finished hall of this player's, selected
 fn my_hall(id: u32, pos: Vec2) -> Building {
-    Building { id, owner: 0, kind: BuildingKind::MainHall, pos, hitbox: HALL_HITBOX, selected: true, seen: false, built: HALL_BUILD_TICKS, training: 0 }
+    { let mut b = Building::new(id, 0, BuildingKind::MainHall, pos); b.built = HALL_BUILD_TICKS; b.selected = true; b }
 }
 
 // Train Pawn is greyed out (and does nothing) while the hall trains, then
@@ -1375,6 +1389,40 @@ fn a_progress_bar_shows_while_building_or_training() {
     assert!(bars(&frame(&mut world, hover((0.0, 0.0)))).is_empty(), "a bar over the rival's hall");
 }
 
+// a house is drawn with its picture (House1-3, by variant) and its yard's
+// props, back to front; a rival's yard only once its house has been seen
+#[test]
+fn a_house_is_drawn_with_its_yard() {
+    let yard = |world: &mut World, owner: usize, at: Vec2| {
+        let mut house = Building::new(5, owner, BuildingKind::House, at);
+        house.built = HOUSE_BUILD_TICKS;
+        house.variant = 1;
+        world.buildings.push(house);
+        world.props = vec![
+            Prop { kind: PropKind::Tree, pos: at + YARD_SLOTS[0], house: 5, variant: 3 },
+            Prop { kind: PropKind::Gold, pos: at + YARD_SLOTS[1], house: 5, variant: 4 },
+            Prop { kind: PropKind::Sheep, pos: at + YARD_SLOTS[2], house: 5, variant: 0 },
+        ];
+    };
+    let mut world = World::new();
+    yard(&mut world, 0, vec2(600.0, 300.0));
+    let drawn = textures_in(&frame(&mut world, hover((0.0, 0.0))), "world");
+    for texture in ["house2", "tree4", "gold5", "sheep"] {
+        assert!(drawn.contains(&texture.to_string()), "no {texture} drawn: {drawn:?}");
+    }
+    let at = |name: &str| drawn.iter().position(|texture| texture == name).unwrap();
+    assert!(at("house2") < at("sheep"), "the sheep in front of the house was drawn behind it");
+
+    let mut world = World::new();
+    yard(&mut world, 1, vec2(2000.0, 1500.0));
+    world.view = vec2(1700.0, 1300.0);
+    let hidden = textures_in(&frame(&mut world, hover((0.0, 0.0))), "world");
+    assert!(!hidden.iter().any(|texture| texture.starts_with("gold") || texture == "sheep"), "an unseen rival yard was drawn: {hidden:?}");
+    world.buildings[0].seen = true;
+    let seen = textures_in(&frame(&mut world, hover((0.0, 0.0))), "world");
+    assert!(seen.contains(&"red_house2".to_string()) && seen.contains(&"sheep".to_string()), "a seen rival yard wasn't drawn: {seen:?}");
+}
+
 // ---- fog of war ----
 
 // the fog's alpha (0 clear to 255 black) over a world point, as last drawn
@@ -1395,7 +1443,7 @@ fn rival_pawn(id: u32, pos: Vec2) -> Unit {
 }
 
 fn rival_hall(id: u32, pos: Vec2) -> Building {
-    Building { id, owner: 1, kind: BuildingKind::MainHall, pos, hitbox: HALL_HITBOX, selected: false, seen: false, built: HALL_BUILD_TICKS, training: 0 }
+    { let mut b = Building::new(id, 1, BuildingKind::MainHall, pos); b.built = HALL_BUILD_TICKS; b }
 }
 
 fn textures_in(draws: &[Draw], phase: &str) -> Vec<String> {
@@ -1481,7 +1529,7 @@ fn a_rival_hall_is_remembered_once_seen() {
 #[test]
 fn a_hall_clears_the_fog_around_it() {
     let mut world = World::new();
-    let hall = Building { id: 9, owner: 0, kind: BuildingKind::MainHall, pos: vec2(1600.0, 1200.0), hitbox: HALL_HITBOX, selected: false, seen: false, built: HALL_BUILD_TICKS, training: 0 };
+    let hall = { let mut b = Building::new(9, 0, BuildingKind::MainHall, vec2(1600.0, 1200.0)); b.built = HALL_BUILD_TICKS; b };
     world.buildings.push(hall);
     frame(&mut world, hover((0.0, 0.0)));
     // below its footprint, and beside it

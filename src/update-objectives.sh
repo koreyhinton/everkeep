@@ -7,13 +7,23 @@ v=$1
 cat << EOF
 
     // A sim step: check each player's objectives. A player has built a main
-    // hall once they own a finished one.
+    // hall, or a village house, once they own a finished one, and bought a
+    // villager once they have one.
     for ${v}player in 0..2usize {
         if ${!buildings}
             .iter()
             .any(|building| building.kind == BuildingKind::MainHall && building.owner == ${v}player && building.finished())
         {
             ${!objectives}[${v}player] |= OBJ_BUILD_HALL;
+        }
+        if ${!buildings}
+            .iter()
+            .any(|building| building.kind == BuildingKind::House && building.owner == ${v}player && building.finished())
+        {
+            ${!objectives}[${v}player] |= OBJ_BUILD_HOUSE;
+        }
+        if ${!units}.iter().any(|unit| unit.kind == UnitKind::Villager && unit.owner == ${v}player) {
+            ${!objectives}[${v}player] |= OBJ_BUY_VILLAGER;
         }
     }
 

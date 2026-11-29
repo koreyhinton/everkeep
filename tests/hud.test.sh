@@ -67,24 +67,9 @@ cat << EOF
 fn new_world() -> World {
     let pos = vec2(150.0, 450.0);
     World {
-        units: vec![Unit {
-            id: 0,
-            owner: 0,
-            pos,
-            target: pos,
-            dir: Vec2::ZERO,
-            speed: UNIT_SPEED,
-            hitbox: UNIT_HITBOX,
-            selected: false,
-            flip: false,
-            running: false,
-            frame: Rect::new(0.0, 0.0, 0.0, 0.0),
-            path: vec![],
-            repath: false,
-            builds: None,
-            working: false,
-        }],
+        units: vec![Unit::new(0, 0, pos)],
         buildings: vec![],
+        props: vec![],
         gold: [START_GOLD; 2],
         me: 0,
         placing: None,
@@ -96,22 +81,16 @@ fn new_world() -> World {
         grid: PathGrid { w: 0, h: 0, blocked: vec![] },
         explored: vec![],
         objectives_open: false,
+        rng: 0,
     }
 }
 
 // a finished hall of player 0's, selected
 fn my_hall(id: u32) -> Building {
-    Building {
-        id,
-        owner: 0,
-        kind: BuildingKind::MainHall,
-        pos: vec2(600.0, 300.0),
-        hitbox: HALL_HITBOX,
-        selected: true,
-        seen: false,
-        built: HALL_BUILD_TICKS,
-        training: 0,
-    }
+    let mut hall = Building::new(id, 0, BuildingKind::MainHall, vec2(600.0, 300.0));
+    hall.built = HALL_BUILD_TICKS;
+    hall.selected = true;
+    hall
 }
 
 // ---- input and screen stubs ----
@@ -330,5 +309,75 @@ fn the_hud_shows_the_gold_left_and_whats_selected() {
         texts(&look(&mut world)).iter().any(|text| text == "Main Hall (building)"),
         "the HUD doesn't say the hall is going up"
     );
+}
+// a finished house of the player's, selected
+fn my_house(id: u32) -> Building {
+    let mut house = Building::new(id, 0, BuildingKind::House, vec2(1000.0, 300.0));
+    house.built = HOUSE_BUILD_TICKS;
+    house.selected = true;
+    house
+}
+
+// a villager living in house
+fn villager(id: u32, house: u32) -> Unit {
+    let mut unit = Unit::new(id, 0, vec2(1000.0, 330.0));
+    unit.kind = UnitKind::Villager;
+    unit.home = Some(house);
+    unit
+}
+
+// with a pawn selected, Build Village House is greyed out until the player
+// has a finished main hall
+#[test]
+fn build_village_house_needs_a_finished_hall() {
+    let mut world = new_world();
+    world.units[0].selected = true;
+    let draws = look(&mut world);
+    assert!(!enabled(&draws, "Build Village House"), "Build Village House isn't greyed out without a hall");
+    let mut hall = my_hall(1);
+    hall.selected = false;
+    hall.built = 0;
+    world.buildings.push(hall);
+    assert!(!enabled(&look(&mut world), "Build Village House"), "Build Village House isn't greyed out with the hall unfinished");
+    world.buildings[0].owner = 1;
+    world.buildings[0].built = HALL_BUILD_TICKS;
+    assert!(!enabled(&look(&mut world), "Build Village House"), "the rival's hall let this player build a house");
+    world.buildings[0].owner = 0;
+    let draws = look(&mut world);
+    assert!(enabled(&draws, "Build Village House"), "Build Village House is greyed out with a finished hall");
+    click(&mut world, button(&draws, "Build Village House"));
+    assert_eq!(world.placing, Some(BuildingKind::House), "Build Village House didn't start placing a house");
+}
+
+// a selected house offers Buy Villager, greyed out while it trains or once
+// it holds HOUSE_VILLAGERS, and the HUD counts who lives there
+#[test]
+fn a_house_sells_villagers_until_its_full() {
+    let mut world = new_world();
+    world.buildings.push(my_house(5));
+    let draws = look(&mut world);
+    assert!(texts(&draws).iter().any(|text| text == "Village House (0/3 villagers)"), "the HUD doesn't count the villagers: {:?}", texts(&draws));
+    assert!(enabled(&draws, "Buy Villager"));
+    click(&mut world, button(&draws, "Buy Villager"));
+    assert_eq!(world.outbox, vec![Command::BuyVillager { house: 5 }], "Buy Villager didn't order a villager");
+    world.outbox.clear();
+
+    world.buildings[0].training = 10;
+    assert!(!enabled(&look(&mut world), "Buy Villager"), "Buy Villager isn't greyed out while the house trains");
+    world.buildings[0].training = 0;
+    world.gold[0] = VILLAGER_COST - 1;
+    assert!(!enabled(&look(&mut world), "Buy Villager"), "Buy Villager isn't greyed out without the gold");
+    world.gold[0] = START_GOLD;
+    for id in 10..13 {
+        world.units.push(villager(id, 5));
+    }
+    let draws = look(&mut world);
+    assert!(texts(&draws).iter().any(|text| text == "Village House (3/3 villagers)"), "the HUD doesn't count three villagers");
+    assert!(!enabled(&draws, "Buy Villager"), "Buy Villager isn't greyed out in a full house");
+    world.units.pop();
+    assert!(enabled(&look(&mut world), "Buy Villager"), "a house with room is greyed out");
+
+    world.buildings[0].built = 0;
+    assert!(!has_button(&look(&mut world), "Buy Villager"), "Buy Villager shows on a house still going up");
 }
 EOF

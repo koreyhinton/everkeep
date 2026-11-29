@@ -8,28 +8,48 @@ cat << EOF
 
     // the HUD's buttons, from what this player has selected (update-hud.sh
     // clicks them and draw-hud.sh draws them, from this same list):
-    // - their pawns: a Build button for each kind of building
+    // - their pawns: a Build button for each kind of building, greyed out
+    //   until they have the finished building it needs (a house needs a hall)
     // - a finished hall of theirs (and no units): Train Pawn
-    // A button is greyed out without the gold, while placing, or while its
-    // building is busy. They stack up from the HUD's bottom-right corner, two
+    // - a finished house of theirs: Buy Villager, greyed out once it holds
+    //   HOUSE_VILLAGERS
+    // A button is also greyed out without the gold, while placing, or while
+    // its building is busy. They stack up from the HUD's bottom-right corner, two
     // to a column, then into more columns to the left.
     let ${v}pawns = ${!units}.iter().any(|unit| unit.selected && unit.owner == ${!me});
     let ${v}hall = ${!buildings}.iter().find(|building| {
         building.selected && building.owner == ${!me} && building.kind == BuildingKind::MainHall && building.finished()
     });
+    let ${v}house = ${!buildings}.iter().find(|building| {
+        building.selected && building.owner == ${!me} && building.kind == BuildingKind::House && building.finished()
+    });
     let mut ${v}wanted: Vec<(&'static str, HudAction, bool)> = vec![];
     if ${v}pawns {
-        for ${v}kind in [BuildingKind::MainHall] {
-            let ${v}label = match ${v}kind {
-                BuildingKind::MainHall => "Build Main Hall",
+        for ${v}kind in BUILDING_KINDS {
+            let ${v}needs_met = match ${v}kind.needs() {
+                None => true,
+                Some(${v}need) => ${!buildings}.iter().any(|building| {
+                    building.kind == ${v}need && building.owner == ${!me} && building.finished()
+                }),
             };
-            ${v}wanted.push((${v}label, HudAction::Build(${v}kind), ${!gold} >= ${v}kind.cost() && ${!placing}.is_none()));
+            ${v}wanted.push((
+                ${v}kind.build_label(),
+                HudAction::Build(${v}kind),
+                ${!gold} >= ${v}kind.cost() && ${!placing}.is_none() && ${v}needs_met,
+            ));
         }
     } else if let Some(${v}hall) = ${v}hall {
         ${v}wanted.push((
             "Train Pawn",
             HudAction::TrainPawn(${v}hall.id),
             ${!gold} >= PAWN_COST && ${v}hall.training == 0,
+        ));
+    } else if let Some(${v}house) = ${v}house {
+        let ${v}living = ${!units}.iter().filter(|unit| unit.home == Some(${v}house.id)).count();
+        ${v}wanted.push((
+            "Buy Villager",
+            HudAction::BuyVillager(${v}house.id),
+            ${!gold} >= VILLAGER_COST && ${v}house.training == 0 && ${v}living < HOUSE_VILLAGERS,
         ));
     }
     let ${!hud_buttons}: Vec<HudButton> = ${v}wanted

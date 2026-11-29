@@ -15,6 +15,7 @@ cat << EOF
                 match ${v}button.action {
                     HudAction::Build(${v}kind) => ${!placing} = Some(${v}kind),
                     HudAction::TrainPawn(${v}hall) => ${!outbox}.push(Command::TrainPawn { hall: ${v}hall }),
+                    HudAction::BuyVillager(${v}house) => ${!outbox}.push(Command::BuyVillager { house: ${v}house }),
                 }
             }
         }

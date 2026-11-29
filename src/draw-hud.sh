@@ -29,6 +29,9 @@ cat << EOF
     } else if let Some(${v}building) = ${v}building {
         if !${v}building.finished() {
             format!("{} (building)", ${v}building.kind.label())
+        } else if ${v}building.kind == BuildingKind::House {
+            let ${v}living = ${!units}.iter().filter(|unit| unit.home == Some(${v}building.id)).count();
+            format!("{} ({}/{} villagers)", ${v}building.kind.label(), ${v}living, HOUSE_VILLAGERS)
         } else if ${v}building.training > 0 {
             format!("{} (training a pawn)", ${v}building.kind.label())
         } else {

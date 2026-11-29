@@ -22,7 +22,9 @@ export ${v}frame_Sprite=pawn_sprite
 export ${v}world_Units=units
 export ${v}world_Buildings=buildings
 export ${v}world_View=view
-export ${v}world_HallTextures=hall_textures
+export ${v}world_BuildingTextures=hall_textures
+export ${v}world_Props='no_props()'
+export ${v}world_PropTextures='prop_names()'
 export ${v}world_PawnTextures=pawn_textures
 # no map: these tests draw units and buildings, not trees
 export ${v}world_Tiles=NO_TILES
@@ -122,33 +124,35 @@ fn new_sprite(animation: &Animation) -> AnimatedSprite<'_> {
 }
 
 fn new_unit(owner: usize, pos: Vec2, running: bool, flip: bool) -> Unit {
-    Unit {
-        id: 0,
-        owner,
-        pos,
-        target: pos,
-        dir: Vec2::ZERO,
-        speed: UNIT_SPEED,
-        hitbox: UNIT_HITBOX,
-        selected: false,
-        flip,
-        running,
-        frame: Rect::new(0.0, 0.0, 0.0, 0.0),
-        path: vec![],
-        repath: false,
-        builds: None,
-        working: false,
-    }
+    { let mut unit = Unit::new(0, owner, pos); unit.flip = flip; unit.running = running; unit }
 }
 
-fn textures() -> ([String; 2], [[String; 3]; 2]) {
-    (
-        ["hall".to_string(), "red_hall".to_string()],
-        [
-            ["idle".to_string(), "run".to_string(), "hammer".to_string()],
-            ["red_idle".to_string(), "red_run".to_string(), "red_hammer".to_string()],
-        ],
-    )
+
+// a test name for each pawn sheet (PAWN_SHEETS), such as "red_idle" or
+// "interact_hammer", after a prefix
+fn sheet_names(prefix: &str) -> Vec<String> {
+    PAWN_SHEETS.iter().map(|(sheet, _)| format!("{prefix}{}", sheet.to_lowercase().replace(' ', "_"))).collect()
+}
+
+// building textures per owner, [Castle, House1-3], as "hall", "house1", ...
+fn building_names() -> [[String; 4]; 2] {
+    [
+        ["hall", "house1", "house2", "house3"].map(String::from),
+        ["red_hall", "red_house1", "red_house2", "red_house3"].map(String::from),
+    ]
+}
+
+// the gold stones, then the sheep
+fn prop_names() -> Vec<String> {
+    (1..=6).map(|n| format!("gold{n}")).chain(["sheep".to_string()]).collect()
+}
+
+fn no_props() -> Vec<Prop> {
+    vec![]
+}
+
+fn textures() -> ([[String; 4]; 2], [Vec<String>; 2]) {
+    (building_names(), [sheet_names(""), sheet_names("red_")])
 }
 
 // the progress bar's pieces (no building here is in progress)
@@ -259,11 +263,36 @@ fn a_working_unit_draws_the_hammer_sheet() {
     ` ./draw-world.sh ${v}world_ `
 
     assert_eq!(drawn(), vec![Drawn {
-        texture: "red_hammer".to_string(),
+        texture: "red_interact_hammer".to_string(),
         x: 204.0,
         y: 72.0,
         source: Some(Rect::new(0.0, 0.0, 192.0, 192.0)),
         flip_x: false,
     }]);
+}
+// a villager draws the sheet for what it's doing, with its tool: working,
+// carrying its load (running or not), or standing and running with the tool
+#[test]
+fn a_villager_draws_its_tool_and_its_load() {
+    let cases = [
+        (Tool::Pickaxe, true, false, false, "interact_pickaxe"),
+        (Tool::Axe, true, false, false, "interact_axe"),
+        (Tool::Knife, true, false, false, "interact_knife"),
+        (Tool::Hammer, true, false, false, "interact_hammer"),
+        (Tool::Pickaxe, false, true, true, "run_gold"),
+        (Tool::Axe, false, true, false, "idle_wood"),
+        (Tool::Knife, false, true, true, "run_meat"),
+        (Tool::Axe, false, false, false, "idle_axe"),
+        (Tool::Pickaxe, false, false, true, "run_pickaxe"),
+        (Tool::None, false, false, false, "idle"),
+    ];
+    for (tool, working, carrying, running, sheet) in cases {
+        let mut unit = new_unit(0, vec2(300.0, 200.0), running, false);
+        unit.kind = UnitKind::Villager;
+        unit.tool = tool;
+        unit.working = working;
+        unit.carrying = carrying;
+        assert_eq!(sheet_names("")[pawn_sheet(&unit)], sheet, "{tool:?} working {working} carrying {carrying} running {running}");
+    }
 }
 EOF

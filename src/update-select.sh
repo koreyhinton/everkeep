@@ -8,6 +8,7 @@ cat << EOF
 
     // A left click or drag on the map selects this player's units and
     // buildings; units win, so buildings are only selected when no unit is.
+    // Only selectable units count: villagers work on their own.
     // - A drag selects everything it touches: units by hitbox, buildings by
     //   their picture.
     // - A click (moving less than DRAG_THRESHOLD) selects the one thing under
@@ -47,7 +48,7 @@ cat << EOF
                     ${v}unit.hitbox.w,
                     ${v}unit.hitbox.h,
                 );
-                if ${v}unit.owner == ${!me} && ${v}rect.contains(${v}point) && ${v}unit.pos.y >= ${v}front {
+                if ${v}unit.owner == ${!me} && ${v}rect.contains(${v}point) && ${v}unit.pos.y >= ${v}front && ${v}unit.selectable() {
                     ${v}clicked_unit = Some(${v}unit.id);
                     ${v}front = ${v}unit.pos.y;
                 }
@@ -79,7 +80,7 @@ cat << EOF
                 } else {
                     ${v}box.overlaps(&${v}rect)
                 };
-                ${v}unit.selected = ${v}unit.owner == ${!me} && ${v}hit;
+                ${v}unit.selected = ${v}unit.owner == ${!me} && ${v}hit && ${v}unit.selectable();
                 ${v}any_unit = ${v}any_unit || ${v}unit.selected;
             }
 

@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units Buildings Grid NextId
+. ${NSMAP}/bind ${v} Units Buildings Grid NextId Rng
 
 cat << EOF
 
@@ -13,10 +13,14 @@ cat << EOF
     //   owner's units sent to build it (builds) stands still within
     //   BUILD_REACH of its footprint. Those units are working (this tick);
     //   once it's finished, they're free again.
-    // - Training: a building's training counts down, and at 0 a pawn steps
-    //   out just in front of it.
+    // - Training: a building's training counts down, and at 0 what it
+    //   trains steps out just in front of it: a hall's pawn, or a house's
+    //   villager, who lives there and gets a random tool (from Rng).
+    // (A villager's working is its chore's, from update-villagers.sh.)
     for ${v}unit in ${!units}.iter_mut() {
-        ${v}unit.working = false;
+        if ${v}unit.kind == UnitKind::Pawn {
+            ${v}unit.working = false;
+        }
     }
     for ${v}building in ${!buildings}.iter_mut() {
         if !${v}building.finished() {
@@ -53,19 +57,25 @@ cat << EOF
         }
     }
 
-    let mut ${v}spawns: Vec<(usize, Vec2)> = vec![]; // (owner, where it wants to step out)
+    // (owner, where it wants to step out, what, its house if a villager)
+    let mut ${v}spawns: Vec<(usize, Vec2, UnitKind, u32)> = vec![];
     for ${v}building in ${!buildings}.iter_mut() {
         if ${v}building.training > 0 {
             ${v}building.training -= 1;
             if ${v}building.training == 0 {
-                // just in front of the hall, spread a little so pawns
+                // just in front of the building, spread a little so units
                 // trained one after another don't stack
                 let ${v}spread = ((${!next_id} + ${v}spawns.len() as u32) % 5) as f32 - 2.0;
-                ${v}spawns.push((${v}building.owner, ${v}building.pos + vec2(${v}spread * 40.0, 48.0)));
+                ${v}spawns.push((
+                    ${v}building.owner,
+                    ${v}building.pos + vec2(${v}spread * 40.0, 48.0),
+                    ${v}building.kind.trains(),
+                    ${v}building.id,
+                ));
             }
         }
     }
-    for (${v}owner, ${v}want) in ${v}spawns {
+    for (${v}owner, ${v}want, ${v}kind, ${v}from) in ${v}spawns {
         // on the nearest open cell to that spot (by distance, then index),
         // never under a building or in the trees: the spot itself if its
         // cell is open, else that cell's center
@@ -89,23 +99,16 @@ cat << EOF
             }
         }
         if let Some(${v}pos) = ${v}spot {
-            ${!units}.push(Unit {
-                id: ${!next_id},
-                owner: ${v}owner,
-                pos: ${v}pos,
-                target: ${v}pos,
-                dir: Vec2::ZERO,
-                speed: UNIT_SPEED,
-                hitbox: UNIT_HITBOX,
-                selected: false,
-                flip: false,
-                running: false,
-                frame: Rect::new(0.0, 0.0, 0.0, 0.0),
-                path: vec![],
-                repath: false,
-                builds: None,
-                working: false,
-            });
+            let mut ${v}unit = Unit::new(${!next_id}, ${v}owner, ${v}pos);
+            if ${v}kind == UnitKind::Villager {
+                ${v}unit.kind = UnitKind::Villager;
+                ${v}unit.tool = TOOLS[(next_random(&mut ${!rng}) % TOOLS.len() as u64) as usize];
+                ${v}unit.home = Some(${v}from);
+                ${v}unit.chore = Chore::Resting;
+                ${v}unit.timer = REST_TURNS;
+                ${v}unit.tribute = TRIBUTE_TURNS;
+            }
+            ${!units}.push(${v}unit);
             ${!next_id} += 1;
         }
     }

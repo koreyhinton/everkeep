@@ -322,6 +322,21 @@ cat << EOF
                         briefing_online = false;
                         game_state = GameState::Briefing;
                     }
+                    // the menu's buttons: root_ui() holds their drawing until
+                    // next_frame(), so it shows over the ground drawn below
+                    let mut ui = root_ui();
+                    let window = Window::new(
+                        hash!(),
+                        vec2(
+                            screen_width() / 2.0 - window_size.x / 2.0,
+                            screen_height() / 2.0 - window_size.y / 2.0,
+                        ),
+                        window_size,
+                    )
+                    .titlebar(false)
+                    .begin(&mut *ui);
+                    ` ./update-menu.sh ${v}uipress_ `
+                    window.end(&mut *ui);
                 }
                 GameState::Briefing => {
                     let dismissed = is_mouse_button_pressed(MouseButton::Left)
@@ -570,24 +585,17 @@ cat << EOF
                 ` ./update-fog.sh ${v}fog_ `
             }
 
+            // Local: the HUD's buttons for the selection after this frame's
+            // input, for draw-hud.sh to draw (update-hud.sh clicked the ones
+            // drawn last frame)
+            ` ./hud-buttons.sh ${v}hbtndraw_ `
+
             // Draw
             clear_background(BLACK);
             match game_state {
                 GameState::MainMenu => {
+                    // (the menu's buttons come from the update, through root_ui())
                     ` ./draw-ground.sh ${v}ground_ `
-                    let mut ui = root_ui();
-                    let window = Window::new(
-                        hash!(),
-                        vec2(
-                            screen_width() / 2.0 - window_size.x / 2.0,
-                            screen_height() / 2.0 - window_size.y / 2.0,
-                        ),
-                        window_size,
-                    )
-                    .titlebar(false)
-                    .begin(&mut *ui);
-                    ` ./draw-ui.sh ${v}uipress_ `
-                    window.end(&mut *ui);
                 }
                 GameState::Briefing => {
                     ` ./draw-ground.sh ${v}ground_ `
@@ -599,13 +607,23 @@ cat << EOF
                     ` ./draw-fog.sh ${v}fogdraw_ `
                     ` ./draw-placement.sh ${v}ghost_ `
                     ` ./draw-drag-box.sh ${v}dragbox_ `
-                    ` ./hud-buttons.sh ${v}hbtndraw_ `
                     ` ./draw-hud.sh ${v}drawhud_ `
                     ` ./draw-minimap.sh ${v}minimap_ `
                     ` ./draw-objectives.sh ${v}quests_ `
                     if online {
                         ` ./world-checksum.sh ${v}sum_ `
                         ` ./draw-net-status.sh ${v}status_ `
+                    }
+                    if let GameState::Paused = game_state {
+                        let text = if online { "Paused (Escape leaves the match)" } else { "Paused" };
+                        let text_dimensions = measure_text(text, None, 50, 1.0);
+                        draw_text(
+                            text,
+                            screen_width() / 2.0 - text_dimensions.width / 2.0,
+                            screen_height() / 2.0 - text_dimensions.height / 2.0,
+                            50.0,
+                            WHITE,
+                        );
                     }
                 }
                 GameState::Starting | GameState::Joining | GameState::Connecting | GameState::Ended => {
@@ -625,18 +643,6 @@ cat << EOF
                     );
                 }
             }
-            if let GameState::Paused = game_state {
-                let text = if online { "Paused (Escape leaves the match)" } else { "Paused" };
-                let text_dimensions = measure_text(text, None, 50, 1.0);
-                draw_text(
-                    text,
-                    screen_width() / 2.0 - text_dimensions.width / 2.0,
-                    screen_height() / 2.0 - text_dimensions.height / 2.0,
-                    50.0,
-                    WHITE,
-                );
-            }
-
             next_frame().await
         }
     }

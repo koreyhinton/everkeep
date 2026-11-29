@@ -6,6 +6,9 @@ v=$1
 
 cat << EOF
 
+    // the main menu, in the update block: its buttons (macroquad's root_ui,
+    // drawn at next_frame()) start an offline game or join a match, each
+    // after the map's preamble
     ${!ui}.label(vec2(105.0, 20.0), "Main Menu");
     // both show the map's preamble first (GameState::Briefing)
     if ${!ui}.button(vec2(130.0, 90.0), "Play") {

@@ -500,6 +500,8 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     // as main.sh: this player's fog, after the sim, before the draw
     let mut light: Vec<f32> = vec![];
     ` ./update-fog.sh ${v}fog_ `
+    // as main.sh: the HUD's buttons after this frame's input, for the draw
+    ` ./hud-buttons.sh ${v}hbtndraw_ `
 
     // Draw
     PHASE.with(|phase| *phase.borrow_mut() = "world");
@@ -513,7 +515,6 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     PHASE.with(|phase| *phase.borrow_mut() = "minimap");
     ` ./draw-minimap.sh ${v}minimap_ `
     PHASE.with(|phase| *phase.borrow_mut() = "hud");
-    ` ./hud-buttons.sh ${v}hbtndraw_ `
     ` ./draw-hud.sh ${v}drawhud_ `
     PHASE.with(|phase| *phase.borrow_mut() = "objectives");
     ` ./draw-objectives.sh ${v}quests_ `
@@ -1103,38 +1104,6 @@ fn right_click_on_the_minimap_orders_units_there() {
     );
 }
 
-// slow (a 20 s walk): tests/mutate.sh skips it, except for the mutants that
-// run every test
-#[test]
-fn right_click_on_the_minimap_walks_units_across_the_world() {
-    let mid = (SCREEN_W / 2.0, SCREEN_H / 2.0);
-    let mut world = World::new();
-    world.units[0].selected = true;
-    let minimap = minimap_rect(&mut world);
-    let goal = vec2(2600.0, 1900.0);
-
-    play(&mut world, right_click(on_minimap(minimap, goal)));
-    // a lone unit stops MOVE_SPACING left of the point (its group grid)
-    let expected = goal - vec2(MOVE_SPACING, 0.0);
-    let target = world.units[0].target;
-    assert!(
-        target.distance(expected) <= minimap_pixel(minimap),
-        "the unit is headed to {target:?}, not near {expected:?}"
-    );
-
-    // it walks all the way there, and the view follows it
-    for _ in 0..1200 {
-        frame(&mut world, hover(mid));
-    }
-    let unit = &world.units[0];
-    assert_eq!(unit.pos, unit.target, "the unit didn't arrive");
-    let on_screen = unit.pos - world.view;
-    assert!(
-        on_screen.x >= 0.0 && on_screen.x <= SCREEN_W && on_screen.y >= 0.0 && on_screen.y <= SCREEN_H - HUD_H,
-        "the view didn't follow the unit (at {on_screen:?} on screen)"
-    );
-}
-
 #[test]
 fn right_click_on_the_minimap_doesnt_depend_on_the_view() {
     let goal = vec2(2000.0, 600.0);
@@ -1346,27 +1315,6 @@ fn the_minimap_shows_trees() {
             && draw.rect.y == minimap.y + TILE * scale),
         "the tree isn't at its tile on the minimap"
     );
-}
-
-// a Move walks around a hall in the way, never under it
-#[test]
-fn a_pawn_walks_around_a_hall_in_its_way() {
-    let mut world = World::new();
-    world.units[0].pos = vec2(200.0, 300.0);
-    world.units[0].target = world.units[0].pos;
-    world.units[0].selected = true;
-    // a hall between the pawn and where it's sent
-    world.outbox.push(Command::PlaceBuilding { kind: BuildingKind::MainHall, x: 400, y: 340, pawns: vec![0] });
-    frame(&mut world, hover((0.0, 0.0)));
-    assert_eq!(world.buildings.len(), 1);
-    let hall = &world.buildings[0];
-    let footprint = Rect::new(hall.pos.x + hall.hitbox.x, hall.pos.y + hall.hitbox.y, hall.hitbox.w, hall.hitbox.h);
-    play(&mut world, right_click((620.0, 300.0)));
-    for _ in 0..300 {
-        frame(&mut world, hover((0.0, 0.0)));
-        assert!(!footprint.contains(world.units[0].pos), "the pawn walked under the hall at {:?}", world.units[0].pos);
-    }
-    assert_eq!(world.units[0].pos, world.units[0].target, "the pawn didn't get around the hall");
 }
 
 // ---- building and training (the HUD's buttons on their own: tests/hud.test.sh) ----

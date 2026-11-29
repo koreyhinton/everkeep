@@ -88,7 +88,7 @@ mutant() { MT_KINDS+=("$1"); MT_NAMES+=("$2"); MT_FILES+=("$3"); MT_SEDS+=("$4")
 # names its test binaries instead, or "all": every test binary, slow tests
 # included. Those are the integration mutants, caught by the flow tests that
 # play many features together.
-RN_SLOW=(build_a_hall_train_a_pawn_and_move_both_to_a_scrolled_view right_click_on_the_minimap_walks_units_across_the_world)
+RN_SLOW=(build_a_hall_train_a_pawn_and_move_both_to_a_scrolled_view)
 
 # tests_for <file>: the test binaries (tests/<name>.rs) that cover a file
 tests_for() {
@@ -228,6 +228,10 @@ mutant bug "units overshoot instead of stopping at their target" src/update-unit
     '/\${v}unit\.pos = \${v}next;/d'
 mutant bug "the view doesn't scroll right" src/update-scroll.sh \
     '/\${!view}\.x = \${v}unit\.pos\.x - (\${v}map_w - SCROLL_MARGIN);/d' all
+mutant bug "the spawn spots change from game to game on the same seed" src/world-reset.sh \
+    's/let mut \${v}rng: u64 = \${!seed} as u64;/let mut ${v}rng: u64 = ${!seed} as u64 ^ (Box::into_raw(Box::new(0u8)) as u64);/'
+mutant bug "online, player 1 starts with a hall" src/world-reset.sh \
+    's/let \${v}playing = \${v}owner < \${!players} as usize;/let ${v}playing = ${v}owner == 0;/'
 mutant bug "spawn spots aren't shuffled" src/world-reset.sh \
     '/\${v}spots\.swap(/d'
 mutant bug "both players start at the same spawn spot" src/world-reset.sh \
@@ -350,6 +354,10 @@ mutant bug "units ignore their waypoints" src/update-units.sh \
     's/let \${v}next = \${v}unit\.path\.first()\.copied()\.unwrap_or(\${v}unit\.target);/let ${v}next = ${v}unit.target;/'
 mutant bug "the checksum ignores paths" src/world-checksum.sh \
     '/\${v}unit\.path\.len() as u32,/d; /\${v}words\.extend(\[\${v}point\.x/d'
+mutant bug "trees off the screen's top-left are drawn" src/draw-world.sh \
+    '/^ *\&\& \${v}left > -2\.0 \* TILE$/d; /^ *\&\& \${v}bottom > -TILE$/d'
+mutant bug "a unit is drawn before its sprite has a frame" src/draw-world.sh \
+    's/if \${v}unit\.frame\.w > 0\.0 {/if true {/'
 mutant bug "trees aren't drawn" src/draw-world.sh \
     's/if \${v}near {/if false {/'
 mutant bug "trees aren't drawn back to front" src/draw-world.sh \

@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} BuildButton TrainButton Minimap
+. ${NSMAP}/bind ${v} BuildButton TrainButton Minimap QuestsToggle
 
 cat << EOF
 
@@ -10,6 +10,10 @@ cat << EOF
     // clicks them and draw-hud.sh draws them, from these same rects)
     let ${!build_button} = Rect::new(screen_width() - 230.0, screen_height() - 54.0, 220.0, 44.0);
     let ${!train_button} = Rect::new(screen_width() - 230.0, screen_height() - 108.0, 220.0, 44.0);
+    // the quest bubble's open/close toggle, in the bubble's top-right corner
+    // (draw-objectives.sh lines the bubble up with it), below the online
+    // status line
+    let ${!quests_toggle} = Rect::new(screen_width() - 10.0 - 8.0 - 24.0, 64.0 + 8.0, 24.0, 24.0);
     // the minimap: the whole world, scaled to fit the HUD's height, in its
     // bottom-left (draw-minimap.sh draws it; update-orders.sh and
     // update-minimap-view.sh take clicks on it)

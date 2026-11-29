@@ -136,6 +136,15 @@ export ${v}drawhud_BuildButton=build_button
 export ${v}drawhud_TrainButton=train_button
 export ${v}quests_Objectives=world.objectives[world.me]
 export ${v}quests_MapName=DEFAULT_MAP.name
+export ${v}quests_FinalObjective=DEFAULT_MAP.final_objective
+export ${v}quests_Open=world.objectives_open
+export ${v}quests_QuestsToggle=quests_toggle
+export ${v}questsui_QuestsToggle=quests_toggle
+export ${v}questsui_ObjectivesOpen=world.objectives_open
+export ${v}layout_QuestsToggle=quests_toggle
+export ${v}select_QuestsToggle=quests_toggle
+export ${v}place_QuestsToggle=quests_toggle
+export ${v}orders_QuestsToggle=quests_toggle
 
 export ${v}uipress_Ui=ui
 export ${v}uipress_GameState=game_state
@@ -213,6 +222,7 @@ cat << EOF
             objectives: [0; 2],
             grid: PathGrid { w: 0, h: 0, blocked: vec![] },
             explored: vec![],
+            objectives_open: false,
         };
 
         // lockstep: offline games run the same turns, confirmed locally
@@ -342,6 +352,7 @@ cat << EOF
                     }
                     // input only queues orders in world.outbox; the sim applies them on a turn
                     ` ./update-hud.sh ${v}hud_ `
+                    ` ./update-quests.sh ${v}questsui_ `
                     // the click that places a hall doesn't select (selection
                     // runs first, while not placing; placing ends on the press)
                     if world.placing.is_none() {

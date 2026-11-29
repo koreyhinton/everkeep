@@ -33,6 +33,8 @@ export ${v}select_Units=units
 export ${v}select_Buildings=buildings
 export ${v}select_View=view
 export ${v}select_Me=me
+# no quest bubble in this test: a toggle that contains no point
+export ${v}select_QuestsToggle='Rect::new(0.0,0.0,0.0,0.0)'
 export ${v}world_Units=units
 export ${v}world_Buildings=buildings
 export ${v}world_View=view

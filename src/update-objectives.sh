@@ -6,7 +6,18 @@ v=$1
 
 cat << EOF
 
-    // A sim step: check each player's objectives. A player finds the rival's
+    // A sim step: check each player's objectives. A player has built a main
+    // hall once they own one.
+    for ${v}player in 0..2usize {
+        if ${!buildings}
+            .iter()
+            .any(|building| building.kind == BuildingKind::MainHall && building.owner == ${v}player)
+        {
+            ${!objectives}[${v}player] |= OBJ_BUILD_HALL;
+        }
+    }
+
+    // A player finds the rival's
     // main hall when it comes into their sight: within SIGHT_RANGE of one of
     // their units (from its feet) or buildings (from its footprint), measured
     // to the hall's footprint, as update-fog.sh draws it. Units and buildings

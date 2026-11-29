@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} DragStart Units Buildings View Me
+. ${NSMAP}/bind ${v} DragStart Units Buildings View Me QuestsToggle
 
 cat << EOF
 
@@ -12,11 +12,12 @@ cat << EOF
     //   their picture.
     // - A click (moving less than DRAG_THRESHOLD) selects the one thing under
     //   the mouse, the one drawn in front (lowest feet), or nothing.
-    // A press on the HUD starts neither, so clicking a button keeps the
-    // selection.
+    // A press on the HUD or the quest bubble's toggle starts neither, so
+    // clicking a button keeps the selection.
     if is_mouse_button_pressed(MouseButton::Left) {
         let (${v}mouse_x, ${v}mouse_y) = mouse_position();
-        if ${v}mouse_y < screen_height() - HUD_H {
+        let ${v}on_toggle = ${!quests_toggle}.contains(vec2(${v}mouse_x, ${v}mouse_y));
+        if ${v}mouse_y < screen_height() - HUD_H && !${v}on_toggle {
             ${!drag_start} = Some(vec2(${v}mouse_x, ${v}mouse_y));
         }
     }

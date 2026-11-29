@@ -2,16 +2,17 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units View Outbox Me Minimap
+. ${NSMAP}/bind ${v} Units View Outbox Me Minimap QuestsToggle
 
 cat << EOF
 
     // a right press on the map, or on the minimap, orders this player's
-    // selected units there (on the minimap, to the world point it shows)
+    // selected units there (on the minimap, to the world point it shows).
+    // A press on the quest bubble's toggle doesn't.
     if is_mouse_button_pressed(MouseButton::Right) {
         let (${v}mouse_x, ${v}mouse_y) = mouse_position();
         let ${v}mouse = vec2(${v}mouse_x, ${v}mouse_y);
-        let ${v}on_map = ${v}mouse_y < screen_height() - HUD_H;
+        let ${v}on_map = ${v}mouse_y < screen_height() - HUD_H && !${!quests_toggle}.contains(${v}mouse);
         let ${v}on_minimap = ${!minimap}.contains(${v}mouse);
         let ${v}at = if ${v}on_minimap {
             (${v}mouse - ${!minimap}.point()) * (WORLD_W / ${!minimap}.w)

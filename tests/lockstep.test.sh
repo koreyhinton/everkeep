@@ -94,6 +94,7 @@ fn new_world(players: u32, seed: u64) -> World {
         objectives: [0; 2],
         grid: PathGrid { w: 0, h: 0, blocked: vec![] },
         explored: vec![],
+        objectives_open: false,
     };
     ` ./world-reset.sh ${v}reset_ `
     world
@@ -351,14 +352,14 @@ fn walking_to_the_rival_hall_completes_the_objective() {
     run_turns(&mut world, BTreeMap::new(), 150);
     assert_eq!(world.units[0].pos, world.units[0].target, "the pawn didn't arrive");
     assert_ne!(world.objectives[0] & OBJ_FIND_RIVAL_HALL, 0, "walking to the rival hall didn't find it");
-    assert_eq!(world.objectives[1], 0, "the rival found its own hall");
+    assert_eq!(world.objectives[1] & OBJ_FIND_RIVAL_HALL, 0, "the rival found its own hall");
 }
 
 #[test]
 fn far_away_doesnt_complete() {
     let mut world = new_world(1, 7);
     run_turns(&mut world, BTreeMap::new(), 20);
-    assert_eq!(world.objectives, [0, 0]);
+    assert_eq!(world.objectives, [0, OBJ_BUILD_HALL]);
 }
 
 // a Move that puts a lone unit at x (its group grid puts the first unit
@@ -383,7 +384,7 @@ fn the_objective_needs_a_unit_within_sight_range() {
         assert_eq!(world.units[0].pos, world.units[0].target, "seed {seed}: the pawn didn't arrive");
         run_turns(&mut world, move_to(edge + side * (SIGHT_RANGE + 20.0), y), 60);
         assert_eq!(world.units[0].pos, world.units[0].target, "seed {seed}: the pawn didn't arrive");
-        assert_eq!(world.objectives[0], 0, "seed {seed}: found the hall from outside sight range");
+        assert_eq!(world.objectives[0] & OBJ_FIND_RIVAL_HALL, 0, "seed {seed}: found the hall from outside sight range");
         // then step inside it
         run_turns(&mut world, move_to(edge + side * (SIGHT_RANGE - 20.0), y), 20);
         assert_ne!(
@@ -403,7 +404,7 @@ fn own_hall_doesnt_count() {
     confirmed.insert(0, [vec![Command::PlaceHall { x: inward(p0.x, 200.0), y: p0.y as i32 }], vec![]]);
     run_turns(&mut world, confirmed, 10);
     assert_eq!(world.buildings.len(), 1);
-    assert_eq!(world.objectives, [0, 0], "a player found their own hall");
+    assert_eq!(world.objectives, [OBJ_BUILD_HALL, 0], "a player found their own hall");
 }
 
 #[test]
@@ -419,7 +420,7 @@ fn the_objective_is_lockstep() {
     let checksum_before = checksum_of(&a);
     run_turns(&mut a, confirmed.clone(), 200);
     run_turns(&mut b, confirmed, 200);
-    assert_eq!(a.objectives, [0, OBJ_FIND_RIVAL_HALL], "only player 1 should have found a hall");
+    assert_eq!(a.objectives, [OBJ_BUILD_HALL, OBJ_FIND_RIVAL_HALL], "only player 1 should have found a hall");
     assert_eq!(a.objectives, b.objectives);
     assert_eq!(checksum_of(&a), checksum_of(&b));
     assert_ne!(checksum_of(&a), checksum_before);
@@ -443,7 +444,25 @@ fn a_hall_finds_the_rival_hall_in_its_sight() {
     for unit in a.units.iter() {
         assert!(unit.pos.distance(vec2(1800.0, 1150.0)) > 600.0, "a pawn is near the halls");
     }
-    assert_eq!(a.objectives, [OBJ_FIND_RIVAL_HALL; 2], "the halls didn't find each other");
+    assert_eq!(a.objectives, [OBJ_FIND_RIVAL_HALL | OBJ_BUILD_HALL; 2], "the halls didn't find each other");
+    assert_eq!(checksum_of(&a), checksum_of(&b));
+}
+
+#[test]
+fn building_a_hall_completes_the_objective_for_its_owner_only() {
+    let mut a = new_world(2, 42);
+    let mut b = new_world(2, 42);
+    run_turns(&mut a, BTreeMap::new(), 5);
+    assert_eq!(a.objectives, [0, 0], "built a hall without building one");
+    let p1 = a.units.iter().find(|unit| unit.owner == 1).unwrap().pos;
+    let mut confirmed = BTreeMap::new();
+    confirmed.insert(0, [vec![], vec![Command::PlaceHall { x: inward(p1.x, 200.0), y: p1.y as i32 }]]);
+    run_turns(&mut a, confirmed.clone(), 5);
+    run_turns(&mut b, BTreeMap::new(), 5);
+    run_turns(&mut b, confirmed, 5);
+    assert_eq!(a.buildings.len(), 1, "the hall wasn't built");
+    assert_eq!(a.objectives[1] & OBJ_BUILD_HALL, OBJ_BUILD_HALL, "building a hall didn't complete the objective");
+    assert_eq!(a.objectives[0] & OBJ_BUILD_HALL, 0, "the rival's hall counts as this player's");
     assert_eq!(checksum_of(&a), checksum_of(&b));
 }
 

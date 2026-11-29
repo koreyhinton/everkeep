@@ -48,7 +48,7 @@ for snippet in hud-layout update-hud update-placement update-select update-order
     apply-commands update-units update-scroll draw-world draw-placement draw-minimap \
     draw-hud update-unit-frame world-reset world-checksum net-recv net-turn-msg \
     update-objectives draw-objectives draw-drag-box update-minimap-view apply-path \
-    update-fog draw-fog; do
+    update-fog draw-fog update-quests; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
 mutant missing "orc websockets not wired in" "orc-env.sh build-web.sh src/main.sh" '/ORC_WS/d'
@@ -89,7 +89,7 @@ mutant bug "the minimap ignores the view" src/draw-minimap.sh \
 mutant bug "buildings are selected along with units" src/update-select.sh \
     's/selected = !\${v}any_unit && /selected = /'
 mutant bug "a press on the HUD starts a drag" src/update-select.sh \
-    's/if \${v}mouse_y < screen_height() - HUD_H {/if true {/'
+    's/if \${v}mouse_y < screen_height() - HUD_H \&\& !\${v}on_toggle {/if !${v}on_toggle {/'
 mutant bug "the other player's units can be selected" src/update-select.sh \
     's/unit\.selected = \${v}unit\.owner == \${!me} && /unit.selected = /'
 mutant bug "a drag only selects units it encloses" src/update-select.sh \
@@ -170,6 +170,24 @@ mutant bug "offline has no rival hall" src/world-reset.sh \
     's/let \${v}playing = .*;/let ${v}playing = true;/'
 mutant bug "the checksum ignores objectives" src/world-checksum.sh \
     '/\${!world}\.objectives\[[01]\],/d'
+mutant bug "building a hall doesn't complete the objective" src/update-objectives.sh \
+    '/\${!objectives}\[\${v}player\] |= OBJ_BUILD_HALL;/d'
+mutant bug "the rival's hall counts as built" src/update-objectives.sh \
+    's/building\.kind == BuildingKind::MainHall \&\& building\.owner == \${v}player/building.kind == BuildingKind::MainHall/'
+mutant bug "the map's final objective isn't listed" src/draw-objectives.sh \
+    's/\.chain(\[(OBJ_MAP_FINAL, \${!final_objective})\])//'
+mutant bug "the quest toggle never opens the bubble" src/update-quests.sh \
+    's/\${!objectives_open} = !\${!objectives_open};/let _ = ();/'
+mutant bug "the closed bubble lists every objective" src/draw-objectives.sh \
+    's/if \${!open} { \${v}all\.clone() }/if true { ${v}all.clone() }/'
+mutant bug "the closed bubble always shows the first objective" src/draw-objectives.sh \
+    's/\.unwrap_or(\${v}all\.len() - 1);/.unwrap_or(0) * 0;/'
+mutant bug "a click on the quest toggle starts a selection" src/update-select.sh \
+    's/ \&\& !\${v}on_toggle {/ {/'
+mutant bug "a click on the quest toggle places a hall" src/update-placement.sh \
+    's/ \&\& !\${v}on_toggle;/;/'
+mutant bug "a right click on the quest toggle moves units" src/update-orders.sh \
+    's/ \&\& !\${!quests_toggle}\.contains(\${v}mouse);/;/'
 mutant bug "the check mark is never drawn" src/draw-objectives.sh \
     's/if \${v}done {/if false {/'
 mutant bug "the map name isn't drawn" src/draw-objectives.sh \

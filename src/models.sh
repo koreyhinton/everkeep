@@ -24,6 +24,8 @@ cat << 'EOF'
     // n-th one, so a map needs at least 2.
     struct Map {
         name: &'static str, // shown above the objectives
+        // the last objective, worded to fit where this map's enemies are
+        final_objective: &'static str,
         spawns: &'static [Vec2],
         // one row of TILE-sized tiles per string, from the world's top-left:
         // 'T' is a tree (blocks walking and building), anything else grass.
@@ -35,6 +37,7 @@ cat << 'EOF'
     // so a hall and its spread fit inside
     const DEFAULT_MAP: Map = Map {
         name: "Winter's Edge",
+        final_objective: "Clear the king's forest",
         spawns: &[
             Vec2::new(500.0, 400.0),                     // top-left
             Vec2::new(WORLD_W - 500.0, 400.0),           // top-right
@@ -126,8 +129,27 @@ cat << 'EOF'
 
     // objectives: each one is a bit in World::objectives
     const OBJ_FIND_RIVAL_HALL: u32 = 1 << 0;
-    // every objective, in the order the quest bubble lists them
-    const OBJECTIVES: [(u32, &str); 1] = [(OBJ_FIND_RIVAL_HALL, "Find the rival's main hall")];
+    const OBJ_BUILD_HALL: u32 = 1 << 1;
+    // the "get to a warrior" flow: listed, but nothing completes these yet
+    const OBJ_BUILD_HOUSE: u32 = 1 << 2;
+    const OBJ_BUY_VILLAGER: u32 = 1 << 3;
+    const OBJ_BUILD_FIELDHOUSE: u32 = 1 << 4;
+    const OBJ_BUILD_BARRACKS: u32 = 1 << 5;
+    const OBJ_TRAIN_WARRIOR: u32 = 1 << 6;
+    // the map's final objective (its text is Map::final_objective); nothing
+    // completes it until there are enemies
+    const OBJ_MAP_FINAL: u32 = 1 << 7;
+    // every objective but the map's final one, in the order the quest bubble
+    // lists them; the bubble adds the map's final objective last
+    const OBJECTIVES: [(u32, &str); 7] = [
+        (OBJ_BUILD_HALL, "Build a main hall"),
+        (OBJ_FIND_RIVAL_HALL, "Find the rival's main hall"),
+        (OBJ_BUILD_HOUSE, "Build a village house"),
+        (OBJ_BUY_VILLAGER, "Purchase a villager"),
+        (OBJ_BUILD_FIELDHOUSE, "Build a training fieldhouse"),
+        (OBJ_BUILD_BARRACKS, "Build a barracks"),
+        (OBJ_TRAIN_WARRIOR, "Train a warrior at the barracks"),
+    ];
 
     // lockstep: 60 sim ticks a second, 6 ticks (100 ms) a turn, and orders run
     // INPUT_DELAY turns after they're given
@@ -170,7 +192,8 @@ cat << 'EOF'
     // Everything the sim changes (units, buildings, gold, next_id, objectives,
     // grid) changes only in the sim snippets, the same way on every player's
     // machine. The rest is this player's own: selection, placing, the drag,
-    // the view, and the fog (explored, and each building's seen).
+    // the view, the fog (explored, and each building's seen), and whether
+    // the quest bubble is open.
     struct World {
         units: Vec<Unit>,
         buildings: Vec<Building>,
@@ -184,6 +207,7 @@ cat << 'EOF'
         objectives: [u32; 2],     // per player: the OBJ_ bits they've completed
         grid: PathGrid,           // GRID_W x GRID_H cells: trees and halls block them
         explored: Vec<bool>,      // FOG_W x FOG_H fog cells this player has seen
+        objectives_open: bool,    // the quest bubble lists every objective, not just the next
     }
 
     // An order. On the wire: {"op":"move","units":[0,1],"x":740,"y":300}.

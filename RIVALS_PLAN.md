@@ -1,0 +1,197 @@
+# Rivals plan
+
+Get the free pack's buildings and units in order before the enemies come (see
+`ENEMIES_PLAN.md`). Both players are lords of smaller keeps who pay tribute to
+the same king. They don't fight each other; they compete on score.
+
+## Skipped: building the keep on high ground
+
+The free pack's tilemaps (`Terrain/Tileset/Tilemap_color*.png`) have cliffs and
+stairs, but the ground today is one grass tile drawn under the whole view.
+High ground would need all of this:
+
+- an elevation layer in `Map`
+- cliff edges picked to match the tiles around them
+- stairs as the only way between levels, in the pathfinding grid
+- a placement check
+
+That's a feature of its own, so it's skipped for now. It could come back later
+as its own branch. If it does, each map's spawn would put the starting pawn some
+distance from its high ground, and the player would have to find the high ground
+and walk the pawn there to build the keep.
+
+Without high ground, every building, the keep included, can go anywhere that
+isn't blocked (by trees, buildings, units or the world's edge).
+
+## Tech tree
+
+Player-controlled units are the **pawn** (builder) and the **warrior**.
+**Villagers** and **archers** are like NPCs: the player buys them, but can't
+select them or give them orders.
+
+```
+pawn ─builds─▶ keep (main hall) ─▶ keep lvl 2 (1 archer on top) ─▶ keep lvl 3 (2 archers)
+                 │                     ▲
+                 ├─▶ training fieldhouse ─upgrade─▶ upgraded fieldhouse (archer inside)
+                 │        │                            │
+                 │        └─▶ barracks ─trains─▶ warrior
+                 │                                     │
+                 ├─▶ tower ─────────── man with archer ◀┘  (guard tower)
+                 │
+                 └─▶ village house ─buys─▶ villager
+```
+
+- **Keep (main hall):** free pack `Castle.png`. A pawn has to build it, so a pawn
+  must be selected for the Build buttons to show.
+- **Training fieldhouse:** `Archery.png`. Needs a keep.
+- **Upgraded training fieldhouse:** the same building with an archer drawn
+  inside or on it, since the pack has no upgraded sprite.
+- **Barracks:** `Barracks.png`. Needs a training fieldhouse.
+- **Warrior:** `Warrior/`. Trained at a barracks. It's expensive, so it takes
+  several villagers' tribute to afford.
+- **Tower:** `Tower.png`. Needs a keep.
+- **Guard tower:** a tower manned with an archer on top. It needs the tower
+  itself and an upgraded training fieldhouse.
+- **Keep level 2:** one archer on top. Needs a keep and an upgraded training
+  fieldhouse.
+- **Keep level 3:** two archers on top. Needs keep level 2.
+- **Village house:** `House1`, `House2` or `House3`, picked at random. Placing
+  one also scatters sheep, gold stones and trees around it.
+- **Villager:** bought at a village house. It's a pawn with a random tool:
+  - pickaxe: mines the gold stones
+  - axe: chops the trees
+  - knife: tends the sheep (meat)
+  - hammer: repairs around the house
+
+  Villagers walk between the house and their work, carrying gold, wood or
+  meat. These resources aren't tracked. Only the villager counts: each one pays
+  the lord tribute (gold every so often) for protection.
+
+Archers on keeps, towers and fieldhouses are only drawn for now. They shoot once
+there are enemies.
+
+### Building and training take time
+
+- **Buildings:** placing a building sends the selected pawn to the site. The
+  building goes up once the pawn gets there and finishes building it. The site
+  is reserved (blocked, and the gold is spent) from the moment it's placed.
+- **Units, villagers and upgrades** (fieldhouse upgrade, manning a tower, keep
+  levels) also take time. Each building works on one thing at a time.
+  - Should a building queue several orders? Suggest no to start: the button
+    stays greyed out while the building is busy.
+- **Progress:** a bar over the building, from the pack's
+  `UI Elements/UI Elements/Bars/SmallBar_Base.png` and `SmallBar_Fill.png`. The
+  fill is cropped to how far along it is.
+- **Times** count in sim ticks (`TICK_SECS`), never frame time, so both players
+  finish on the same tick.
+
+### Costs and times (starting numbers, to tune)
+
+| Thing | Gold | Time |
+| --- | --- | --- |
+| Pawn | 50 (today) | 5 s |
+| Keep | 200 (today) | 20 s |
+| Village house | 100 | 10 s |
+| Villager (up to 3 per house) | 75, pays 10 every 10 s | 5 s |
+| Training fieldhouse | 250 | 15 s |
+| Upgrade fieldhouse | 200 | 10 s |
+| Barracks | 300 | 20 s |
+| Warrior | 250 | 15 s |
+| Tower | 150 | 15 s |
+| Man tower (archer) | 100 | 5 s |
+| Keep level 2 | 400 | 20 s |
+| Keep level 3 | 600 | 25 s |
+
+With these numbers, a warrior costs about 1000 gold in prerequisites plus 250,
+against a start of 500. That's what makes villagers necessary.
+
+## Objectives
+
+1. Build a main hall
+2. Find the rival's main hall (done today)
+3. Build a village house
+4. Purchase a villager
+5. Build a training fieldhouse
+6. Build a barracks
+7. Train a warrior at the barracks
+8. *The map's final objective.* On Winter's Edge it's "Clear the king's forest".
+
+Objectives 3–7 are the "get to a warrior" flow. Objective 8's text comes from a
+new `Map` field, so each map can phrase it to fit where its enemies are, for
+example:
+
+- "Fend off the monsters who have breached the outer gates"
+- "Find the wandering beasts and keep your city safe"
+
+This branch only adds the text. Completing objective 8, and the forest itself,
+belong to `ENEMIES_PLAN.md`.
+
+## End-game statistics
+
+Shown for both players side by side:
+
+- villagers protected
+- houses protected
+- monsters killed (0 until enemies exist)
+- city value, according to the king's town appraiser: the gold spent on
+  everything still standing (buildings, upgrades, units), plus 100 per villager
+
+The game ends when the monsters are destroyed or the player is. That needs
+enemies, so this branch only keeps the counts in the sim and shows them on a
+stats screen you can open (or at the end of an offline test).
+
+## Lockstep notes
+
+- Every new order is a `Command`:
+  - `PlaceBuilding { kind, x, y, pawn }`
+  - `Train { building, kind }`
+  - `Upgrade { building }`
+  - `ManTower { tower, from }`
+- All costs, prerequisite checks and spawning happen in `apply-commands.sh`.
+- Random picks (house sprite, villager tool, the resources scattered around a
+  house) need an RNG stored in `World` and included in the checksum.
+  `world-reset.sh`'s `rng` is local today. `HashMap` order and the frame clock
+  must not be used.
+- Villager wandering and tribute run in fixed ticks in the sim, like
+  `update-units.sh`.
+- Sheep, gold stones and trees scattered around a house block the pathfinding
+  grid, the same way map trees do. The house's placement check has to leave
+  room for them.
+- A building's or unit's progress lives in the sim (and the checksum); only the
+  bar is drawn locally.
+- Add a test and a mutant (`tests/mutate.sh`) for each prerequisite, cost and
+  objective.
+
+## Order of work
+
+The PR checklist at the bottom splits the work into PRs, in order.
+
+## Decisions
+
+- **Building is done by a pawn,** which walks to the site and builds over time.
+  Everything else that's bought also takes time, with a progress bar.
+- **Rivals can't attack each other.** Warriors and archers only fight monsters.
+- **The offline rival follows a scripted build order set by each map,** a new
+  `Map` field. It runs as `Command`s through the same sim, at given ticks, so it
+  pays, waits on prerequisites and gets scored like a player. For example, on
+  Winter's Edge: keep, house, villager, ...
+- **A house holds 3 villagers.**
+- **City value** is the gold spent on everything still standing, plus a value
+  per villager (see End-game statistics).
+- **Left out for now:** the Monastery, Monk and Lancer.
+- **Villagers and archers can't be selected or ordered.** Pawns and warriors
+  can, like pawns today.
+
+## PR checklist
+
+Check a row off when its PR merges. Each PR comes with its tests, a mutant
+for each new rule (`tests/mutate.sh`), and README updates.
+
+| Done | PR | Scope |
+| --- | --- | --- |
+| [x] | 1. Objectives | <ul><li>All 8 objectives listed in order, in a bubble that starts closed (only the next objective) and opens with its +/- toggle.</li><li>"Build a main hall" is checked off when you own one.</li><li>Each map's final objective text (`Map::final_objective`).</li><li>This plan.</li></ul> |
+| [ ] | 2. Building over time | <ul><li>A general `BuildingKind`, and the HUD's buttons depend on what's selected: a pawn shows the Build buttons, a building shows its own. A button is greyed out while its prerequisite is missing or the building is busy.</li><li>A `PlaceBuilding` command: the site is reserved and paid for, and the selected pawn walks there and builds it over sim ticks.</li><li>Training takes ticks, starting with pawns, one at a time per building.</li><li>The progress bar (`SmallBar_Base`/`SmallBar_Fill`) over anything in progress.</li><li>The checksum covers construction and training.</li></ul> |
+| [ ] | 3. The village | <ul><li>An RNG kept in `World` (in the checksum) for random picks.</li><li>Village house: a random `House1`–`3`, with sheep, gold stones and trees scattered around it that block the grid, and a placement check that leaves room for them.</li><li>Villagers: up to 3 a house, each with a random tool (pickaxe, axe, knife or hammer). They wander and work in the sim, can't be selected, and carry gold, wood or meat.</li><li>Tribute income per villager.</li><li>Objectives 3 and 4.</li></ul> |
+| [ ] | 4. The military | <ul><li>Training fieldhouse and its upgrade (an archer drawn inside it).</li><li>Barracks, and warriors: controllable, with run and idle animations and no attacks yet.</li><li>Tower, and manning it with an archer to make a guard tower.</li><li>Keep levels 2 and 3, with 1 and 2 archers drawn on top.</li><li>All prerequisite checks and costs.</li><li>Objectives 5–7.</li></ul> |
+| [ ] | 5. Rival and score | <ul><li>Each map's scripted build order for the offline rival, run as commands at set ticks (Winter's Edge first).</li><li>End-game stats counted in the sim: villagers protected, houses protected, monsters killed (0 for now) and city value.</li><li>A stats screen comparing both players.</li></ul> |
+| [ ] | 6. Phone play | <ul><li>Keep it simple, with no special touch gestures.</li><li>A single HUD button gives the selected units a move order: <b>Move</b> for pawns, <b>Move/Attack</b> once warriors can fight. Tap it, then tap the map or the minimap to send them there. It stands in for right-click.</li><li>Tapping to select, and the minimap to look around, already work as left clicks.</li><li>Check that the HUD and the bubble fit a phone-sized screen.</li></ul> |

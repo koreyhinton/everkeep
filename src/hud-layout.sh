@@ -11,7 +11,7 @@ cat << EOF
     // status line
     let ${!quests_toggle} = Rect::new(screen_width() - 10.0 - 8.0 - 24.0, 64.0 + 8.0, 24.0, 24.0);
     // the minimap: the whole world, scaled to fit the HUD's height, in its
-    // bottom-left (draw-minimap.sh draws it; update-orders.sh and
+    // bottom-left (draw-minimap.sh draws it, and update-orders.sh and
     // update-minimap-view.sh take clicks on it)
     let ${!minimap} = Rect::new(
         8.0,

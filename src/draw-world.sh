@@ -2,24 +2,39 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units Buildings View HallTextures PawnTextures Tiles TreeTextures Me Light BarTextures
+. ${NSMAP}/bind ${v} Units Buildings Props View BuildingTextures PawnTextures PropTextures Tiles TreeTextures Me Light BarTextures
 
 cat << EOF
 
-    // draw buildings, units and the map's trees back to front (by the y of
-    // their feet, or a tree's tile bottom), in screen space. HallTextures is
-    // per owner; PawnTextures is per owner, then [idle, run, hammer];
-    // TreeTextures are 4 kinds of 8-frame swaying trees, 192 px wide.
-    // BarTextures are the progress bar's [base, fill] pieces.
+    // draw buildings, units, the yards' props and the map's trees back to
+    // front (by the y of their feet or base, or a tree's tile bottom), in
+    // screen space. BuildingTextures is per owner, then [Castle, House1,
+    // House2, House3] (BuildingKind::texture_index); PawnTextures is per
+    // owner, then PAWN_SHEETS (pawn-sheet.sh picks one, Unit::sheet); PropTextures are the
+    // six gold stones, then the sheep's 6 idle frames of 128 px; TreeTextures
+    // are 4 kinds of 8-frame swaying trees, 192 px wide (a yard's tree is
+    // Tree3 or Tree4). BarTextures are the progress bar's [base, fill].
     let ${v}building = 0u8;
     let ${v}unit = 1u8;
     let ${v}tree = 2u8;
+    let ${v}prop = 3u8;
     let mut ${v}order: Vec<(f32, u8, usize)> = vec![]; // (y, kind, index)
     // under the fog: a rival building once seen, a rival unit only while the
     // fog cell at its feet is at least half lit (Light, from update-fog.sh)
     for (${v}i, ${v}b) in ${!buildings}.iter().enumerate() {
         if ${v}b.owner == ${!me} || ${v}b.seen {
             ${v}order.push((${v}b.pos.y, ${v}building, ${v}i));
+        }
+    }
+    // a yard's props, with their house: this player's, or a rival's once
+    // seen; a slaughtered sheep isn't there until it's back
+    for (${v}i, ${v}p) in ${!props}.iter().enumerate() {
+        let ${v}shown = ${v}p.away == 0
+            && ${!buildings}
+                .iter()
+                .any(|building| building.id == ${v}p.house && (building.owner == ${!me} || building.seen));
+        if ${v}shown {
+            ${v}order.push((${v}p.pos.y, ${v}prop, ${v}i));
         }
     }
     for (${v}i, ${v}u) in ${!units}.iter().enumerate() {
@@ -68,15 +83,49 @@ cat << EOF
                     ..Default::default()
                 },
             );
+        } else if *${v}kind == ${v}prop {
+            let ${v}p = &${!props}[*${v}i];
+            let ${v}frame = (${v}sway + *${v}i * 3) % 8;
+            match ${v}p.kind {
+                // a tree's trunk stands TREE_BASE above its picture's bottom
+                PropKind::Tree => draw_texture_ex(
+                    &${!tree_textures}[(${v}p.variant as usize).min(3)],
+                    ${v}p.pos.x - 96.0 - ${!view}.x,
+                    ${v}p.pos.y - 192.0 + TREE_BASE - ${!view}.y,
+                    WHITE,
+                    DrawTextureParams {
+                        source: Some(Rect::new(${v}frame as f32 * 192.0, 0.0, 192.0, 192.0)),
+                        ..Default::default()
+                    },
+                ),
+                // a gold stone and a sheep stand on the lower part of their
+                // 128 px pictures
+                PropKind::Gold => draw_texture_ex(
+                    &${!prop_textures}[(${v}p.variant as usize).min(5)],
+                    ${v}p.pos.x - 64.0 - ${!view}.x,
+                    ${v}p.pos.y - 96.0 - ${!view}.y,
+                    WHITE,
+                    DrawTextureParams::default(),
+                ),
+                PropKind::Sheep => draw_texture_ex(
+                    &${!prop_textures}[6],
+                    ${v}p.pos.x - 64.0 - ${!view}.x,
+                    ${v}p.pos.y - 96.0 - ${!view}.y,
+                    WHITE,
+                    DrawTextureParams {
+                        source: Some(Rect::new((${v}frame % 6) as f32 * 128.0, 0.0, 128.0, 128.0)),
+                        ..Default::default()
+                    },
+                ),
+            }
         } else if *${v}kind == ${v}unit {
             let ${v}unit = &${!units}[*${v}i];
             // feet sit at (96, 128) in each 192x192 frame. No frame until
             // the unit's sprite has animated once, so skip it until then.
             if ${v}unit.frame.w > 0.0 {
-                // a working unit hammers; otherwise it runs or stands idle
-                let ${v}sheet = if ${v}unit.working { 2 } else { ${v}unit.running as usize };
+                // its sheet, from pawn-sheet.sh: what it's doing, with its tool
                 draw_texture_ex(
-                    &${!pawn_textures}[${v}unit.owner.min(1)][${v}sheet],
+                    &${!pawn_textures}[${v}unit.owner.min(1)][${v}unit.sheet],
                     ${v}unit.pos.x - 96.0 - ${!view}.x,
                     ${v}unit.pos.y - 128.0 - ${!view}.y,
                     WHITE,
@@ -89,12 +138,13 @@ cat << EOF
             }
         } else {
             let ${v}building = &${!buildings}[*${v}i];
-            // see-through while it's still going up
-            let ${v}tint = if ${v}building.finished() { WHITE } else { Color::new(1.0, 1.0, 1.0, 0.5) };
+            // see-through while it's still going up, or coming down
+            let ${v}tint = if ${v}building.built >= BUILDING_INFO[${v}building.kind as usize].build_ticks && ${v}building.selling == 0 { WHITE } else { Color::new(1.0, 1.0, 1.0, 0.5) };
             draw_texture(
-                &${!hall_textures}[${v}building.owner.min(1)],
-                ${v}building.pos.x + ${v}building.kind.texture_offset().x - ${!view}.x,
-                ${v}building.pos.y + ${v}building.kind.texture_offset().y - ${!view}.y,
+                &${!building_textures}[${v}building.owner.min(1)][BUILDING_INFO[${v}building.kind as usize].texture
+                    + ${v}building.variant as usize % BUILDING_INFO[${v}building.kind as usize].textures],
+                ${v}building.pos.x + BUILDING_INFO[${v}building.kind as usize].texture_offset.x - ${!view}.x,
+                ${v}building.pos.y + BUILDING_INFO[${v}building.kind as usize].texture_offset.y - ${!view}.y,
                 ${v}tint,
             );
         }
@@ -124,14 +174,16 @@ cat << EOF
     }
 
     // a progress bar over each of this player's buildings while it's going
-    // up or training, centered over its footprint. The bar's base is three
+    // up, coming down or training, centered over its footprint. The bar's base is three
     // pieces (end caps 16 px wide, a middle that stretches) and its fill a
     // 3 px strip, stretched to how far along it is.
     for ${v}building in ${!buildings}.iter().filter(|building| building.owner == ${!me}) {
-        let ${v}done = if !${v}building.finished() {
-            Some(${v}building.built as f32 / ${v}building.kind.build_ticks() as f32)
+        let ${v}done = if ${v}building.selling > 0 {
+            Some(1.0 - ${v}building.selling as f32 / ${v}building.sell_total.max(${v}building.selling) as f32)
+        } else if ${v}building.built < BUILDING_INFO[${v}building.kind as usize].build_ticks {
+            Some(${v}building.built as f32 / BUILDING_INFO[${v}building.kind as usize].build_ticks as f32)
         } else if ${v}building.training > 0 {
-            Some(1.0 - ${v}building.training as f32 / PAWN_TRAIN_TICKS as f32)
+            Some(1.0 - ${v}building.training as f32 / BUILDING_INFO[${v}building.kind as usize].train_ticks as f32)
         } else {
             None
         };

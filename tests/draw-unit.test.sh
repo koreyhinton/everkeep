@@ -1,8 +1,9 @@
 #!/bin/bash
 
 # Prints the draw-unit tests as one Rust file (test.sh writes it to
-# tests/draw_unit.rs). It plays main.sh's per-unit animation step (orc's
-# animate-sprite, then update-unit-frame.sh) and draws with draw-world.sh.
+# tests/draw_unit.rs). It plays main.sh's per-unit animation step
+# (pawn-sheet.sh, orc's animate-sprite, then update-unit-frame.sh) and draws
+# with draw-world.sh.
 #
 # draw_texture_ex is stubbed here: a local fn shadows macroquad's glob
 # import, so the snippet calls the stub, which records the draw instead of
@@ -16,13 +17,16 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../src" || exit 1
 
 v=mn_
 # maps
+export ${v}sheet_Unit=units[0]
 export ${v}anim_AnimatedSprite=pawn_sprite
 export ${v}frame_Unit=units[0]
 export ${v}frame_Sprite=pawn_sprite
 export ${v}world_Units=units
 export ${v}world_Buildings=buildings
 export ${v}world_View=view
-export ${v}world_HallTextures=hall_textures
+export ${v}world_BuildingTextures=hall_textures
+export ${v}world_Props='no_props()'
+export ${v}world_PropTextures='prop_names()'
 export ${v}world_PawnTextures=pawn_textures
 # no map: these tests draw units and buildings, not trees
 export ${v}world_Tiles=NO_TILES
@@ -122,33 +126,35 @@ fn new_sprite(animation: &Animation) -> AnimatedSprite<'_> {
 }
 
 fn new_unit(owner: usize, pos: Vec2, running: bool, flip: bool) -> Unit {
-    Unit {
-        id: 0,
-        owner,
-        pos,
-        target: pos,
-        dir: Vec2::ZERO,
-        speed: UNIT_SPEED,
-        hitbox: UNIT_HITBOX,
-        selected: false,
-        flip,
-        running,
-        frame: Rect::new(0.0, 0.0, 0.0, 0.0),
-        path: vec![],
-        repath: false,
-        builds: None,
-        working: false,
-    }
+    { let mut unit = Unit { id: 0, owner, pos, target: pos, ..NEW_PAWN }; unit.flip = flip; unit.running = running; unit }
 }
 
-fn textures() -> ([String; 2], [[String; 3]; 2]) {
-    (
-        ["hall".to_string(), "red_hall".to_string()],
-        [
-            ["idle".to_string(), "run".to_string(), "hammer".to_string()],
-            ["red_idle".to_string(), "red_run".to_string(), "red_hammer".to_string()],
-        ],
-    )
+
+// a test name for each pawn sheet (PAWN_SHEETS), such as "red_idle" or
+// "interact_hammer", after a prefix
+fn sheet_names(prefix: &str) -> Vec<String> {
+    PAWN_SHEETS.iter().map(|(sheet, _)| format!("{prefix}{}", sheet.to_lowercase().replace(' ', "_"))).collect()
+}
+
+// building textures per owner, [Castle, House1-3], as "hall", "house1", ...
+fn building_names() -> [[String; 4]; 2] {
+    [
+        ["hall", "house1", "house2", "house3"].map(String::from),
+        ["red_hall", "red_house1", "red_house2", "red_house3"].map(String::from),
+    ]
+}
+
+// the gold stones, then the sheep
+fn prop_names() -> Vec<String> {
+    (1..=6).map(|n| format!("gold{n}")).chain(["sheep".to_string()]).collect()
+}
+
+fn no_props() -> Vec<Prop> {
+    vec![]
+}
+
+fn textures() -> ([[String; 4]; 2], [Vec<String>; 2]) {
+    (building_names(), [sheet_names(""), sheet_names("red_")])
 }
 
 // the progress bar's pieces (no building here is in progress)
@@ -183,6 +189,7 @@ fn draw_after_an_update_uses_the_paint_frame() {
     let buildings: Vec<Building> = vec![];
     let view = Vec2::ZERO;
 
+    ` ./pawn-sheet.sh ${v}sheet_ `
     ` ${ORC_ANIMATE}/snippets/macroquad/animate-sprite.sh ${v}anim_ `
     pawn_sprite.frame_time += 0.2;
     ` ${ORC_ANIMATE}/snippets/macroquad/animate-sprite.sh ${v}anim_ `
@@ -208,6 +215,7 @@ fn draw_while_running_uses_the_run_texture_and_flip() {
     let buildings: Vec<Building> = vec![];
     let view = Vec2::ZERO;
 
+    ` ./pawn-sheet.sh ${v}sheet_ `
     ` ${ORC_ANIMATE}/snippets/macroquad/animate-sprite.sh ${v}anim_ `
     ` ./update-unit-frame.sh ${v}frame_ `
     ` ./draw-world.sh ${v}world_ `
@@ -230,6 +238,7 @@ fn the_other_players_unit_uses_their_textures_and_the_view_offset() {
     let buildings: Vec<Building> = vec![];
     let view = vec2(1000.0, 700.0);
 
+    ` ./pawn-sheet.sh ${v}sheet_ `
     ` ${ORC_ANIMATE}/snippets/macroquad/animate-sprite.sh ${v}anim_ `
     ` ./update-unit-frame.sh ${v}frame_ `
     ` ./draw-world.sh ${v}world_ `
@@ -254,16 +263,43 @@ fn a_working_unit_draws_the_hammer_sheet() {
     let buildings: Vec<Building> = vec![];
     let view = Vec2::ZERO;
 
+    ` ./pawn-sheet.sh ${v}sheet_ `
     ` ${ORC_ANIMATE}/snippets/macroquad/animate-sprite.sh ${v}anim_ `
     ` ./update-unit-frame.sh ${v}frame_ `
     ` ./draw-world.sh ${v}world_ `
 
     assert_eq!(drawn(), vec![Drawn {
-        texture: "red_hammer".to_string(),
+        texture: "red_interact_hammer".to_string(),
         x: 204.0,
         y: 72.0,
         source: Some(Rect::new(0.0, 0.0, 192.0, 192.0)),
         flip_x: false,
     }]);
+}
+// a villager draws the sheet for what it's doing, with its tool: working,
+// carrying its load (running or not), or standing and running with the tool
+#[test]
+fn a_villager_draws_its_tool_and_its_load() {
+    let cases = [
+        (Tool::Pickaxe, true, false, false, "interact_pickaxe"),
+        (Tool::Axe, true, false, false, "interact_axe"),
+        (Tool::Knife, true, false, false, "interact_knife"),
+        (Tool::Hammer, true, false, false, "interact_hammer"),
+        (Tool::Pickaxe, false, true, true, "run_gold"),
+        (Tool::Axe, false, true, false, "idle_wood"),
+        (Tool::Knife, false, true, true, "run_meat"),
+        (Tool::Axe, false, false, false, "idle_axe"),
+        (Tool::Pickaxe, false, false, true, "run_pickaxe"),
+        (Tool::None, false, false, false, "idle"),
+    ];
+    for (tool, working, carrying, running, sheet) in cases {
+        let mut units = vec![new_unit(0, vec2(300.0, 200.0), running, false)];
+        units[0].kind = UnitKind::Villager;
+        units[0].tool = tool;
+        units[0].working = working;
+        units[0].carrying = carrying;
+        ` ./pawn-sheet.sh ${v}sheet_ `
+        assert_eq!(sheet_names("")[units[0].sheet], sheet, "{tool:?} working {working} carrying {carrying} running {running}");
+    }
 }
 EOF

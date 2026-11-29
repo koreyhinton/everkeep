@@ -27,12 +27,17 @@ cat << EOF
     } else if ${v}pawns > 1 {
         format!("{} Pawns", ${v}pawns)
     } else if let Some(${v}building) = ${v}building {
-        if !${v}building.finished() {
-            format!("{} (building)", ${v}building.kind.label())
+        if ${v}building.selling > 0 {
+            format!("{} (taking down)", BUILDING_INFO[${v}building.kind as usize].label)
+        } else if ${v}building.built < BUILDING_INFO[${v}building.kind as usize].build_ticks {
+            format!("{} (building)", BUILDING_INFO[${v}building.kind as usize].label)
+        } else if ${v}building.kind == BuildingKind::House {
+            let ${v}living = ${!units}.iter().filter(|unit| unit.home == Some(${v}building.id)).count();
+            format!("{} ({}/{} villagers)", BUILDING_INFO[${v}building.kind as usize].label, ${v}living, HOUSE_VILLAGERS)
         } else if ${v}building.training > 0 {
-            format!("{} (training a pawn)", ${v}building.kind.label())
+            format!("{} (training a pawn)", BUILDING_INFO[${v}building.kind as usize].label)
         } else {
-            ${v}building.kind.label().to_string()
+            BUILDING_INFO[${v}building.kind as usize].label.to_string()
         }
     } else {
         "Nothing selected".to_string()

@@ -29,9 +29,17 @@ export ${v}hbtndraw_HudButtons=hud_buttons
 export ${v}hud_HudButtons=hud_buttons
 export ${v}hud_Placing=world.placing
 export ${v}hud_Outbox=world.outbox
+export ${v}canghost_Kind=ghost_kind
+export ${v}canghost_Pos=ghost_pos
+export ${v}canghost_Player=world.me
+export ${v}canghost_Units=world.units
+export ${v}canghost_Buildings=world.buildings
+export ${v}canghost_Grid=world.grid
+export ${v}canghost_Ok=world.placing_ok
 export ${v}place_Placing=world.placing
 export ${v}place_Outbox=world.outbox
 export ${v}place_View=world.view
+export ${v}place_PlacingOk=world.placing_ok
 export ${v}place_Units=world.units
 export ${v}place_Me=world.me
 export ${v}select_DragStart=world.drag_start
@@ -48,13 +56,28 @@ export ${v}mmview_Minimap=minimap
 export ${v}mmview_View=world.view
 export ${v}mmview_DragStart=world.drag_start
 
-export ${v}apply_Commands=turn_cmds[player]
+export ${v}canapply_Kind=*site_kind
+export ${v}canapply_Pos=site_pos
+export ${v}canapply_Player=player
+export ${v}canapply_Units=world.units
+export ${v}canapply_Buildings=world.buildings
+export ${v}canapply_Grid=world.grid
+export ${v}canapply_Ok=placeable
+export ${v}apply_Command=cmd
+export ${v}apply_SitePos=site_pos
+export ${v}apply_Placeable=placeable
 export ${v}apply_Player=player
 export ${v}apply_Units=world.units
 export ${v}apply_Buildings=world.buildings
 export ${v}apply_Gold=world.gold
 export ${v}apply_NextId=world.next_id
 export ${v}apply_Grid=world.grid
+export ${v}apply_Props=world.props
+export ${v}apply_Rng=world.rng
+export ${v}vill_Units=world.units
+export ${v}vill_Buildings=world.buildings
+export ${v}vill_Props=world.props
+export ${v}vill_Gold=world.gold
 export ${v}path_Grid=world.grid
 export ${v}path_Start=path_start
 export ${v}path_Goal=path_goal
@@ -70,12 +93,16 @@ export ${v}bld_Units=world.units
 export ${v}bld_Buildings=world.buildings
 export ${v}bld_Grid=world.grid
 export ${v}bld_NextId=world.next_id
+export ${v}bld_Props=world.props
+export ${v}bld_Gold=world.gold
+export ${v}bld_Rng=world.rng
 export ${v}obj_Units=world.units
 export ${v}obj_Buildings=world.buildings
 export ${v}obj_Objectives=world.objectives
 export ${v}scroll_Units=world.units
 export ${v}scroll_View=world.view
 export ${v}scroll_Me=world.me
+export ${v}sheet_Unit=unit
 export ${v}anim_AnimatedSprite=pawn_sprite
 export ${v}frame_Unit=unit
 export ${v}frame_Sprite=pawn_sprite
@@ -112,7 +139,9 @@ export ${v}ground_View=world.view
 export ${v}world_Units=world.units
 export ${v}world_Buildings=world.buildings
 export ${v}world_View=world.view
-export ${v}world_HallTextures=resources.hall_textures
+export ${v}world_BuildingTextures=resources.building_textures
+export ${v}world_Props=world.props
+export ${v}world_PropTextures=resources.prop_textures
 export ${v}world_PawnTextures=resources.pawn_textures
 export ${v}world_Tiles=DEFAULT_MAP.tiles
 export ${v}world_TreeTextures=resources.tree_textures
@@ -130,7 +159,8 @@ export ${v}fogdraw_View=world.view
 export ${v}fogdraw_FogImage=fog_image
 export ${v}fogdraw_FogTexture=fog_texture
 export ${v}ghost_Placing=world.placing
-export ${v}ghost_HallTexture=resources.hall_textures[world.me]
+export ${v}ghost_PlacingOk=world.placing_ok
+export ${v}ghost_BuildingTextures=resources.building_textures[world.me]
 export ${v}dragbox_DragStart=world.drag_start
 export ${v}minimap_Units=world.units
 export ${v}minimap_Buildings=world.buildings
@@ -203,8 +233,9 @@ cat << EOF
     }
 
     struct Resources {
-        pawn_textures: [[Texture2D; 3]; 2],
-        hall_textures: [Texture2D; 2],
+        pawn_textures: Vec<Vec<Texture2D>>,     // per owner, then PAWN_SHEETS
+        building_textures: Vec<Vec<Texture2D>>, // per owner, then [Castle, House1-3]
+        prop_textures: Vec<Texture2D>,          // gold stones 1-6, then the sheep
         bar_textures: [Texture2D; 2],
         paper_texture: Texture2D,
         tree_textures: [Texture2D; 4],
@@ -213,16 +244,11 @@ cat << EOF
     }
 
     struct ResourceCoroutines {
-        blue_idle_co: Coroutine<Result<Texture2D, Error>>,
-        blue_run_co: Coroutine<Result<Texture2D, Error>>,
-        red_idle_co: Coroutine<Result<Texture2D, Error>>,
-        red_run_co: Coroutine<Result<Texture2D, Error>>,
-        blue_hammer_co: Coroutine<Result<Texture2D, Error>>,
-        red_hammer_co: Coroutine<Result<Texture2D, Error>>,
+        pawn_cos: Vec<Vec<Coroutine<Result<Texture2D, Error>>>>,
+        building_cos: Vec<Vec<Coroutine<Result<Texture2D, Error>>>>,
+        prop_cos: Vec<Coroutine<Result<Texture2D, Error>>>,
         bar_cos: [Coroutine<Result<Texture2D, Error>>; 2],
         paper_co: Coroutine<Result<Texture2D, Error>>,
-        blue_hall_co: Coroutine<Result<Texture2D, Error>>,
-        red_hall_co: Coroutine<Result<Texture2D, Error>>,
         grass_co: Coroutine<Result<Texture2D, Error>>,
         tree_cos: [Coroutine<Result<Texture2D, Error>>; 4],
     }
@@ -236,9 +262,11 @@ cat << EOF
         let mut world = World {
             units: vec![],
             buildings: vec![],
+            props: vec![],
             gold: [START_GOLD; 2],
             me: 0,
             placing: None,
+            placing_ok: false,
             drag_start: None,
             view: Vec2::ZERO,
             next_id: 0,
@@ -247,6 +275,7 @@ cat << EOF
             grid: PathGrid { w: 0, h: 0, blocked: vec![] },
             explored: vec![],
             objectives_open: false,
+            rng: 0,
         };
 
         // lockstep: offline games run the same turns, confirmed locally
@@ -274,29 +303,14 @@ cat << EOF
 
         ` ./resources-load-async-loop.sh ${v}res_ `
 
-        let idle_animation = Animation {
-            id: "idle".to_string(),
-            row: 0,
-            frames: 8,
-            fps: 10.0,
-        };
+        // one animation per pawn sheet (PAWN_SHEETS); pawn-sheet.sh picks a unit's
+        let pawn_animations: Vec<Animation> = PAWN_SHEETS
+            .iter()
+            .map(|(sheet, frames)| Animation { id: sheet.to_string(), row: 0, frames: *frames, fps: 10.0 })
+            .collect();
 
-        let run_animation = Animation {
-            id: "run".to_string(),
-            row: 0,
-            frames: 6,
-            fps: 10.0,
-        };
-
-        let hammer_animation = Animation {
-            id: "hammer".to_string(),
-            row: 0,
-            frames: 3,
-            fps: 8.0,
-        };
-
-        // one sprite per unit, in step with world.units (units are never removed)
-        let mut pawn_sprites: Vec<AnimatedSprite> = vec![];
+        // one sprite per unit, by the unit's id (units come and go)
+        let mut pawn_sprites: BTreeMap<u32, AnimatedSprite> = BTreeMap::new();
 
         // the fog of war's picture: one black pixel per fog cell, whose alpha
         // draw-fog.sh sets each frame; linear filtering softens its edges
@@ -322,6 +336,21 @@ cat << EOF
                         briefing_online = false;
                         game_state = GameState::Briefing;
                     }
+                    // the menu's buttons: root_ui() holds their drawing until
+                    // next_frame(), so it shows over the ground drawn below
+                    let mut ui = root_ui();
+                    let window = Window::new(
+                        hash!(),
+                        vec2(
+                            screen_width() / 2.0 - window_size.x / 2.0,
+                            screen_height() / 2.0 - window_size.y / 2.0,
+                        ),
+                        window_size,
+                    )
+                    .titlebar(false)
+                    .begin(&mut *ui);
+                    ` ./update-menu.sh ${v}uipress_ `
+                    window.end(&mut *ui);
                 }
                 GameState::Briefing => {
                     let dismissed = is_mouse_button_pressed(MouseButton::Left)
@@ -385,23 +414,31 @@ cat << EOF
                     }
                 }
                 GameState::Connecting => {}
-                GameState::Playing => 'playing: {
+                GameState::Playing => {
                     if is_key_pressed(KeyCode::Escape) {
+                        // pause skips this player's input til it resumes
                         game_state = GameState::Paused;
-                        break 'playing; // pause skips this player's input til it resumes
+                    } else {
+                        // input only queues orders in world.outbox; the sim applies them on a turn
+                        ` ./hud-buttons.sh ${v}hbtn_ `
+                        ` ./update-hud.sh ${v}hud_ `
+                        ` ./update-quests.sh ${v}questsui_ `
+                        // the click that places a hall doesn't select (selection
+                        // runs first, while not placing; placing ends on the press)
+                        if world.placing.is_none() {
+                            ` ./update-select.sh ${v}select_ `
+                        }
+                        // the ghost under the mouse: can it go there (the sim's
+                        // own check, so a green ghost's order is applied)
+                        if let Some(ghost_kind) = world.placing {
+                            let (mouse_x, mouse_y) = mouse_position();
+                            let ghost_pos = (vec2(mouse_x, mouse_y) + world.view).round();
+                            ` ./can-place.sh ${v}canghost_ `
+                        }
+                        ` ./update-placement.sh ${v}place_ `
+                        ` ./update-orders.sh ${v}orders_ `
+                        ` ./update-minimap-view.sh ${v}mmview_ `
                     }
-                    // input only queues orders in world.outbox; the sim applies them on a turn
-                    ` ./hud-buttons.sh ${v}hbtn_ `
-                    ` ./update-hud.sh ${v}hud_ `
-                    ` ./update-quests.sh ${v}questsui_ `
-                    // the click that places a hall doesn't select (selection
-                    // runs first, while not placing; placing ends on the press)
-                    if world.placing.is_none() {
-                        ` ./update-select.sh ${v}select_ `
-                    }
-                    ` ./update-placement.sh ${v}place_ `
-                    ` ./update-orders.sh ${v}orders_ `
-                    ` ./update-minimap-view.sh ${v}mmview_ `
                 }
                 GameState::Paused => {
                     if is_key_pressed(KeyCode::Space) {
@@ -492,8 +529,20 @@ cat << EOF
                         match confirmed.remove(&turn_now) {
                             Some(turn_cmds) => {
                                 for player in 0..2usize {
-                                    ` ./apply-commands.sh ${v}apply_ `
+                                    for cmd in turn_cmds[player].iter() {
+                                        // a building order's site, clamped into
+                                        // the world, and whether it can go there
+                                        let mut site_pos = Vec2::ZERO;
+                                        let mut placeable = false;
+                                        if let Command::PlaceBuilding { kind: site_kind, x, y, .. } = cmd {
+                                            site_pos = vec2((*x).clamp(0, WORLD_W as i32) as f32, (*y).clamp(0, WORLD_H as i32) as f32);
+                                            ` ./can-place.sh ${v}canapply_ `
+                                        }
+                                        ` ./apply-command.sh ${v}apply_ `
+                                    }
                                 }
+                                // villagers go about their rounds (and pay)
+                                ` ./update-villagers.sh ${v}vill_ `
                                 // new orders (or a new hall in the way): find
                                 // those units' paths, in unit order
                                 for unit_i in 0..world.units.len() {
@@ -508,6 +557,7 @@ cat << EOF
                                 }
                                 turn = turn_now;
                                 if online && turn % 50 == 0 {
+                                    let mut checksum: u32;
                                     ` ./world-checksum.sh ${v}sum_ `
                                     info!("turn {} checksum {:08x}", turn, checksum);
                                 }
@@ -535,27 +585,21 @@ cat << EOF
 
                 ` ./update-scroll.sh ${v}scroll_ `
 
-                // animate each unit's sprite: hammer while building, run while
-                // walking, idle otherwise
-                while pawn_sprites.len() < world.units.len() {
-                    pawn_sprites.push(AnimatedSprite {
+                // animate each unit's sprite, on the sheet pawn-sheet.sh picks
+                // (working, carrying, running or idle, with its tool)
+                pawn_sprites.retain(|id, _| world.units.iter().any(|unit| unit.id == *id));
+                for unit in world.units.iter_mut() {
+                    let pawn_sprite = pawn_sprites.entry(unit.id).or_insert_with(|| AnimatedSprite {
                         w: 192.0,
                         h: 192.0,
                         frame: 0,
                         frame_time: 0.0,
-                        animation: &idle_animation,
+                        animation: &pawn_animations[0],
                         last_animation_id: String::new(),
                         paint_frame: None,
                     });
-                }
-                for (unit, pawn_sprite) in world.units.iter_mut().zip(pawn_sprites.iter_mut()) {
-                    pawn_sprite.animation = if unit.working {
-                        &hammer_animation
-                    } else if unit.running {
-                        &run_animation
-                    } else {
-                        &idle_animation
-                    };
+                    ` ./pawn-sheet.sh ${v}sheet_ `
+                    pawn_sprite.animation = &pawn_animations[unit.sheet];
                     pawn_sprite.frame_time += t;
                     ` ${ORC_ANIMATE}/snippets/macroquad/animate-sprite.sh ${v}anim_ `
                     ` ./update-unit-frame.sh ${v}frame_ `
@@ -570,24 +614,23 @@ cat << EOF
                 ` ./update-fog.sh ${v}fog_ `
             }
 
+            // Local: the sim's checksum, for draw-net-status.sh to show online
+            let mut checksum: u32 = 0;
+            if online && matches!(game_state, GameState::Playing | GameState::Paused) {
+                ` ./world-checksum.sh ${v}sum_ `
+            }
+
+            // Local: the HUD's buttons for the selection after this frame's
+            // input, for draw-hud.sh to draw (update-hud.sh clicked the ones
+            // drawn last frame)
+            ` ./hud-buttons.sh ${v}hbtndraw_ `
+
             // Draw
             clear_background(BLACK);
             match game_state {
                 GameState::MainMenu => {
+                    // (the menu's buttons come from the update, through root_ui())
                     ` ./draw-ground.sh ${v}ground_ `
-                    let mut ui = root_ui();
-                    let window = Window::new(
-                        hash!(),
-                        vec2(
-                            screen_width() / 2.0 - window_size.x / 2.0,
-                            screen_height() / 2.0 - window_size.y / 2.0,
-                        ),
-                        window_size,
-                    )
-                    .titlebar(false)
-                    .begin(&mut *ui);
-                    ` ./draw-ui.sh ${v}uipress_ `
-                    window.end(&mut *ui);
                 }
                 GameState::Briefing => {
                     ` ./draw-ground.sh ${v}ground_ `
@@ -599,13 +642,22 @@ cat << EOF
                     ` ./draw-fog.sh ${v}fogdraw_ `
                     ` ./draw-placement.sh ${v}ghost_ `
                     ` ./draw-drag-box.sh ${v}dragbox_ `
-                    ` ./hud-buttons.sh ${v}hbtndraw_ `
                     ` ./draw-hud.sh ${v}drawhud_ `
                     ` ./draw-minimap.sh ${v}minimap_ `
                     ` ./draw-objectives.sh ${v}quests_ `
                     if online {
-                        ` ./world-checksum.sh ${v}sum_ `
                         ` ./draw-net-status.sh ${v}status_ `
+                    }
+                    if let GameState::Paused = game_state {
+                        let text = if online { "Paused (Escape leaves the match)" } else { "Paused" };
+                        let text_dimensions = measure_text(text, None, 50, 1.0);
+                        draw_text(
+                            text,
+                            screen_width() / 2.0 - text_dimensions.width / 2.0,
+                            screen_height() / 2.0 - text_dimensions.height / 2.0,
+                            50.0,
+                            WHITE,
+                        );
                     }
                 }
                 GameState::Starting | GameState::Joining | GameState::Connecting | GameState::Ended => {
@@ -625,18 +677,6 @@ cat << EOF
                     );
                 }
             }
-            if let GameState::Paused = game_state {
-                let text = if online { "Paused (Escape leaves the match)" } else { "Paused" };
-                let text_dimensions = measure_text(text, None, 50, 1.0);
-                draw_text(
-                    text,
-                    screen_width() / 2.0 - text_dimensions.width / 2.0,
-                    screen_height() / 2.0 - text_dimensions.height / 2.0,
-                    50.0,
-                    WHITE,
-                );
-            }
-
             next_frame().await
         }
     }

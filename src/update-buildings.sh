@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units Buildings Grid NextId
+. ${NSMAP}/bind ${v} Units Buildings Props Grid NextId Rng Gold
 
 cat << EOF
 
@@ -13,13 +13,79 @@ cat << EOF
     //   owner's units sent to build it (builds) stands still within
     //   BUILD_REACH of its footprint. Those units are working (this tick);
     //   once it's finished, they're free again.
-    // - Training: a building's training counts down, and at 0 a pawn steps
-    //   out just in front of it.
+    // - Training: a building's training counts down, and at 0 what it
+    //   trains steps out just in front of it: a hall's pawn, or a house's
+    //   villager, who lives there and gets a random tool (from Rng), one
+    //   nobody in the house has yet.
+    // - Selling: a building coming down counts down its selling. A house's
+    //   villagers leave first, one every VILLAGER_SELL_TICKS (the last one
+    //   in Units first), each paying back VILLAGER_COST as it goes. When
+    //   it's down it's gone, with its yard's props (their ground freed, and
+    //   its own), and its owner gets back what it cost. Its builders are
+    //   free again.
+    // (A villager's working is its chore's, from update-villagers.sh.)
     for ${v}unit in ${!units}.iter_mut() {
-        ${v}unit.working = false;
+        if ${v}unit.kind == UnitKind::Pawn {
+            ${v}unit.working = false;
+        }
+    }
+    let mut ${v}down: Vec<u32> = vec![];
+    for ${v}building in ${!buildings}.iter_mut() {
+        if ${v}building.selling > 0 {
+            ${v}building.selling -= 1;
+            // a villager's turn to leave: each VILLAGER_SELL_TICKS step down
+            // to the building's own sell_ticks
+            let ${v}base = BUILDING_INFO[${v}building.kind as usize].sell_ticks;
+            let ${v}leaves = ${v}building.selling >= ${v}base
+                && (${v}building.selling - ${v}base) % VILLAGER_SELL_TICKS == 0;
+            let ${v}leaving = ${!units}.iter().rposition(|unit| unit.home == Some(${v}building.id));
+            if let (true, Some(${v}i)) = (${v}leaves, ${v}leaving) {
+                ${!units}.remove(${v}i);
+                ${!gold}[${v}building.owner] += VILLAGER_COST;
+            }
+            if ${v}building.selling == 0 {
+                ${v}down.push(${v}building.id);
+            }
+        }
+    }
+    for ${v}id in ${v}down {
+        if let Some(${v}i) = ${!buildings}.iter().position(|building| building.id == ${v}id) {
+            let ${v}gone = ${!buildings}.remove(${v}i);
+            // (its villagers have all left by now, and it couldn't train
+            // more while coming down)
+            ${!gold}[${v}gone.owner] += BUILDING_INFO[${v}gone.kind as usize].cost;
+            for ${v}unit in ${!units}.iter_mut() {
+                if ${v}unit.builds == Some(${v}id) {
+                    ${v}unit.builds = None;
+                }
+            }
+            // free its ground, and its yard's trees' and gold stones'
+            let mut ${v}freed: Vec<Rect> = vec![Rect::new(
+                ${v}gone.pos.x + ${v}gone.hitbox.x,
+                ${v}gone.pos.y + ${v}gone.hitbox.y,
+                ${v}gone.hitbox.w,
+                ${v}gone.hitbox.h,
+            )];
+            for ${v}prop in ${!props}.iter().filter(|prop| prop.house == ${v}id && prop.kind != PropKind::Sheep) {
+                ${v}freed.push(Rect::new(
+                    ${v}prop.pos.x + PROP_BLOCK.x,
+                    ${v}prop.pos.y + PROP_BLOCK.y,
+                    PROP_BLOCK.w,
+                    PROP_BLOCK.h,
+                ));
+            }
+            for ${v}rect in ${v}freed {
+                for ${v}cy in (${v}rect.y / CELL).floor().max(0.0) as usize..((${v}rect.bottom() / CELL).ceil().max(0.0) as usize).min(${!grid}.h) {
+                    for ${v}cx in (${v}rect.x / CELL).floor().max(0.0) as usize..((${v}rect.right() / CELL).ceil().max(0.0) as usize).min(${!grid}.w) {
+                        ${!grid}.blocked[${v}cy * ${!grid}.w + ${v}cx] = false;
+                    }
+                }
+            }
+            ${!props}.retain(|prop| prop.house != ${v}id);
+        }
     }
     for ${v}building in ${!buildings}.iter_mut() {
-        if !${v}building.finished() {
+        if ${v}building.built < BUILDING_INFO[${v}building.kind as usize].build_ticks && ${v}building.selling == 0 {
             let ${v}rect = Rect::new(
                 ${v}building.pos.x + ${v}building.hitbox.x,
                 ${v}building.pos.y + ${v}building.hitbox.y,
@@ -43,7 +109,7 @@ cat << EOF
             if ${v}any {
                 ${v}building.built += 1;
             }
-            if ${v}building.finished() {
+            if ${v}building.built >= BUILDING_INFO[${v}building.kind as usize].build_ticks {
                 for ${v}unit in ${!units}.iter_mut() {
                     if ${v}unit.builds == Some(${v}building.id) {
                         ${v}unit.builds = None;
@@ -53,19 +119,25 @@ cat << EOF
         }
     }
 
-    let mut ${v}spawns: Vec<(usize, Vec2)> = vec![]; // (owner, where it wants to step out)
+    // (owner, where it wants to step out, what, its house if a villager)
+    let mut ${v}spawns: Vec<(usize, Vec2, UnitKind, u32)> = vec![];
     for ${v}building in ${!buildings}.iter_mut() {
         if ${v}building.training > 0 {
             ${v}building.training -= 1;
             if ${v}building.training == 0 {
-                // just in front of the hall, spread a little so pawns
+                // just in front of the building, spread a little so units
                 // trained one after another don't stack
                 let ${v}spread = ((${!next_id} + ${v}spawns.len() as u32) % 5) as f32 - 2.0;
-                ${v}spawns.push((${v}building.owner, ${v}building.pos + vec2(${v}spread * 40.0, 48.0)));
+                ${v}spawns.push((
+                    ${v}building.owner,
+                    ${v}building.pos + vec2(${v}spread * 40.0, 48.0),
+                    BUILDING_INFO[${v}building.kind as usize].trains,
+                    ${v}building.id,
+                ));
             }
         }
     }
-    for (${v}owner, ${v}want) in ${v}spawns {
+    for (${v}owner, ${v}want, ${v}kind, ${v}from) in ${v}spawns {
         // on the nearest open cell to that spot (by distance, then index),
         // never under a building or in the trees: the spot itself if its
         // cell is open, else that cell's center
@@ -89,23 +161,26 @@ cat << EOF
             }
         }
         if let Some(${v}pos) = ${v}spot {
-            ${!units}.push(Unit {
-                id: ${!next_id},
-                owner: ${v}owner,
-                pos: ${v}pos,
-                target: ${v}pos,
-                dir: Vec2::ZERO,
-                speed: UNIT_SPEED,
-                hitbox: UNIT_HITBOX,
-                selected: false,
-                flip: false,
-                running: false,
-                frame: Rect::new(0.0, 0.0, 0.0, 0.0),
-                path: vec![],
-                repath: false,
-                builds: None,
-                working: false,
-            });
+            let mut ${v}unit = Unit { id: ${!next_id}, owner: ${v}owner, pos: ${v}pos, target: ${v}pos, ..NEW_PAWN };
+            if ${v}kind == UnitKind::Villager {
+                ${v}unit.kind = UnitKind::Villager;
+                let ${v}free: Vec<Tool> = TOOLS
+                    .into_iter()
+                    .filter(|tool| !${!units}.iter().any(|unit| unit.home == Some(${v}from) && unit.tool == *tool))
+                    .collect();
+                let ${v}choices = if ${v}free.is_empty() { TOOLS.to_vec() } else { ${v}free };
+                // one random pick (models.sh's SplitMix64 step)
+                ${!rng} = ${!rng}.wrapping_add(RNG_GAMMA);
+                let mut ${v}z = (${!rng} ^ (${!rng} >> 30)).wrapping_mul(RNG_MIX1);
+                ${v}z = (${v}z ^ (${v}z >> 27)).wrapping_mul(RNG_MIX2);
+                let ${v}pick = ${v}z ^ (${v}z >> 31);
+                ${v}unit.tool = ${v}choices[(${v}pick % ${v}choices.len() as u64) as usize];
+                ${v}unit.home = Some(${v}from);
+                ${v}unit.chore = Chore::Resting;
+                ${v}unit.timer = REST_TURNS;
+                ${v}unit.tribute = TRIBUTE_TURNS;
+            }
+            ${!units}.push(${v}unit);
             ${!next_id} += 1;
         }
     }

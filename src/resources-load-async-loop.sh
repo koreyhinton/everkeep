@@ -7,19 +7,43 @@ v=$1
 cat << EOF
 
     let ${v}ResCo = ResourceCoroutines {
-        blue_idle_co: start_coroutine(load_texture("Units/Blue Units/Pawn/Pawn_Idle.png")),
-        blue_run_co: start_coroutine(load_texture("Units/Blue Units/Pawn/Pawn_Run.png")),
-        red_idle_co: start_coroutine(load_texture("Units/Red Units/Pawn/Pawn_Idle.png")),
-        red_run_co: start_coroutine(load_texture("Units/Red Units/Pawn/Pawn_Run.png")),
-        blue_hammer_co: start_coroutine(load_texture("Units/Blue Units/Pawn/Pawn_Interact Hammer.png")),
-        red_hammer_co: start_coroutine(load_texture("Units/Red Units/Pawn/Pawn_Interact Hammer.png")),
+        // per owner (blue, red), then PAWN_SHEETS
+        pawn_cos: ["Blue", "Red"]
+            .iter()
+            .map(|color| {
+                PAWN_SHEETS
+                    .iter()
+                    .map(|(sheet, _)| {
+                        let ${v}path = format!("Units/{color} Units/Pawn/Pawn_{sheet}.png");
+                        start_coroutine(async move { load_texture(&${v}path).await })
+                    })
+                    .collect()
+            })
+            .collect(),
+        // per owner, then [Castle, House1, House2, House3]
+        building_cos: ["Blue", "Red"]
+            .iter()
+            .map(|color| {
+                ["Castle", "House1", "House2", "House3"]
+                    .iter()
+                    .map(|name| {
+                        let ${v}path = format!("Buildings/{color} Buildings/{name}.png");
+                        start_coroutine(async move { load_texture(&${v}path).await })
+                    })
+                    .collect()
+            })
+            .collect(),
+        // the six gold stones, then the sheep
+        prop_cos: (1..=6)
+            .map(|n| format!("Terrain/Resources/Gold/Gold Stones/Gold Stone {n}.png"))
+            .chain(["Terrain/Resources/Meat/Sheep/Sheep_Idle.png".to_string()])
+            .map(|path| start_coroutine(async move { load_texture(&path).await }))
+            .collect(),
         bar_cos: [
             start_coroutine(load_texture("UI Elements/UI Elements/Bars/SmallBar_Base.png")),
             start_coroutine(load_texture("UI Elements/UI Elements/Bars/SmallBar_Fill.png")),
         ],
         paper_co: start_coroutine(load_texture("UI Elements/UI Elements/Papers/RegularPaper.png")),
-        blue_hall_co: start_coroutine(load_texture("Buildings/Blue Buildings/Castle.png")),
-        red_hall_co: start_coroutine(load_texture("Buildings/Red Buildings/Castle.png")),
         grass_co: start_coroutine(load_texture("Terrain/Tileset/Tilemap_color1.png")),
         tree_cos: [
             start_coroutine(load_texture("Terrain/Resources/Wood/Trees/Tree1.png")),
@@ -30,37 +54,32 @@ cat << EOF
     };
 
     let ${v}load_start = get_time();
-    loop {
-        if (!FORCE_VISIBLE_LOAD_SCREEN || get_time() - ${v}load_start >= 2.0)
-            && ${v}ResCo.blue_idle_co.is_done()
-            && ${v}ResCo.blue_run_co.is_done()
-            && ${v}ResCo.red_idle_co.is_done()
-            && ${v}ResCo.red_run_co.is_done()
-            && ${v}ResCo.blue_hammer_co.is_done()
-            && ${v}ResCo.red_hammer_co.is_done()
+    let mut ${v}loading = true;
+    while ${v}loading {
+        let ${v}loaded = (!FORCE_VISIBLE_LOAD_SCREEN || get_time() - ${v}load_start >= 2.0)
+            && ${v}ResCo.pawn_cos.iter().flatten().all(|co| co.is_done())
+            && ${v}ResCo.building_cos.iter().flatten().all(|co| co.is_done())
+            && ${v}ResCo.prop_cos.iter().all(|co| co.is_done())
             && ${v}ResCo.bar_cos.iter().all(|co| co.is_done())
             && ${v}ResCo.paper_co.is_done()
-            && ${v}ResCo.blue_hall_co.is_done()
-            && ${v}ResCo.red_hall_co.is_done()
             && ${v}ResCo.grass_co.is_done()
-            && ${v}ResCo.tree_cos.iter().all(|co| co.is_done())
-        {
-            break;
+            && ${v}ResCo.tree_cos.iter().all(|co| co.is_done());
+        ${v}loading = !${v}loaded;
+        if ${v}loading {
+            clear_background(BLACK);
+            let ${v}cx = screen_width() / 2.0;
+            let ${v}cy = screen_height() / 2.0;
+            let ${v}p = ((get_time() % 1.6) / 1.6) as f32; // 0..1 over 1.6 s
+            let (${v}start, ${v}arc) = if ${v}p < 0.5 {
+                (0.0, ${v}p * 2.0 * 360.0) // filling: front edge sweeps
+            } else {
+                let ${v}e = (${v}p - 0.5) * 2.0 * 360.0;
+                (${v}e, 360.0 - ${v}e) // emptying: back edge chases
+            };
+            draw_circle(${v}cx, ${v}cy, 24.0, Color::new(1.0, 1.0, 1.0, 0.15)); // faint track
+            draw_arc(${v}cx, ${v}cy, 64, 0.0, -90.0 + ${v}start, 24.0, ${v}arc, WHITE);
+            next_frame().await;
         }
-
-        clear_background(BLACK);
-        let ${v}cx = screen_width() / 2.0;
-        let ${v}cy = screen_height() / 2.0;
-        let ${v}p = ((get_time() % 1.6) / 1.6) as f32; // 0..1 over 1.6 s
-        let (${v}start, ${v}arc) = if ${v}p < 0.5 {
-            (0.0, ${v}p * 2.0 * 360.0) // filling: front edge sweeps
-        } else {
-            let ${v}e = (${v}p - 0.5) * 2.0 * 360.0;
-            (${v}e, 360.0 - ${v}e) // emptying: back edge chases
-        };
-        draw_circle(${v}cx, ${v}cy, 24.0, Color::new(1.0, 1.0, 1.0, 0.15)); // faint track
-        draw_arc(${v}cx, ${v}cy, 64, 0.0, -90.0 + ${v}start, 24.0, ${v}arc, WHITE);
-        next_frame().await;
     }
 
     // Tiny Swords has no font, and its UI panels are 9-slice pieces with gaps,
@@ -88,19 +107,20 @@ cat << EOF
         .build();
 
     let ${!resources} = Resources {
-        // per owner (blue, red), then [idle, run, hammer]
-        pawn_textures: [
-            [
-                ${v}ResCo.blue_idle_co.retrieve().unwrap()?,
-                ${v}ResCo.blue_run_co.retrieve().unwrap()?,
-                ${v}ResCo.blue_hammer_co.retrieve().unwrap()?,
-            ],
-            [
-                ${v}ResCo.red_idle_co.retrieve().unwrap()?,
-                ${v}ResCo.red_run_co.retrieve().unwrap()?,
-                ${v}ResCo.red_hammer_co.retrieve().unwrap()?,
-            ],
-        ],
+        // per owner (blue, red), then PAWN_SHEETS
+        pawn_textures: ${v}ResCo
+            .pawn_cos
+            .iter()
+            .map(|cos| cos.iter().map(|co| co.retrieve().unwrap()).collect::<Result<Vec<_>, _>>())
+            .collect::<Result<Vec<_>, _>>()?,
+        // per owner, then [Castle, House1, House2, House3]
+        building_textures: ${v}ResCo
+            .building_cos
+            .iter()
+            .map(|cos| cos.iter().map(|co| co.retrieve().unwrap()).collect::<Result<Vec<_>, _>>())
+            .collect::<Result<Vec<_>, _>>()?,
+        // the six gold stones, then the sheep
+        prop_textures: ${v}ResCo.prop_cos.iter().map(|co| co.retrieve().unwrap()).collect::<Result<Vec<_>, _>>()?,
         // the progress bar's [base, fill]
         bar_textures: [
             ${v}ResCo.bar_cos[0].retrieve().unwrap()?,
@@ -108,11 +128,6 @@ cat << EOF
         ],
         // the preamble's parchment, a 9-slice
         paper_texture: ${v}ResCo.paper_co.retrieve().unwrap()?,
-        // per owner (blue, red)
-        hall_textures: [
-            ${v}ResCo.blue_hall_co.retrieve().unwrap()?,
-            ${v}ResCo.red_hall_co.retrieve().unwrap()?,
-        ],
         grass_texture: ${v}ResCo.grass_co.retrieve().unwrap()?,
         tree_textures: [
             ${v}ResCo.tree_cos[0].retrieve().unwrap()?,
@@ -131,7 +146,7 @@ cat << EOF
     for ${v}texture in ${!resources}.pawn_textures.iter().flatten() {
         ${v}texture.set_filter(FilterMode::Nearest);
     }
-    for ${v}texture in ${!resources}.hall_textures.iter() {
+    for ${v}texture in ${!resources}.building_textures.iter().flatten().chain(${!resources}.prop_textures.iter()) {
         ${v}texture.set_filter(FilterMode::Nearest);
     }
     ${!resources}.grass_texture.set_filter(FilterMode::Nearest);

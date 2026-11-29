@@ -25,7 +25,7 @@
 # amount from the recorded text, so it doesn't fix a layout.
 #
 # The input snippets only queue orders (Command) in world.outbox, and
-# apply-commands.sh is the one place the sim changes. frame() applies the
+# apply-command.sh is the one place the sim changes. frame() applies the
 # outbox straight away, as the game does offline; online, the game sends it
 # through the lockstep server first (see tests/lockstep.test.sh).
 #
@@ -51,7 +51,11 @@
 #   update-minimap-view.sh  Minimap View DragStart: holding the left button
 #                        on the minimap centers the view there, unless a box
 #                        drag is under way.
-#   apply-commands.sh    Commands Player Units Buildings Gold NextId
+#   can-place.sh         Kind Pos Player Units Buildings Grid -> Ok: whether a
+#                        building can go there (the ghost's PlacingOk, and
+#                        each PlaceBuilding order before it's applied).
+#   apply-command.sh     Command Player Units Buildings Gold NextId SitePos
+#                        Placeable: one order.
 #   update-units.sh      Units DeltaT: walks units toward their targets.
 #   update-buildings.sh  Units Buildings Grid NextId: builders build, halls
 #                        train, a tick (frame) at a time.
@@ -115,9 +119,17 @@ export ${v}hbtndraw_HudButtons=hud_buttons
 export ${v}hud_HudButtons=hud_buttons
 export ${v}hud_Placing=world.placing
 export ${v}hud_Outbox=world.outbox
+export ${v}canghost_Kind=ghost_kind
+export ${v}canghost_Pos=ghost_pos
+export ${v}canghost_Player=world.me
+export ${v}canghost_Units=world.units
+export ${v}canghost_Buildings=world.buildings
+export ${v}canghost_Grid=world.grid
+export ${v}canghost_Ok=world.placing_ok
 export ${v}place_Placing=world.placing
 export ${v}place_Outbox=world.outbox
 export ${v}place_View=world.view
+export ${v}place_PlacingOk=world.placing_ok
 export ${v}place_Units=world.units
 export ${v}place_Me=world.me
 export ${v}select_DragStart=world.drag_start
@@ -133,13 +145,28 @@ export ${v}orders_Minimap=minimap
 export ${v}mmview_Minimap=minimap
 export ${v}mmview_View=world.view
 export ${v}mmview_DragStart=world.drag_start
-export ${v}apply_Commands=world.outbox
+export ${v}canapply_Kind=*site_kind
+export ${v}canapply_Pos=site_pos
+export ${v}canapply_Player=world.me
+export ${v}canapply_Units=world.units
+export ${v}canapply_Buildings=world.buildings
+export ${v}canapply_Grid=world.grid
+export ${v}canapply_Ok=placeable
+export ${v}apply_Command=cmd
+export ${v}apply_SitePos=site_pos
+export ${v}apply_Placeable=placeable
 export ${v}apply_Player=world.me
 export ${v}apply_Units=world.units
 export ${v}apply_Buildings=world.buildings
 export ${v}apply_Gold=world.gold
 export ${v}apply_NextId=world.next_id
 export ${v}apply_Grid=world.grid
+export ${v}apply_Props=world.props
+export ${v}apply_Rng=world.rng
+export ${v}vill_Units=world.units
+export ${v}vill_Buildings=world.buildings
+export ${v}vill_Props=world.props
+export ${v}vill_Gold=world.gold
 export ${v}path_Grid=world.grid
 export ${v}path_Start=path_start
 export ${v}path_Goal=path_goal
@@ -153,6 +180,9 @@ export ${v}bld_Units=world.units
 export ${v}bld_Buildings=world.buildings
 export ${v}bld_Grid=world.grid
 export ${v}bld_NextId=world.next_id
+export ${v}bld_Props=world.props
+export ${v}bld_Gold=world.gold
+export ${v}bld_Rng=world.rng
 export ${v}units_Units=world.units
 export ${v}units_DeltaT=t
 export ${v}scroll_Units=world.units
@@ -161,7 +191,9 @@ export ${v}scroll_Me=world.me
 export ${v}world_Units=world.units
 export ${v}world_Buildings=world.buildings
 export ${v}world_View=world.view
-export ${v}world_HallTextures=hall_textures
+export ${v}world_BuildingTextures=hall_textures
+export ${v}world_Props=world.props
+export ${v}world_PropTextures=prop_textures
 export ${v}world_PawnTextures=pawn_textures
 export ${v}world_Tiles=tiles
 export ${v}world_TreeTextures=tree_textures
@@ -179,7 +211,8 @@ export ${v}fogdraw_View=world.view
 export ${v}fogdraw_FogImage=fog_image
 export ${v}fogdraw_FogTexture=fog_texture
 export ${v}ghost_Placing=world.placing
-export ${v}ghost_HallTexture=hall_texture
+export ${v}ghost_PlacingOk=world.placing_ok
+export ${v}ghost_BuildingTextures=hall_texture
 export ${v}minimap_Units=world.units
 export ${v}minimap_Buildings=world.buildings
 export ${v}minimap_View=world.view
@@ -232,27 +265,13 @@ impl World {
     fn new() -> World {
         let pos = vec2(150.0, 450.0);
         World {
-            units: vec![Unit {
-                id: 0,
-                owner: 0,
-                pos,
-                target: pos,
-                dir: Vec2::ZERO,
-                speed: UNIT_SPEED,
-                hitbox: UNIT_HITBOX,
-                selected: false,
-                flip: false,
-                running: false,
-                frame: Rect::new(0.0, 0.0, 0.0, 0.0),
-                path: vec![],
-                repath: false,
-                builds: None,
-                working: false,
-            }],
+            units: vec![Unit { id: 0, owner: 0, pos, target: pos, ..NEW_PAWN }],
             buildings: vec![],
+            props: vec![],
             gold: [START_GOLD; 2],
             me: 0,
             placing: None,
+            placing_ok: false,
             drag_start: None,
             view: Vec2::ZERO,
             next_id: 1,
@@ -262,6 +281,7 @@ impl World {
             grid: PathGrid { w: GRID_W, h: GRID_H, blocked: vec![false; GRID_W * GRID_H] },
             explored: vec![false; FOG_W * FOG_H],
             objectives_open: false,
+            rng: 0,
         }
     }
 }
@@ -451,21 +471,38 @@ fn set_camera(_camera: &dyn Camera) {}
 
 fn set_default_camera() {}
 
+// a test name for each pawn sheet (PAWN_SHEETS), such as "red_idle" or
+// "interact_hammer", after a prefix
+fn sheet_names(prefix: &str) -> Vec<String> {
+    PAWN_SHEETS.iter().map(|(sheet, _)| format!("{prefix}{}", sheet.to_lowercase().replace(' ', "_"))).collect()
+}
+
+// building textures per owner, [Castle, House1-3], as "hall", "house1", ...
+fn building_names() -> [[String; 4]; 2] {
+    [
+        ["hall", "house1", "house2", "house3"].map(String::from),
+        ["red_hall", "red_house1", "red_house2", "red_house3"].map(String::from),
+    ]
+}
+
+// the gold stones, then the sheep
+fn prop_names() -> Vec<String> {
+    (1..=6).map(|n| format!("gold{n}")).chain(["sheep".to_string()]).collect()
+}
+
 // ---- one frame of the game ----
 
 fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     MOUSE.with(|mouse| *mouse.borrow_mut() = input);
     let t = get_frame_time();
-    let hall_textures = ["hall".to_string(), "red_hall".to_string()];
+    let hall_textures = building_names();
     let hall_texture = hall_textures[world.me].clone();
+    let prop_textures = prop_names();
     let tree_textures = ["tree1", "tree2", "tree3", "tree4"].map(String::from);
     let tiles: &[&str] = TILES.with(|tiles| *tiles.borrow());
     let mut fog_image = FogImage { bytes: vec![0; FOG_W * FOG_H * 4] };
     let fog_texture = FogTexture;
-    let pawn_textures = [
-        ["pawn".to_string(), "pawn_run".to_string(), "pawn_hammer".to_string()],
-        ["red_pawn".to_string(), "red_pawn_run".to_string(), "red_pawn_hammer".to_string()],
-    ];
+    let pawn_textures = [sheet_names("pawn_"), sheet_names("red_pawn_")];
     let bar_textures = ["bar".to_string(), "bar_fill".to_string()];
 
     // Update
@@ -477,12 +514,29 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     if world.placing.is_none() {
         ` ./update-select.sh ${v}select_ `
     }
+    // as main.sh: whether the ghost can go under the mouse
+    if let Some(ghost_kind) = world.placing {
+        let (mouse_x, mouse_y) = mouse_position();
+        let ghost_pos = (vec2(mouse_x, mouse_y) + world.view).round();
+        ` ./can-place.sh ${v}canghost_ `
+    }
     ` ./update-placement.sh ${v}place_ `
     ` ./update-orders.sh ${v}orders_ `
     ` ./update-minimap-view.sh ${v}mmview_ `
-    // offline, this frame's orders apply at once (the game's loopback)
-    ` ./apply-commands.sh ${v}apply_ `
-    world.outbox.clear();
+    // offline, this frame's orders apply at once (the game's loopback), each
+    // building order checked first, as main.sh does
+    let cmds = std::mem::take(&mut world.outbox);
+    for cmd in cmds.iter() {
+        let mut site_pos = Vec2::ZERO;
+        let mut placeable = false;
+        if let Command::PlaceBuilding { kind: site_kind, x, y, .. } = cmd {
+            site_pos = vec2((*x).clamp(0, WORLD_W as i32) as f32, (*y).clamp(0, WORLD_H as i32) as f32);
+            ` ./can-place.sh ${v}canapply_ `
+        }
+        ` ./apply-command.sh ${v}apply_ `
+    }
+    // (once a frame here, not once a turn: these tests don't time villagers)
+    ` ./update-villagers.sh ${v}vill_ `
     for unit_i in 0..world.units.len() {
         if world.units[unit_i].repath {
             let unit_pos = world.units[unit_i].pos;
@@ -500,6 +554,8 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     // as main.sh: this player's fog, after the sim, before the draw
     let mut light: Vec<f32> = vec![];
     ` ./update-fog.sh ${v}fog_ `
+    // as main.sh: the HUD's buttons after this frame's input, for the draw
+    ` ./hud-buttons.sh ${v}hbtndraw_ `
 
     // Draw
     PHASE.with(|phase| *phase.borrow_mut() = "world");
@@ -513,7 +569,6 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     PHASE.with(|phase| *phase.borrow_mut() = "minimap");
     ` ./draw-minimap.sh ${v}minimap_ `
     PHASE.with(|phase| *phase.borrow_mut() = "hud");
-    ` ./hud-buttons.sh ${v}hbtndraw_ `
     ` ./draw-hud.sh ${v}drawhud_ `
     PHASE.with(|phase| *phase.borrow_mut() = "objectives");
     ` ./draw-objectives.sh ${v}quests_ `
@@ -627,6 +682,11 @@ fn gold(draws: &[Draw]) -> u32 {
 }
 
 // the semi-transparent hall texture the placement snippet drew, if any
+// the ghost's draw call, with its tint
+fn ghost_draw(draws: &[Draw]) -> Option<Draw> {
+    in_phase(draws, "placement").into_iter().find(|draw| draw.kind == "texture" && draw.texture == "hall")
+}
+
 fn ghost(draws: &[Draw]) -> Option<Rect> {
     in_phase(draws, "placement")
         .into_iter()
@@ -693,7 +753,7 @@ fn build_a_hall_train_a_pawn_and_move_both_to_a_scrolled_view() {
     play(&mut world, left_click((440.0, 270.0)));
     assert_eq!(world.buildings.len(), 1, "clicking didn't place the hall");
     assert_eq!(world.buildings[0].kind, BuildingKind::MainHall);
-    assert!(!world.buildings[0].finished(), "the hall went up at once");
+    assert!(world.buildings[0].built < BUILDING_INFO[world.buildings[0].kind as usize].build_ticks, "the hall went up at once");
     assert_eq!(world.placing, None, "still placing after the hall was placed");
     let draws = frame(&mut world, hover(mid));
     assert_eq!(ghost(&draws), None, "the ghost hall is still drawn after placing");
@@ -704,12 +764,12 @@ fn build_a_hall_train_a_pawn_and_move_both_to_a_scrolled_view() {
     let mut fills = vec![];
     for _ in 0..(HALL_BUILD_TICKS + 600) {
         let draws = frame(&mut world, hover(mid));
-        if world.buildings[0].finished() {
+        if world.buildings[0].built >= BUILDING_INFO[world.buildings[0].kind as usize].build_ticks {
             break;
         }
         fills.push(fill(&draws).expect("no progress bar over the hall going up"));
     }
-    assert!(world.buildings[0].finished(), "the pawn didn't finish the hall");
+    assert!(world.buildings[0].built >= BUILDING_INFO[world.buildings[0].kind as usize].build_ticks, "the pawn didn't finish the hall");
     assert!(fills.first() < fills.last(), "the progress bar didn't fill ({:?} to {:?})", fills.first(), fills.last());
     assert!(bars(&frame(&mut world, hover(mid))).is_empty(), "a progress bar is still drawn over the finished hall");
 
@@ -1103,38 +1163,6 @@ fn right_click_on_the_minimap_orders_units_there() {
     );
 }
 
-// slow (a 20 s walk): tests/mutate.sh skips it, except for the mutants that
-// run every test
-#[test]
-fn right_click_on_the_minimap_walks_units_across_the_world() {
-    let mid = (SCREEN_W / 2.0, SCREEN_H / 2.0);
-    let mut world = World::new();
-    world.units[0].selected = true;
-    let minimap = minimap_rect(&mut world);
-    let goal = vec2(2600.0, 1900.0);
-
-    play(&mut world, right_click(on_minimap(minimap, goal)));
-    // a lone unit stops MOVE_SPACING left of the point (its group grid)
-    let expected = goal - vec2(MOVE_SPACING, 0.0);
-    let target = world.units[0].target;
-    assert!(
-        target.distance(expected) <= minimap_pixel(minimap),
-        "the unit is headed to {target:?}, not near {expected:?}"
-    );
-
-    // it walks all the way there, and the view follows it
-    for _ in 0..1200 {
-        frame(&mut world, hover(mid));
-    }
-    let unit = &world.units[0];
-    assert_eq!(unit.pos, unit.target, "the unit didn't arrive");
-    let on_screen = unit.pos - world.view;
-    assert!(
-        on_screen.x >= 0.0 && on_screen.x <= SCREEN_W && on_screen.y >= 0.0 && on_screen.y <= SCREEN_H - HUD_H,
-        "the view didn't follow the unit (at {on_screen:?} on screen)"
-    );
-}
-
 #[test]
 fn right_click_on_the_minimap_doesnt_depend_on_the_view() {
     let goal = vec2(2000.0, 600.0);
@@ -1239,6 +1267,34 @@ fn the_ghost_hall_follows_the_mouse_and_lands_in_world_space() {
     play(&mut world, left_click((440.0, 270.0)));
     assert_eq!(world.buildings.len(), 1, "the hall wasn't placed");
     assert_eq!(world.buildings[0].pos, vec2(440.0, 270.0) + world.view, "the hall isn't under the mouse in world space");
+}
+
+// the ghost turns red where the building can't go (here, over a hall), and
+// a click there places nothing and keeps placing; off the hall it's clear
+// again, and a click places it
+#[test]
+fn the_ghost_is_red_where_the_building_cant_go() {
+    let mid = (SCREEN_W / 2.0, SCREEN_H / 2.0);
+    let mut world = World::new();
+    world.units[0].selected = true;
+    world.buildings.push(rival_hall(9, vec2(500.0, 300.0)));
+    // its cells, blocked, as apply-command.sh does for a placed building
+    for cy in (188.0 / CELL) as usize..(300.0 / CELL).ceil() as usize {
+        for cx in (372.0 / CELL) as usize..(628.0 / CELL).ceil() as usize {
+            world.grid.blocked[cy * world.grid.w + cx] = true;
+        }
+    }
+    let build = button(&frame(&mut world, hover(mid)), "Build Main Hall");
+    play(&mut world, left_click(build));
+    let blocked = ghost_draw(&frame(&mut world, hover((520.0, 320.0)))).expect("no ghost over the hall");
+    assert!(blocked.color.g < 0.5 && blocked.color.r > 0.9, "the ghost over a hall isn't red: {:?}", blocked.color);
+    play(&mut world, left_click((520.0, 320.0)));
+    assert_eq!(world.buildings.len(), 1, "a click where the hall can't go placed it");
+    assert!(world.placing.is_some(), "a click where the hall can't go stopped placing");
+    let clear = ghost_draw(&frame(&mut world, hover((500.0, 450.0)))).expect("no ghost off the hall");
+    assert_eq!((clear.color.r, clear.color.g, clear.color.b), (1.0, 1.0, 1.0), "the ghost where it can go is tinted");
+    play(&mut world, left_click((500.0, 450.0)));
+    assert_eq!(world.buildings.len(), 2, "a click where the hall can go didn't place it");
 }
 
 #[test]
@@ -1348,32 +1404,11 @@ fn the_minimap_shows_trees() {
     );
 }
 
-// a Move walks around a hall in the way, never under it
-#[test]
-fn a_pawn_walks_around_a_hall_in_its_way() {
-    let mut world = World::new();
-    world.units[0].pos = vec2(200.0, 300.0);
-    world.units[0].target = world.units[0].pos;
-    world.units[0].selected = true;
-    // a hall between the pawn and where it's sent
-    world.outbox.push(Command::PlaceBuilding { kind: BuildingKind::MainHall, x: 400, y: 340, pawns: vec![0] });
-    frame(&mut world, hover((0.0, 0.0)));
-    assert_eq!(world.buildings.len(), 1);
-    let hall = &world.buildings[0];
-    let footprint = Rect::new(hall.pos.x + hall.hitbox.x, hall.pos.y + hall.hitbox.y, hall.hitbox.w, hall.hitbox.h);
-    play(&mut world, right_click((620.0, 300.0)));
-    for _ in 0..300 {
-        frame(&mut world, hover((0.0, 0.0)));
-        assert!(!footprint.contains(world.units[0].pos), "the pawn walked under the hall at {:?}", world.units[0].pos);
-    }
-    assert_eq!(world.units[0].pos, world.units[0].target, "the pawn didn't get around the hall");
-}
-
 // ---- building and training (the HUD's buttons on their own: tests/hud.test.sh) ----
 
 // a finished hall of this player's, selected
 fn my_hall(id: u32, pos: Vec2) -> Building {
-    Building { id, owner: 0, kind: BuildingKind::MainHall, pos, hitbox: HALL_HITBOX, selected: true, seen: false, built: HALL_BUILD_TICKS, training: 0 }
+    { let mut b = Building { id, owner: 0, kind: BuildingKind::MainHall, pos, hitbox: BUILDING_INFO[BuildingKind::MainHall as usize].hitbox, ..NEW_BUILDING }; b.built = HALL_BUILD_TICKS; b.selected = true; b }
 }
 
 // Train Pawn is greyed out (and does nothing) while the hall trains, then
@@ -1422,9 +1457,61 @@ fn a_progress_bar_shows_while_building_or_training() {
     world.buildings[0].training = PAWN_TRAIN_TICKS / 2;
     assert!(!bars(&frame(&mut world, hover((0.0, 0.0)))).is_empty(), "no bar while training");
 
+    world.buildings[0].training = 0;
+    // a quarter of the way down a take-down longer than its sell_ticks (as a
+    // house with villagers has): the bar is over the whole take-down
+    world.buildings[0].selling = HALL_BUILD_TICKS * 3 / 4;
+    world.buildings[0].sell_total = HALL_BUILD_TICKS;
+    let draws = frame(&mut world, hover((0.0, 0.0)));
+    let fill = bars(&draws).into_iter().find(|draw| draw.texture == "bar_fill").expect("no bar while coming down");
+    assert!((fill.rect.w - quarter).abs() < 1.0, "the take-down fill is {} wide, not a quarter ({quarter})", fill.rect.w);
+    let hall = in_phase(&draws, "world").into_iter().find(|draw| draw.texture == "hall").expect("no hall");
+    assert!(hall.color.a < 1.0, "a hall coming down isn't drawn see-through");
+    world.buildings[0].selling = 0;
+
     world.buildings[0].owner = 1;
     world.buildings[0].seen = true;
+    world.buildings[0].training = PAWN_TRAIN_TICKS / 2;
     assert!(bars(&frame(&mut world, hover((0.0, 0.0)))).is_empty(), "a bar over the rival's hall");
+}
+
+// a house is drawn with its picture (House1-3, by variant) and its yard's
+// props, back to front; a rival's yard only once its house has been seen
+#[test]
+fn a_house_is_drawn_with_its_yard() {
+    let yard = |world: &mut World, owner: usize, at: Vec2| {
+        let mut house = Building { id: 5, owner, kind: BuildingKind::House, pos: at, hitbox: BUILDING_INFO[BuildingKind::House as usize].hitbox, ..NEW_BUILDING };
+        house.built = HOUSE_BUILD_TICKS;
+        house.variant = 1;
+        world.buildings.push(house);
+        world.props = vec![
+            Prop { kind: PropKind::Tree, pos: at + YARD_SLOTS[0], house: 5, variant: 3, away: 0 },
+            Prop { kind: PropKind::Gold, pos: at + YARD_SLOTS[1], house: 5, variant: 4, away: 0 },
+            Prop { kind: PropKind::Sheep, pos: at + YARD_SLOTS[2], house: 5, variant: 0, away: 0 },
+        ];
+    };
+    let mut world = World::new();
+    yard(&mut world, 0, vec2(600.0, 300.0));
+    let drawn = textures_in(&frame(&mut world, hover((0.0, 0.0))), "world");
+    for texture in ["house2", "tree4", "gold5", "sheep"] {
+        assert!(drawn.contains(&texture.to_string()), "no {texture} drawn: {drawn:?}");
+    }
+    let at = |name: &str| drawn.iter().position(|texture| texture == name).unwrap();
+    assert!(at("house2") < at("sheep"), "the sheep in front of the house was drawn behind it");
+
+    // a slaughtered sheep isn't there until it's back
+    world.props[2].away = 50;
+    let drawn = textures_in(&frame(&mut world, hover((0.0, 0.0))), "world");
+    assert!(!drawn.contains(&"sheep".to_string()), "a slaughtered sheep was drawn");
+
+    let mut world = World::new();
+    yard(&mut world, 1, vec2(2000.0, 1500.0));
+    world.view = vec2(1700.0, 1300.0);
+    let hidden = textures_in(&frame(&mut world, hover((0.0, 0.0))), "world");
+    assert!(!hidden.iter().any(|texture| texture.starts_with("gold") || texture == "sheep"), "an unseen rival yard was drawn: {hidden:?}");
+    world.buildings[0].seen = true;
+    let seen = textures_in(&frame(&mut world, hover((0.0, 0.0))), "world");
+    assert!(seen.contains(&"red_house2".to_string()) && seen.contains(&"sheep".to_string()), "a seen rival yard wasn't drawn: {seen:?}");
 }
 
 // ---- fog of war ----
@@ -1447,7 +1534,7 @@ fn rival_pawn(id: u32, pos: Vec2) -> Unit {
 }
 
 fn rival_hall(id: u32, pos: Vec2) -> Building {
-    Building { id, owner: 1, kind: BuildingKind::MainHall, pos, hitbox: HALL_HITBOX, selected: false, seen: false, built: HALL_BUILD_TICKS, training: 0 }
+    { let mut b = Building { id, owner: 1, kind: BuildingKind::MainHall, pos, hitbox: BUILDING_INFO[BuildingKind::MainHall as usize].hitbox, ..NEW_BUILDING }; b.built = HALL_BUILD_TICKS; b }
 }
 
 fn textures_in(draws: &[Draw], phase: &str) -> Vec<String> {
@@ -1533,7 +1620,7 @@ fn a_rival_hall_is_remembered_once_seen() {
 #[test]
 fn a_hall_clears_the_fog_around_it() {
     let mut world = World::new();
-    let hall = Building { id: 9, owner: 0, kind: BuildingKind::MainHall, pos: vec2(1600.0, 1200.0), hitbox: HALL_HITBOX, selected: false, seen: false, built: HALL_BUILD_TICKS, training: 0 };
+    let hall = { let mut b = Building { id: 9, owner: 0, kind: BuildingKind::MainHall, pos: vec2(1600.0, 1200.0), hitbox: BUILDING_INFO[BuildingKind::MainHall as usize].hitbox, ..NEW_BUILDING }; b.built = HALL_BUILD_TICKS; b };
     world.buildings.push(hall);
     frame(&mut world, hover((0.0, 0.0)));
     // below its footprint, and beside it

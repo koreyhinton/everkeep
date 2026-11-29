@@ -111,6 +111,23 @@ cat << 'EOF'
     const HALL_TEXTURE_OFFSET: Vec2 = Vec2::new(-160.0, -256.0);
     const HALL_TEXTURE_SIZE: Vec2 = Vec2::new(320.0, 256.0);
 
+    // a village house's footprint and its 128x192 texture (House1-3)
+    const HOUSE_HITBOX: Rect = Rect::new(-64.0, -96.0, 128.0, 96.0);
+    const HOUSE_TEXTURE_OFFSET: Vec2 = Vec2::new(-64.0, -192.0);
+    const HOUSE_TEXTURE_SIZE: Vec2 = Vec2::new(128.0, 192.0);
+    // a house's yard, relative to its bottom-center: room for its tree, gold
+    // stone and sheep, in YARD_SLOTS. It must be clear (in the world, and no
+    // trees or buildings) for the house to go up.
+    const HOUSE_YARD: Rect = Rect::new(-192.0, -96.0, 384.0, 192.0);
+    const YARD_SLOTS: [Vec2; 4] = [
+        Vec2::new(-128.0, 0.0),
+        Vec2::new(128.0, 0.0),
+        Vec2::new(-96.0, 80.0),
+        Vec2::new(96.0, 80.0),
+    ];
+    // a yard's tree or gold stone blocks this rect around its base
+    const PROP_BLOCK: Rect = Rect::new(-32.0, -32.0, 64.0, 32.0);
+
     // a left press and release closer than this (screen pixels) is a click,
     // not a drag
     const DRAG_THRESHOLD: f32 = 5.0;
@@ -119,10 +136,29 @@ cat << 'EOF'
     const START_GOLD: u32 = 500;
     const HALL_COST: u32 = 200;
     const PAWN_COST: u32 = 50;
+    const HOUSE_COST: u32 = 100;
+    const VILLAGER_COST: u32 = 75;
+    // each villager pays its lord TRIBUTE gold every TRIBUTE_TURNS turns (10 s)
+    const TRIBUTE: u32 = 10;
+    const TRIBUTE_TURNS: u32 = 100;
+    // a house holds this many villagers, one with each tool
+    const HOUSE_VILLAGERS: usize = 4;
+    // a slaughtered sheep comes back to its yard after this many turns (10 s)
+    const SHEEP_AWAY_TURNS: u32 = 100;
+    // taking down a house takes this many more ticks (2 s) for each
+    // villager living there: they leave one at a time, each paying back
+    // VILLAGER_COST as it goes, and then the house comes down
+    const VILLAGER_SELL_TICKS: u32 = 2 * 60;
+    // a villager works its chore this many turns (3 s), then rests at home
+    // this many (1 s)
+    const WORK_TURNS: u32 = 30;
+    const REST_TURNS: u32 = 10;
 
     // building and training take sim ticks (60 a second)
     const HALL_BUILD_TICKS: u32 = 20 * 60;
     const PAWN_TRAIN_TICKS: u32 = 5 * 60;
+    const HOUSE_BUILD_TICKS: u32 = 10 * 60;
+    const VILLAGER_TRAIN_TICKS: u32 = 5 * 60;
     // a builder works on a building while its feet are this close to the
     // building's footprint
     const BUILD_REACH: f32 = 48.0;
@@ -149,9 +185,10 @@ cat << 'EOF'
     // objectives: each one is a bit in World::objectives
     const OBJ_FIND_RIVAL_HALL: u32 = 1 << 0;
     const OBJ_BUILD_HALL: u32 = 1 << 1;
-    // the "get to a warrior" flow: listed, but nothing completes these yet
     const OBJ_BUILD_HOUSE: u32 = 1 << 2;
     const OBJ_BUY_VILLAGER: u32 = 1 << 3;
+    // the rest of the "get to a warrior" flow: listed, but nothing completes
+    // these yet
     const OBJ_BUILD_FIELDHOUSE: u32 = 1 << 4;
     const OBJ_BUILD_BARRACKS: u32 = 1 << 5;
     const OBJ_TRAIN_WARRIOR: u32 = 1 << 6;
@@ -178,51 +215,174 @@ cat << 'EOF'
 
     #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(rename_all = "snake_case")]
+    // its index into BUILDING_INFO (kind as usize)
     enum BuildingKind {
-        MainHall,
+        MainHall = 0,
+        House = 1, // a village house
     }
 
-    impl BuildingKind {
-        fn label(self) -> &'static str {
-            match self {
-                BuildingKind::MainHall => "Main Hall",
-            }
-        }
-        fn cost(self) -> u32 {
-            match self {
-                BuildingKind::MainHall => HALL_COST,
-            }
-        }
-        fn build_ticks(self) -> u32 {
-            match self {
-                BuildingKind::MainHall => HALL_BUILD_TICKS,
-            }
-        }
+    // every kind, in the order the HUD's Build buttons list them
+    const BUILDING_KINDS: [BuildingKind; 2] = [BuildingKind::MainHall, BuildingKind::House];
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum UnitKind {
+        Pawn,     // the player's builder: selectable, takes orders
+        Villager, // works around its house on its own and pays tribute
+    }
+
+    // what each building kind is: one entry per BuildingKind, indexed by
+    // kind as usize (MainHall 0, House 1), so keep it in the enum's order
+    struct BuildingInfo {
+        label: &'static str,
+        build_label: &'static str, // its HUD button, for a selected pawn
+        cost: u32,
+        build_ticks: u32,
+        // taking it down (selling it) takes half as long as building it, plus
+        // VILLAGER_SELL_TICKS for each villager living in it
+        sell_ticks: u32,
+        // the kind of building its owner needs, finished, before building it
+        needs: Option<BuildingKind>,
+        // what it trains, and how long one takes
+        trains: UnitKind,
+        train_ticks: u32,
         // its footprint, relative to its bottom-center position
-        fn hitbox(self) -> Rect {
-            match self {
-                BuildingKind::MainHall => HALL_HITBOX,
-            }
-        }
+        hitbox: Rect,
+        // the ground it needs clear around it, footprint included
+        clearance: Rect,
         // its picture's top-left, relative to its bottom-center position, and
         // the picture's size
-        fn texture_offset(self) -> Vec2 {
-            match self {
-                BuildingKind::MainHall => HALL_TEXTURE_OFFSET,
-            }
-        }
-        fn texture_size(self) -> Vec2 {
-            match self {
-                BuildingKind::MainHall => HALL_TEXTURE_SIZE,
-            }
-        }
+        texture_offset: Vec2,
+        texture_size: Vec2,
+        // its pictures in the building textures, per owner: [Castle, House1,
+        // House2, House3]. The first one, and how many it has; a building's
+        // variant picks one of them.
+        texture: usize,
+        textures: usize,
     }
+
+    const BUILDING_INFO: [BuildingInfo; 2] = [
+        BuildingInfo {
+            label: "Main Hall",
+            build_label: "Build Main Hall",
+            cost: HALL_COST,
+            build_ticks: HALL_BUILD_TICKS,
+            sell_ticks: HALL_BUILD_TICKS / 2,
+            needs: None,
+            trains: UnitKind::Pawn,
+            train_ticks: PAWN_TRAIN_TICKS,
+            hitbox: HALL_HITBOX,
+            clearance: HALL_HITBOX,
+            texture_offset: HALL_TEXTURE_OFFSET,
+            texture_size: HALL_TEXTURE_SIZE,
+            texture: 0,
+            textures: 1,
+        },
+        BuildingInfo {
+            label: "Village House",
+            build_label: "Build Village House",
+            cost: HOUSE_COST,
+            build_ticks: HOUSE_BUILD_TICKS,
+            sell_ticks: HOUSE_BUILD_TICKS / 2,
+            needs: Some(BuildingKind::MainHall),
+            trains: UnitKind::Villager,
+            train_ticks: VILLAGER_TRAIN_TICKS,
+            hitbox: HOUSE_HITBOX,
+            clearance: HOUSE_YARD,
+            texture_offset: HOUSE_TEXTURE_OFFSET,
+            texture_size: HOUSE_TEXTURE_SIZE,
+            texture: 1,
+            textures: 3,
+        },
+    ];
+
+    // a villager's tool, and so its chore: a pickaxe mines its yard's gold
+    // stone, an axe chops its tree, a knife slaughters its sheep (they carry
+    // gold, wood or meat home), and a hammer mends the house. A house's
+    // villagers each have a different tool.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Tool {
+        None,
+        Axe,
+        Hammer,
+        Knife,
+        Pickaxe,
+    }
+
+    const TOOLS: [Tool; 4] = [Tool::Axe, Tool::Hammer, Tool::Knife, Tool::Pickaxe];
+
+    // where a villager is in its round: walking to its chore, working it,
+    // carrying home, resting there
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Chore {
+        ToWork,
+        Working,
+        ToHome,
+        Resting,
+    }
+
+    // a yard's props, around its house
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum PropKind {
+        Tree,
+        Gold,
+        Sheep,
+    }
+
+    // a yard's tree and gold stone block the ground at their base; its sheep
+    // doesn't
+    struct Prop {
+        kind: PropKind,
+        pos: Vec2,   // its base, world space
+        house: u32,  // the house whose yard it's in
+        variant: u8, // which tree or gold stone picture
+        away: u32,   // a slaughtered sheep: turns until it's back (0 when it's here)
+    }
+
+    // the sim's random numbers: SplitMix64, the same on every platform and
+    // Rust version. World::rng carries its state, so every player's picks
+    // (a house's picture and yard, a villager's tool) agree. Each sim snippet
+    // that picks steps it the same way:
+    //     rng = rng.wrapping_add(RNG_GAMMA);
+    //     z = (rng ^ (rng >> 30)).wrapping_mul(RNG_MIX1);
+    //     z = (z ^ (z >> 27)).wrapping_mul(RNG_MIX2);
+    //     pick = z ^ (z >> 31);
+    const RNG_GAMMA: u64 = 0x9E3779B97F4A7C15;
+    const RNG_MIX1: u64 = 0xBF58476D1CE4E5B9;
+    const RNG_MIX2: u64 = 0x94D049BB133111EB;
+
+    // the pawn sprite sheets (Units/<color> Units/Pawn/Pawn_<name>.png), with
+    // their frame counts. pawn-sheet.sh picks one for a unit (Unit::sheet).
+    const PAWN_SHEETS: [(&str, u32); 20] = [
+        ("Idle", 8),
+        ("Run", 6),
+        ("Interact Hammer", 3),
+        ("Idle Axe", 8),
+        ("Idle Hammer", 8),
+        ("Idle Knife", 8),
+        ("Idle Pickaxe", 8),
+        ("Run Axe", 6),
+        ("Run Hammer", 6),
+        ("Run Knife", 6),
+        ("Run Pickaxe", 6),
+        ("Interact Axe", 6),
+        ("Interact Knife", 4),
+        ("Interact Pickaxe", 6),
+        ("Idle Gold", 8),
+        ("Idle Wood", 8),
+        ("Idle Meat", 8),
+        ("Run Gold", 6),
+        ("Run Wood", 6),
+        ("Run Meat", 6),
+    ];
 
     // what a HUD button does when clicked
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum HudAction {
         Build(BuildingKind), // start placing it (a pawn is selected)
         TrainPawn(u32),      // at this hall
+        BuyVillager(u32),    // at this house
+        Sell(u32),           // this building
+        CancelSell(u32),     // stop taking this building down
     }
 
     // a HUD button, from hud-buttons.sh: update-hud.sh clicks it and
@@ -246,12 +406,52 @@ cat << 'EOF'
         flip: bool,
         running: bool,
         frame: Rect, // source rect in the sprite sheet; zero-sized until animated
+        sheet: usize, // local: the sheet it draws (PAWN_SHEETS), from pawn-sheet.sh
         // the waypoints to walk through before target, from apply-path.sh
         path: Vec<Vec2>,
         repath: bool, // target changed: main.sh finds a new path this turn
         builds: Option<u32>, // the building it's been sent to build
-        working: bool,       // building this tick (drawn hammering)
+        working: bool,       // building or working its chore (drawn with its tool)
+        kind: UnitKind,
+        // a villager's: its tool, its house, where it is in its round (and
+        // the turns left in this part), whether it's carrying its load home,
+        // and the turns until its next tribute
+        tool: Tool,
+        home: Option<u32>,
+        chore: Chore,
+        timer: u32,
+        carrying: bool,
+        tribute: u32,
     }
+
+    // a new pawn's fields: fill in its id, owner, pos and target (its pos)
+    //     Unit { id, owner, pos, target: pos, ..NEW_PAWN }
+    // Only pawns are selectable and take orders (villagers work on their own).
+    const NEW_PAWN: Unit = Unit {
+        id: 0,
+        owner: 0,
+        pos: Vec2::ZERO,
+        target: Vec2::ZERO,
+        dir: Vec2::ZERO,
+        speed: UNIT_SPEED,
+        hitbox: UNIT_HITBOX,
+        selected: false,
+        flip: false,
+        running: false,
+        frame: Rect::new(0.0, 0.0, 0.0, 0.0),
+        sheet: 0,
+        path: Vec::new(),
+        repath: false,
+        builds: None,
+        working: false,
+        kind: UnitKind::Pawn,
+        tool: Tool::None,
+        home: None,
+        chore: Chore::Resting,
+        timer: 0,
+        carrying: false,
+        tribute: 0,
+    };
 
     struct Building {
         id: u32,
@@ -261,27 +461,48 @@ cat << 'EOF'
         hitbox: Rect,
         selected: bool,
         seen: bool, // local: this player has seen it (rival buildings stay drawn once seen)
-        built: u32,    // construction ticks done; finished at kind.build_ticks()
-        training: u32, // ticks left on the pawn it's training, 0 when idle
+        built: u32,    // construction ticks done; finished at its BUILDING_INFO build_ticks
+        training: u32, // ticks left on the unit it's training, 0 when idle
+        variant: u8,   // which picture, for a kind that has several (a house)
+        // ticks left taking it down, once sold (0 when it isn't); when it's
+        // down, it's gone and its owner gets back what it cost. A house's
+        // villagers leave (and pay back) first, one every VILLAGER_SELL_TICKS.
+        selling: u32,
+        sell_total: u32, // selling's ticks when it was sold, for the progress bar
     }
 
-    impl Building {
-        fn finished(&self) -> bool {
-            self.built >= self.kind.build_ticks()
-        }
-    }
+    // a building just placed (not built yet): fill in its id, owner, kind,
+    // pos and hitbox (its BUILDING_INFO hitbox)
+    //     Building { id, owner, kind, pos, hitbox: BUILDING_INFO[kind as usize].hitbox, ..NEW_BUILDING }
+    // It's finished once built reaches its BUILDING_INFO build_ticks.
+    const NEW_BUILDING: Building = Building {
+        id: 0,
+        owner: 0,
+        kind: BuildingKind::MainHall,
+        pos: Vec2::ZERO,
+        hitbox: HALL_HITBOX,
+        selected: false,
+        seen: false,
+        built: 0,
+        training: 0,
+        variant: 0,
+        selling: 0,
+        sell_total: 0,
+    };
 
-    // Everything the sim changes (units, buildings, gold, next_id, objectives,
-    // grid) changes only in the sim snippets, the same way on every player's
+    // Everything the sim changes (units, buildings, props, gold, next_id,
+    // objectives, grid, rng) changes only in the sim snippets, the same way on every player's
     // machine. The rest is this player's own: selection, placing, the drag,
     // the view, the fog (explored, and each building's seen), and whether
     // the quest bubble is open.
     struct World {
         units: Vec<Unit>,
         buildings: Vec<Building>,
+        props: Vec<Prop>, // the houses' yards
         gold: [u32; 2], // per player
         me: usize,      // this player's index
         placing: Option<BuildingKind>,
+        placing_ok: bool, // the building being placed can go under the mouse (else the ghost is red)
         drag_start: Option<Vec2>, // screen space
         view: Vec2,               // world position of the screen's top-left
         next_id: u32,             // the id of the next unit or building
@@ -290,6 +511,7 @@ cat << 'EOF'
         grid: PathGrid,           // GRID_W x GRID_H cells: trees and halls block them
         explored: Vec<bool>,      // FOG_W x FOG_H fog cells this player has seen
         objectives_open: bool,    // the quest bubble lists every objective, not just the next
+        rng: u64,                 // the sim's random numbers (RNG_GAMMA), from the seed
     }
 
     // An order. On the wire: {"op":"move","units":[0,1],"x":740,"y":300}.
@@ -300,6 +522,15 @@ cat << 'EOF'
         // pawns: the builders, who walk over and build it
         PlaceBuilding { kind: BuildingKind, x: i32, y: i32, pawns: Vec<u32> },
         TrainPawn { hall: u32 },
+        BuyVillager { house: u32 },
+        // take a building down (it's gone, and its cost back, after its
+        // BUILDING_INFO sell_ticks, plus VILLAGER_SELL_TICKS for each of a
+        // house's villagers, who leave first, one at a time, their cost back
+        // too). Its builders stay its builders, idle until it's cancelled.
+        SellBuilding { building: u32 },
+        // stop taking it down: it stands again as it was, and its builders
+        // go back to work. Villagers already gone (and paid back) stay gone.
+        CancelSell { building: u32 },
         Move { units: Vec<u32>, x: i32, y: i32 },
     }
 

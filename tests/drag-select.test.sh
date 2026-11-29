@@ -38,7 +38,9 @@ export ${v}select_QuestsToggle='Rect::new(0.0,0.0,0.0,0.0)'
 export ${v}world_Units=units
 export ${v}world_Buildings=buildings
 export ${v}world_View=view
-export ${v}world_HallTextures=hall_textures
+export ${v}world_BuildingTextures=hall_textures
+export ${v}world_Props='no_props()'
+export ${v}world_PropTextures='prop_names()'
 export ${v}world_PawnTextures=pawn_textures
 # no map: these tests draw units and buildings, not trees
 export ${v}world_Tiles=NO_TILES
@@ -122,6 +124,29 @@ fn full_light() -> Vec<f32> {
     vec![1.0; FOG_W * FOG_H]
 }
 
+// a test name for each pawn sheet (PAWN_SHEETS), such as "red_idle" or
+// "interact_hammer", after a prefix
+fn sheet_names(prefix: &str) -> Vec<String> {
+    PAWN_SHEETS.iter().map(|(sheet, _)| format!("{prefix}{}", sheet.to_lowercase().replace(' ', "_"))).collect()
+}
+
+// building textures per owner, [Castle, House1-3], as "hall", "house1", ...
+fn building_names() -> [[String; 4]; 2] {
+    [
+        ["hall", "house1", "house2", "house3"].map(String::from),
+        ["red_hall", "red_house1", "red_house2", "red_house3"].map(String::from),
+    ]
+}
+
+// the gold stones, then the sheep
+fn prop_names() -> Vec<String> {
+    (1..=6).map(|n| format!("gold{n}")).chain(["sheep".to_string()]).collect()
+}
+
+fn no_props() -> Vec<Prop> {
+    vec![]
+}
+
 // the progress bar's pieces (no building here is in progress)
 fn bar_textures() -> [String; 2] {
     ["bar".to_string(), "bar_fill".to_string()]
@@ -162,27 +187,11 @@ fn assert_nearby(drawn: Rect, target: Rect) {
 }
 
 fn new_unit(id: u32, owner: usize, pos: Vec2) -> Unit {
-    Unit {
-        id,
-        owner,
-        pos,
-        target: pos,
-        dir: Vec2::ZERO,
-        speed: UNIT_SPEED,
-        hitbox: UNIT_HITBOX,
-        selected: false,
-        flip: false,
-        running: false,
-        frame: Rect::new(0.0, 0.0, 0.0, 0.0),
-        path: vec![],
-        repath: false,
-        builds: None,
-        working: false,
-    }
+    Unit { id, owner, pos, target: pos, ..NEW_PAWN }
 }
 
 fn new_hall(id: u32, owner: usize, pos: Vec2) -> Building {
-    Building { id, owner, kind: BuildingKind::MainHall, pos, hitbox: HALL_HITBOX, selected: false, seen: false, built: HALL_BUILD_TICKS, training: 0 }
+    { let mut b = Building { id, owner, kind: BuildingKind::MainHall, pos, hitbox: BUILDING_INFO[BuildingKind::MainHall as usize].hitbox, ..NEW_BUILDING }; b.built = HALL_BUILD_TICKS; b }
 }
 
 // the three mouse states of a left-button drag from one corner to another
@@ -229,11 +238,8 @@ fn play(
     me: usize,
 ) -> Vec<Rect> {
     let mut drag_start: Option<Vec2> = None;
-    let hall_textures = ["hall".to_string(), "red_hall".to_string()];
-    let pawn_textures = [
-        ["pawn".to_string(), "pawn_run".to_string(), "pawn_hammer".to_string()],
-        ["red_pawn".to_string(), "red_pawn_run".to_string(), "red_pawn_hammer".to_string()],
-    ];
+    let hall_textures = building_names();
+    let pawn_textures = [sheet_names("pawn_"), sheet_names("red_pawn_")];
     for mouse in mice {
         set_mouse(mouse);
         ` ./update-select.sh ${v}select_ `
@@ -459,5 +465,26 @@ fn a_click_in_world_space_when_the_view_has_scrolled() {
     play(click((300.0, 270.0), (300.0, 270.0)), &mut units, &mut buildings, vec2(1000.0, 600.0), 0);
 
     assert!(units[0].selected, "the click missed the unit with the view scrolled");
+}
+// villagers work on their own: neither a drag nor a click selects one, and
+// a pawn beside it is still selected
+#[test]
+fn villagers_cant_be_selected() {
+    let mut villager = new_unit(0, 0, vec2(300.0, 300.0));
+    villager.kind = UnitKind::Villager;
+    let mut units = vec![villager, new_unit(1, 0, vec2(400.0, 300.0))];
+    let mut buildings: Vec<Building> = vec![];
+    select((250.0, 210.0), (450.0, 330.0), &mut units, &mut buildings, Vec2::ZERO, 0);
+    assert!(!units[0].selected, "a drag selected the villager");
+    assert!(units[1].selected, "the drag didn't select the pawn");
+    select_at((300.0, 270.0), &mut units, &mut buildings);
+    assert!(!units[0].selected, "a click selected the villager");
+
+    // a click where a villager stands in front of a pawn picks the pawn
+    let mut villager = new_unit(0, 0, vec2(300.0, 320.0));
+    villager.kind = UnitKind::Villager;
+    let mut units = vec![new_unit(1, 0, vec2(300.0, 300.0)), villager];
+    select_at((300.0, 280.0), &mut units, &mut buildings);
+    assert!(units[0].selected, "a click on a pawn behind a villager didn't select the pawn");
 }
 EOF

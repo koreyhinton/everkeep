@@ -61,9 +61,9 @@ cat << EOF
         );
         // the gap between the eye's rect and the building's, 0 if they touch
         let ${v}in_sight = ${v}eyes.iter().any(|eye| {
-            let dx = (eye.x - ${v}rect.right()).max(${v}rect.x - eye.right()).max(0.0);
-            let dy = (eye.y - ${v}rect.bottom()).max(${v}rect.y - eye.bottom()).max(0.0);
-            vec2(dx, dy).length() <= SIGHT_RANGE
+            let ${v}dx = (eye.x - ${v}rect.right()).max(${v}rect.x - eye.right()).max(0.0);
+            let ${v}dy = (eye.y - ${v}rect.bottom()).max(${v}rect.y - eye.bottom()).max(0.0);
+            vec2(${v}dx, ${v}dy).length() <= SIGHT_RANGE
         });
         ${v}building.seen = ${v}building.seen || ${v}building.owner == ${!me} || ${v}in_sight;
     }

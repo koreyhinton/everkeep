@@ -147,7 +147,7 @@ stats screen you can open (or at the end of an offline test).
   - `Train { building, kind }`
   - `Upgrade { building }`
   - `ManTower { tower, from }`
-- All costs, prerequisite checks and spawning happen in `apply-commands.sh`.
+- All costs, prerequisite checks and spawning happen in `apply-command.sh`.
 - Random picks (house sprite, villager tool, the resources scattered around a
   house) need an RNG stored in `World` and included in the checksum.
   `world-reset.sh`'s `rng` is local today. `HashMap` order and the frame clock
@@ -190,8 +190,24 @@ for each new rule (`tests/mutate.sh`), and README updates.
 | Done | PR | Scope |
 | --- | --- | --- |
 | [x] | 1. Objectives | <ul><li>All 8 objectives listed in order, in a bubble that starts closed (only the next objective) and opens with its +/- toggle.</li><li>"Build a main hall" is checked off when you own one.</li><li>Each map's final objective text (`Map::final_objective`).</li><li>This plan.</li></ul> |
-| [ ] | 2. Building over time | <ul><li>A general `BuildingKind`, and the HUD's buttons depend on what's selected: a pawn shows the Build buttons, a building shows its own. A button is greyed out while its prerequisite is missing or the building is busy.</li><li>A `PlaceBuilding` command: the site is reserved and paid for, and the selected pawn walks there and builds it over sim ticks.</li><li>Training takes ticks, starting with pawns, one at a time per building.</li><li>The progress bar (`SmallBar_Base`/`SmallBar_Fill`) over anything in progress.</li><li>The checksum covers construction and training.</li><li>The map's preamble, read before a game.</li><li>Faster mutation tests: <code>--changed</code>/<code>--name</code>/<code>--list</code>, and each mutant runs only the tests for its files.</li></ul> |
-| [ ] | 3. The village | <ul><li>An RNG kept in `World` (in the checksum) for random picks.</li><li>Village house: a random `House1`–`3`, with sheep, gold stones and trees scattered around it that block the grid, and a placement check that leaves room for them.</li><li>Villagers: up to 3 a house, each with a random tool (pickaxe, axe, knife or hammer). They wander and work in the sim, can't be selected, and carry gold, wood or meat.</li><li>Tribute income per villager.</li><li>Objectives 3 and 4.</li></ul> |
+| [x] | 2. Building over time | <ul><li>A general `BuildingKind`, and the HUD's buttons depend on what's selected: a pawn shows the Build buttons, a building shows its own. A button is greyed out while its prerequisite is missing or the building is busy.</li><li>A `PlaceBuilding` command: the site is reserved and paid for, and the selected pawn walks there and builds it over sim ticks.</li><li>Training takes ticks, starting with pawns, one at a time per building.</li><li>The progress bar (`SmallBar_Base`/`SmallBar_Fill`) over anything in progress.</li><li>The checksum covers construction and training.</li><li>The map's preamble, read before a game.</li><li>Faster mutation tests: <code>--changed</code>/<code>--name</code>/<code>--list</code>, and each mutant runs only the tests for its files.</li></ul> |
+| [ ] | 3. The village | <ul><li>Cleanups from the macroquad review of PR 2 (below, done).</li><li>An RNG kept in `World` (in the checksum) for random picks.</li><li>Village house: a random `House1`–`3`, with sheep, gold stones and trees scattered around it that block the grid, and a placement check that leaves room for them.</li><li>Villagers: up to 3 a house, each with a random tool (pickaxe, axe, knife or hammer). They wander and work in the sim, can't be selected, and carry gold, wood or meat.</li><li>Tribute income per villager.</li><li>Objectives 3 and 4.</li></ul> |
 | [ ] | 4. The military | <ul><li>Training fieldhouse and its upgrade (an archer drawn inside it).</li><li>Barracks, and warriors: controllable, with run and idle animations and no attacks yet.</li><li>Tower, and manning it with an archer to make a guard tower.</li><li>Keep levels 2 and 3, with 1 and 2 archers drawn on top.</li><li>All prerequisite checks and costs.</li><li>Objectives 5–7.</li></ul> |
 | [ ] | 5. Rival and score | <ul><li>Each map's scripted build order for the offline rival, run as commands at set ticks (Winter's Edge first).</li><li>End-game stats counted in the sim: villagers protected, houses protected, monsters killed (0 for now) and city value.</li><li>A stats screen comparing both players.</li></ul> |
 | [ ] | 6. Phone play | <ul><li>Keep it simple, with no special touch gestures.</li><li>A single HUD button gives the selected units a move order: <b>Move</b> for pawns, <b>Move/Attack</b> once warriors can fight. Tap it, then tap the map or the minimap to send them there. It stands in for right-click.</li><li>Tapping to select, and the minimap to look around, already work as left clicks.</li><li>Check that the HUD and the bubble fit a phone-sized screen.</li></ul> |
+
+### Cleanups from the macroquad review of PR 2
+
+Done on the `village` branch, ahead of PR 3's village work.
+
+- [x] **The main menu changed the game state while drawing.** Its window moved into the update match's `MainMenu` arm (macroquad's `root_ui()` holds its drawing until `next_frame()`). `draw-ui.sh` was renamed `update-menu.sh`, since it handles input.
+- [x] **The HUD's buttons were worked out in the draw block.** The second `hud-buttons.sh` call now runs after the update, next to `update-fog.sh`. The draw only reads `hud_buttons`.
+- [x] **"Paused" was drawn after the draw match.** It's drawn in the match's `Paused` arm.
+- [x] **Four tests had no mutant that kills them.** Each has one now:
+  - `draw_before_the_first_update_draws_nothing`
+  - `the_same_seed_picks_the_same_spots`
+  - `online_starts_without_halls`
+  - `trees_off_screen_arent_drawn`
+- [x] **Duplicate and slow tests:**
+  - `a_pawn_walks_around_a_hall_in_its_way` (rts_flow) was deleted, as it repeats lockstep's `a_pawn_walks_around_a_hall_never_under_it`.
+  - The 20 s `right_click_on_the_minimap_walks_units_across_the_world` was deleted. Its order is covered by `right_click_on_the_minimap_orders_units_there`, and following a walking unit by `the_view_scrolls_to_follow_a_walking_unit` and the flow test.

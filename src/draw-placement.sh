@@ -13,10 +13,10 @@ cat << EOF
     if let Some(${v}kind) = ${!placing} {
         let (${v}mouse_x, ${v}mouse_y) = mouse_position();
         draw_texture(
-            &${!building_textures}[${v}kind.texture_index(0)],
-            ${v}mouse_x + ${v}kind.texture_offset().x,
-            ${v}mouse_y + ${v}kind.texture_offset().y,
-            // red where it can't go (update-placement.sh's PlacingOk)
+            &${!building_textures}[BUILDING_INFO[${v}kind as usize].texture],
+            ${v}mouse_x + BUILDING_INFO[${v}kind as usize].texture_offset.x,
+            ${v}mouse_y + BUILDING_INFO[${v}kind as usize].texture_offset.y,
+            // red where it can't go (PlacingOk, from can-place.sh)
             if ${!placing_ok} { Color::new(1.0, 1.0, 1.0, 0.5) } else { Color::new(1.0, 0.3, 0.3, 0.6) },
         );
     }

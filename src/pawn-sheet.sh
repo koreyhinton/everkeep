@@ -1,0 +1,33 @@
+#!/bin/bash
+
+v=$1
+# maps
+. ${NSMAP}/bind ${v} Unit
+
+cat << EOF
+
+    // the sheet the Unit draws (Unit::sheet, an index into PAWN_SHEETS):
+    // working, it uses its tool (a builder hammers); carrying, it holds its
+    // load; otherwise it runs or stands, holding its tool if it has one
+    let ${v}tool = ${!unit}.tool as usize; // 0 none, then axe, hammer, knife, pickaxe
+    let ${v}load = match ${!unit}.tool {
+        Tool::Pickaxe => 0, // gold
+        Tool::Axe => 1,     // wood
+        _ => 2,             // meat
+    };
+    ${!unit}.sheet = if ${!unit}.working {
+        match ${!unit}.tool {
+            Tool::Axe => 11,
+            Tool::Knife => 12,
+            Tool::Pickaxe => 13,
+            _ => 2,
+        }
+    } else if ${!unit}.carrying {
+        if ${!unit}.running { 17 + ${v}load } else { 14 + ${v}load }
+    } else if ${v}tool > 0 {
+        if ${!unit}.running { 6 + ${v}tool } else { 2 + ${v}tool }
+    } else {
+        ${!unit}.running as usize
+    };
+
+EOF

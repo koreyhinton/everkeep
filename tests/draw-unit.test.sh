@@ -1,8 +1,9 @@
 #!/bin/bash
 
 # Prints the draw-unit tests as one Rust file (test.sh writes it to
-# tests/draw_unit.rs). It plays main.sh's per-unit animation step (orc's
-# animate-sprite, then update-unit-frame.sh) and draws with draw-world.sh.
+# tests/draw_unit.rs). It plays main.sh's per-unit animation step
+# (pawn-sheet.sh, orc's animate-sprite, then update-unit-frame.sh) and draws
+# with draw-world.sh.
 #
 # draw_texture_ex is stubbed here: a local fn shadows macroquad's glob
 # import, so the snippet calls the stub, which records the draw instead of
@@ -16,6 +17,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../src" || exit 1
 
 v=mn_
 # maps
+export ${v}sheet_Unit=units[0]
 export ${v}anim_AnimatedSprite=pawn_sprite
 export ${v}frame_Unit=units[0]
 export ${v}frame_Sprite=pawn_sprite
@@ -124,7 +126,7 @@ fn new_sprite(animation: &Animation) -> AnimatedSprite<'_> {
 }
 
 fn new_unit(owner: usize, pos: Vec2, running: bool, flip: bool) -> Unit {
-    { let mut unit = Unit::new(0, owner, pos); unit.flip = flip; unit.running = running; unit }
+    { let mut unit = Unit { id: 0, owner, pos, target: pos, ..NEW_PAWN }; unit.flip = flip; unit.running = running; unit }
 }
 
 
@@ -187,6 +189,7 @@ fn draw_after_an_update_uses_the_paint_frame() {
     let buildings: Vec<Building> = vec![];
     let view = Vec2::ZERO;
 
+    ` ./pawn-sheet.sh ${v}sheet_ `
     ` ${ORC_ANIMATE}/snippets/macroquad/animate-sprite.sh ${v}anim_ `
     pawn_sprite.frame_time += 0.2;
     ` ${ORC_ANIMATE}/snippets/macroquad/animate-sprite.sh ${v}anim_ `
@@ -212,6 +215,7 @@ fn draw_while_running_uses_the_run_texture_and_flip() {
     let buildings: Vec<Building> = vec![];
     let view = Vec2::ZERO;
 
+    ` ./pawn-sheet.sh ${v}sheet_ `
     ` ${ORC_ANIMATE}/snippets/macroquad/animate-sprite.sh ${v}anim_ `
     ` ./update-unit-frame.sh ${v}frame_ `
     ` ./draw-world.sh ${v}world_ `
@@ -234,6 +238,7 @@ fn the_other_players_unit_uses_their_textures_and_the_view_offset() {
     let buildings: Vec<Building> = vec![];
     let view = vec2(1000.0, 700.0);
 
+    ` ./pawn-sheet.sh ${v}sheet_ `
     ` ${ORC_ANIMATE}/snippets/macroquad/animate-sprite.sh ${v}anim_ `
     ` ./update-unit-frame.sh ${v}frame_ `
     ` ./draw-world.sh ${v}world_ `
@@ -258,6 +263,7 @@ fn a_working_unit_draws_the_hammer_sheet() {
     let buildings: Vec<Building> = vec![];
     let view = Vec2::ZERO;
 
+    ` ./pawn-sheet.sh ${v}sheet_ `
     ` ${ORC_ANIMATE}/snippets/macroquad/animate-sprite.sh ${v}anim_ `
     ` ./update-unit-frame.sh ${v}frame_ `
     ` ./draw-world.sh ${v}world_ `
@@ -287,12 +293,13 @@ fn a_villager_draws_its_tool_and_its_load() {
         (Tool::None, false, false, false, "idle"),
     ];
     for (tool, working, carrying, running, sheet) in cases {
-        let mut unit = new_unit(0, vec2(300.0, 200.0), running, false);
-        unit.kind = UnitKind::Villager;
-        unit.tool = tool;
-        unit.working = working;
-        unit.carrying = carrying;
-        assert_eq!(sheet_names("")[pawn_sheet(&unit)], sheet, "{tool:?} working {working} carrying {carrying} running {running}");
+        let mut units = vec![new_unit(0, vec2(300.0, 200.0), running, false)];
+        units[0].kind = UnitKind::Villager;
+        units[0].tool = tool;
+        units[0].working = working;
+        units[0].carrying = carrying;
+        ` ./pawn-sheet.sh ${v}sheet_ `
+        assert_eq!(sheet_names("")[units[0].sheet], sheet, "{tool:?} working {working} carrying {carrying} running {running}");
     }
 }
 EOF

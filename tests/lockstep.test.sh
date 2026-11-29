@@ -6,7 +6,7 @@
 # Online, every player runs the sim on their own machine. They stay in step
 # only if the sim is deterministic: the same seed and the same commands on
 # the same turns must give the same world on every machine. These tests run
-# the game's sim steps (world-reset, apply-commands, find-path and
+# the game's sim steps (world-reset, can-place and apply-command, find-path and
 # apply-path, update-villagers, update-units, update-buildings,
 # update-objectives, world-checksum) the way
 # main.sh's tick loop does, and check the rules that keep a command from the
@@ -25,7 +25,16 @@ export ${v}reset_World=world
 export ${v}reset_Map=DEFAULT_MAP
 export ${v}reset_Players=players
 export ${v}reset_Seed=seed
-export ${v}apply_Commands=turn_cmds[player]
+export ${v}canapply_Kind=*site_kind
+export ${v}canapply_Pos=site_pos
+export ${v}canapply_Player=player
+export ${v}canapply_Units=world.units
+export ${v}canapply_Buildings=world.buildings
+export ${v}canapply_Grid=world.grid
+export ${v}canapply_Ok=placeable
+export ${v}apply_Command=cmd
+export ${v}apply_SitePos=site_pos
+export ${v}apply_Placeable=placeable
 export ${v}apply_Player=player
 export ${v}apply_Units=world.units
 export ${v}apply_Buildings=world.buildings
@@ -135,7 +144,15 @@ fn run_turns_watching(
         if tick % TICKS_PER_TURN == 0 {
             let turn_cmds = confirmed.remove(&(tick / TICKS_PER_TURN)).unwrap_or_default();
             for player in 0..2usize {
-                ` ./apply-commands.sh ${v}apply_ `
+                for cmd in turn_cmds[player].iter() {
+                    let mut site_pos = Vec2::ZERO;
+                    let mut placeable = false;
+                    if let Command::PlaceBuilding { kind: site_kind, x, y, .. } = cmd {
+                        site_pos = vec2((*x).clamp(0, WORLD_W as i32) as f32, (*y).clamp(0, WORLD_H as i32) as f32);
+                        ` ./can-place.sh ${v}canapply_ `
+                    }
+                    ` ./apply-command.sh ${v}apply_ `
+                }
             }
             ` ./update-villagers.sh ${v}vill_ `
             for unit_i in 0..world.units.len() {
@@ -177,11 +194,11 @@ fn finished_hall(world: &mut World, owner: usize, pos: Vec2) -> u32 {
 // a finished building of owner's, with no yard: its id is the world's next_id
 fn finished(world: &mut World, owner: usize, kind: BuildingKind, pos: Vec2) -> u32 {
     let id = world.next_id;
-    let mut building = Building::new(id, owner, kind, pos);
-    building.built = kind.build_ticks();
+    let mut building = Building { id, owner, kind, pos, hitbox: BUILDING_INFO[kind as usize].hitbox, ..NEW_BUILDING };
+    building.built = BUILDING_INFO[kind as usize].build_ticks;
     world.buildings.push(building);
     world.next_id += 1;
-    let hitbox = kind.hitbox();
+    let hitbox = BUILDING_INFO[kind as usize].hitbox;
     let rect = Rect::new(pos.x + hitbox.x, pos.y + hitbox.y, hitbox.w, hitbox.h);
     for cy in (rect.y / CELL).floor() as usize..(rect.bottom() / CELL).ceil() as usize {
         for cx in (rect.x / CELL).floor() as usize..(rect.right() / CELL).ceil() as usize {
@@ -192,6 +209,7 @@ fn finished(world: &mut World, owner: usize, kind: BuildingKind, pos: Vec2) -> u
 }
 
 fn checksum_of(world: &World) -> u32 {
+    let mut checksum: u32;
     ` ./world-checksum.sh ${v}sum_ `
     checksum
 }
@@ -226,7 +244,7 @@ fn the_same_seed_and_commands_give_the_same_world() {
     run_turns(&mut b, match_b, 400);
 
     assert_eq!(a.buildings.len(), 2, "both halls should be built");
-    assert!(a.buildings.iter().all(|building| building.finished()), "both halls should be finished");
+    assert!(a.buildings.iter().all(|building| building.built >= BUILDING_INFO[building.kind as usize].build_ticks), "both halls should be finished");
     assert_eq!(a.units.len(), 4, "both pawns should be trained");
     assert_eq!(a.gold, [START_GOLD - HALL_COST - PAWN_COST; 2]);
     for unit in a.units.iter() {
@@ -347,7 +365,7 @@ fn offline_has_an_idle_rival_hall() {
         let hall = &world.buildings[0];
         assert_eq!(hall.owner, 1);
         assert_eq!(hall.kind, BuildingKind::MainHall);
-        assert!(hall.finished(), "the rival hall should already be standing");
+        assert!(hall.built >= BUILDING_INFO[hall.kind as usize].build_ticks, "the rival hall should already be standing");
         assert_ne!(spot_of(hall.pos), spot_of(world.units[0].pos), "the rival hall shares the player's spot");
         let rect = footprint(hall);
         assert!(rect.x >= 0.0 && rect.y >= 0.0 && rect.right() <= WORLD_W && rect.bottom() <= WORLD_H);
@@ -556,14 +574,14 @@ fn a_pawn_walks_over_and_builds_the_hall() {
             first.get_or_insert(tick);
             last = hall.built;
         }
-        if !hall.finished() {
+        if hall.built < BUILDING_INFO[hall.kind as usize].build_ticks {
             assert_eq!(world.objectives[0] & OBJ_BUILD_HALL, 0, "the hall counted as built on tick {tick}, before it was");
         }
         tick += 1;
     });
     let hall = world.buildings.iter().find(|building| building.owner == 0).unwrap();
     assert_eq!(hall.pos, vec2(at.0 as f32, at.1 as f32));
-    assert!(hall.finished(), "the hall wasn't finished");
+    assert!(hall.built >= BUILDING_INFO[hall.kind as usize].build_ticks, "the hall wasn't finished");
     let first = first.expect("the hall was never worked on");
     assert!(first > 10, "the hall went up before the pawn walked over (tick {first})");
     assert_eq!(world.gold[0], START_GOLD - HALL_COST, "training at the unfinished hall cost gold");
@@ -586,7 +604,7 @@ fn building_takes_the_halls_build_time() {
     let mut finished_after: Option<u32> = None;
     run_turns_watching(&mut world, confirmed, 260, |world| {
         worked += world.units[0].working as u32;
-        if finished_after.is_none() && world.buildings.iter().any(|building| building.owner == 0 && building.finished()) {
+        if finished_after.is_none() && world.buildings.iter().any(|building| building.owner == 0 && building.built >= BUILDING_INFO[building.kind as usize].build_ticks) {
             finished_after = Some(worked);
         }
     });
@@ -625,7 +643,7 @@ fn building_stops_when_the_pawn_leaves_and_resumes_when_sent_back() {
     let mut confirmed = BTreeMap::new();
     confirmed.insert(0, [vec![Command::Move { units: vec![0], x: at.x as i32, y: at.y as i32 - 50 }], vec![]]);
     run_turns(&mut world, confirmed, 260);
-    assert!(world.buildings.iter().find(|building| building.id == id).unwrap().finished(), "sent back, the pawn didn't finish the hall");
+    assert!(world.buildings.iter().find(|building| building.id == id).is_some_and(|building| building.built >= BUILDING_INFO[building.kind as usize].build_ticks), "sent back, the pawn didn't finish the hall");
 }
 
 // a building needs one of the player's own pawns to build it: none, or only
@@ -1017,7 +1035,7 @@ fn a_sold_house_comes_down_and_pays_back_it_and_its_villagers() {
     // no tribute in this test: only what's paid back
     world.units.iter_mut().for_each(|unit| unit.tribute = 1_000_000);
     let gold = world.gold[0];
-    let blocking: Vec<Vec2> = world.props.iter().filter(|prop| prop.blocks()).map(|prop| prop.pos - vec2(0.0, 8.0)).collect();
+    let blocking: Vec<Vec2> = world.props.iter().filter(|prop| prop.kind != PropKind::Sheep).map(|prop| prop.pos - vec2(0.0, 8.0)).collect();
     let mut gone_at: Option<u32> = None;
     let mut tick = 0;
     run_turns_watching(&mut world, orders(vec![Command::SellBuilding { building: house }]), HOUSE_BUILD_TICKS / TICKS_PER_TURN, |world| {

@@ -17,7 +17,8 @@ cat << EOF
     let ${v}text_w = ${v}panel_w - 2.0 * ${v}pad;
     let mut ${v}size = 24u16;
     let mut ${v}lines: Vec<Vec<String>> = vec![]; // per paragraph
-    loop {
+    let mut ${v}fitting = true;
+    while ${v}fitting {
         ${v}lines.clear();
         for ${v}paragraph in ${!preamble}.iter() {
             let mut ${v}wrapped: Vec<String> = vec![];
@@ -43,10 +44,10 @@ cat << EOF
         let ${v}count: usize = ${v}lines.iter().map(|lines| lines.len()).sum();
         let ${v}text_h = ${v}count as f32 * ${v}line_h + (${v}lines.len() as f32 - 1.0).max(0.0) * ${v}line_h * 0.5;
         let ${v}panel_h = ${v}text_h + ${v}line_h * 2.0 + 2.0 * ${v}pad;
-        if ${v}panel_h <= screen_height() - 32.0 || ${v}size <= 14 {
-            break;
+        ${v}fitting = ${v}panel_h > screen_height() - 32.0 && ${v}size > 14;
+        if ${v}fitting {
+            ${v}size -= 1;
         }
-        ${v}size -= 1;
     }
     let ${v}line_h = ${v}size as f32 * 1.3;
     let ${v}count: usize = ${v}lines.iter().map(|lines| lines.len()).sum();

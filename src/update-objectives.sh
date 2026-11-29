@@ -12,13 +12,13 @@ cat << EOF
     for ${v}player in 0..2usize {
         if ${!buildings}
             .iter()
-            .any(|building| building.kind == BuildingKind::MainHall && building.owner == ${v}player && building.finished())
+            .any(|building| building.kind == BuildingKind::MainHall && building.owner == ${v}player && building.built >= BUILDING_INFO[building.kind as usize].build_ticks)
         {
             ${!objectives}[${v}player] |= OBJ_BUILD_HALL;
         }
         if ${!buildings}
             .iter()
-            .any(|building| building.kind == BuildingKind::House && building.owner == ${v}player && building.finished())
+            .any(|building| building.kind == BuildingKind::House && building.owner == ${v}player && building.built >= BUILDING_INFO[building.kind as usize].build_ticks)
         {
             ${!objectives}[${v}player] |= OBJ_BUILD_HOUSE;
         }
@@ -51,7 +51,7 @@ cat << EOF
                 }
             }
             let ${v}found = ${!buildings}.iter().any(|building| {
-                let rect = Rect::new(
+                let ${v}rect = Rect::new(
                     building.pos.x + building.hitbox.x,
                     building.pos.y + building.hitbox.y,
                     building.hitbox.w,
@@ -61,9 +61,9 @@ cat << EOF
                     && building.owner != ${v}player
                     && ${v}eyes.iter().any(|eye| {
                         // the gap between the rects, 0 if they touch
-                        let dx = (eye.x - rect.right()).max(rect.x - eye.right()).max(0.0);
-                        let dy = (eye.y - rect.bottom()).max(rect.y - eye.bottom()).max(0.0);
-                        vec2(dx, dy).length() <= SIGHT_RANGE
+                        let ${v}dx = (eye.x - ${v}rect.right()).max(${v}rect.x - eye.right()).max(0.0);
+                        let ${v}dy = (eye.y - ${v}rect.bottom()).max(${v}rect.y - eye.bottom()).max(0.0);
+                        vec2(${v}dx, ${v}dy).length() <= SIGHT_RANGE
                     })
             });
             if ${v}found {

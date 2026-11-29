@@ -40,7 +40,7 @@ cat << EOF
         if let Some(${v}i) = ${!buildings}.iter().position(|building| building.id == ${v}id) {
             let ${v}gone = ${!buildings}.remove(${v}i);
             let ${v}residents = ${!units}.iter().filter(|unit| unit.home == Some(${v}id)).count() as u32;
-            ${!gold}[${v}gone.owner] += ${v}gone.kind.cost() + ${v}residents * VILLAGER_COST;
+            ${!gold}[${v}gone.owner] += BUILDING_INFO[${v}gone.kind as usize].cost + ${v}residents * VILLAGER_COST;
             ${!units}.retain(|unit| unit.home != Some(${v}id));
             // free its ground, and its yard's trees' and gold stones'
             let mut ${v}freed: Vec<Rect> = vec![Rect::new(
@@ -49,7 +49,7 @@ cat << EOF
                 ${v}gone.hitbox.w,
                 ${v}gone.hitbox.h,
             )];
-            for ${v}prop in ${!props}.iter().filter(|prop| prop.house == ${v}id && prop.blocks()) {
+            for ${v}prop in ${!props}.iter().filter(|prop| prop.house == ${v}id && prop.kind != PropKind::Sheep) {
                 ${v}freed.push(Rect::new(
                     ${v}prop.pos.x + PROP_BLOCK.x,
                     ${v}prop.pos.y + PROP_BLOCK.y,
@@ -68,7 +68,7 @@ cat << EOF
         }
     }
     for ${v}building in ${!buildings}.iter_mut() {
-        if !${v}building.finished() && ${v}building.selling == 0 {
+        if ${v}building.built < BUILDING_INFO[${v}building.kind as usize].build_ticks && ${v}building.selling == 0 {
             let ${v}rect = Rect::new(
                 ${v}building.pos.x + ${v}building.hitbox.x,
                 ${v}building.pos.y + ${v}building.hitbox.y,
@@ -92,7 +92,7 @@ cat << EOF
             if ${v}any {
                 ${v}building.built += 1;
             }
-            if ${v}building.finished() {
+            if ${v}building.built >= BUILDING_INFO[${v}building.kind as usize].build_ticks {
                 for ${v}unit in ${!units}.iter_mut() {
                     if ${v}unit.builds == Some(${v}building.id) {
                         ${v}unit.builds = None;
@@ -114,7 +114,7 @@ cat << EOF
                 ${v}spawns.push((
                     ${v}building.owner,
                     ${v}building.pos + vec2(${v}spread * 40.0, 48.0),
-                    ${v}building.kind.trains(),
+                    BUILDING_INFO[${v}building.kind as usize].trains,
                     ${v}building.id,
                 ));
             }
@@ -144,7 +144,7 @@ cat << EOF
             }
         }
         if let Some(${v}pos) = ${v}spot {
-            let mut ${v}unit = Unit::new(${!next_id}, ${v}owner, ${v}pos);
+            let mut ${v}unit = Unit { id: ${!next_id}, owner: ${v}owner, pos: ${v}pos, target: ${v}pos, ..NEW_PAWN };
             if ${v}kind == UnitKind::Villager {
                 ${v}unit.kind = UnitKind::Villager;
                 let ${v}free: Vec<Tool> = TOOLS
@@ -152,7 +152,12 @@ cat << EOF
                     .filter(|tool| !${!units}.iter().any(|unit| unit.home == Some(${v}from) && unit.tool == *tool))
                     .collect();
                 let ${v}choices = if ${v}free.is_empty() { TOOLS.to_vec() } else { ${v}free };
-                ${v}unit.tool = ${v}choices[(next_random(&mut ${!rng}) % ${v}choices.len() as u64) as usize];
+                // one random pick (models.sh's SplitMix64 step)
+                ${!rng} = ${!rng}.wrapping_add(RNG_GAMMA);
+                let mut ${v}z = (${!rng} ^ (${!rng} >> 30)).wrapping_mul(RNG_MIX1);
+                ${v}z = (${v}z ^ (${v}z >> 27)).wrapping_mul(RNG_MIX2);
+                let ${v}pick = ${v}z ^ (${v}z >> 31);
+                ${v}unit.tool = ${v}choices[(${v}pick % ${v}choices.len() as u64) as usize];
                 ${v}unit.home = Some(${v}from);
                 ${v}unit.chore = Chore::Resting;
                 ${v}unit.timer = REST_TURNS;

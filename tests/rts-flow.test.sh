@@ -25,7 +25,7 @@
 # amount from the recorded text, so it doesn't fix a layout.
 #
 # The input snippets only queue orders (Command) in world.outbox, and
-# apply-commands.sh is the one place the sim changes. frame() applies the
+# apply-command.sh is the one place the sim changes. frame() applies the
 # outbox straight away, as the game does offline; online, the game sends it
 # through the lockstep server first (see tests/lockstep.test.sh).
 #
@@ -51,7 +51,11 @@
 #   update-minimap-view.sh  Minimap View DragStart: holding the left button
 #                        on the minimap centers the view there, unless a box
 #                        drag is under way.
-#   apply-commands.sh    Commands Player Units Buildings Gold NextId
+#   can-place.sh         Kind Pos Player Units Buildings Grid -> Ok: whether a
+#                        building can go there (the ghost's PlacingOk, and
+#                        each PlaceBuilding order before it's applied).
+#   apply-command.sh     Command Player Units Buildings Gold NextId SitePos
+#                        Placeable: one order.
 #   update-units.sh      Units DeltaT: walks units toward their targets.
 #   update-buildings.sh  Units Buildings Grid NextId: builders build, halls
 #                        train, a tick (frame) at a time.
@@ -115,11 +119,16 @@ export ${v}hbtndraw_HudButtons=hud_buttons
 export ${v}hud_HudButtons=hud_buttons
 export ${v}hud_Placing=world.placing
 export ${v}hud_Outbox=world.outbox
+export ${v}canghost_Kind=ghost_kind
+export ${v}canghost_Pos=ghost_pos
+export ${v}canghost_Player=world.me
+export ${v}canghost_Units=world.units
+export ${v}canghost_Buildings=world.buildings
+export ${v}canghost_Grid=world.grid
+export ${v}canghost_Ok=world.placing_ok
 export ${v}place_Placing=world.placing
 export ${v}place_Outbox=world.outbox
 export ${v}place_View=world.view
-export ${v}place_Buildings=world.buildings
-export ${v}place_Grid=world.grid
 export ${v}place_PlacingOk=world.placing_ok
 export ${v}place_Units=world.units
 export ${v}place_Me=world.me
@@ -136,7 +145,16 @@ export ${v}orders_Minimap=minimap
 export ${v}mmview_Minimap=minimap
 export ${v}mmview_View=world.view
 export ${v}mmview_DragStart=world.drag_start
-export ${v}apply_Commands=world.outbox
+export ${v}canapply_Kind=*site_kind
+export ${v}canapply_Pos=site_pos
+export ${v}canapply_Player=world.me
+export ${v}canapply_Units=world.units
+export ${v}canapply_Buildings=world.buildings
+export ${v}canapply_Grid=world.grid
+export ${v}canapply_Ok=placeable
+export ${v}apply_Command=cmd
+export ${v}apply_SitePos=site_pos
+export ${v}apply_Placeable=placeable
 export ${v}apply_Player=world.me
 export ${v}apply_Units=world.units
 export ${v}apply_Buildings=world.buildings
@@ -247,7 +265,7 @@ impl World {
     fn new() -> World {
         let pos = vec2(150.0, 450.0);
         World {
-            units: vec![Unit::new(0, 0, pos)],
+            units: vec![Unit { id: 0, owner: 0, pos, target: pos, ..NEW_PAWN }],
             buildings: vec![],
             props: vec![],
             gold: [START_GOLD; 2],
@@ -496,12 +514,27 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     if world.placing.is_none() {
         ` ./update-select.sh ${v}select_ `
     }
+    // as main.sh: whether the ghost can go under the mouse
+    if let Some(ghost_kind) = world.placing {
+        let (mouse_x, mouse_y) = mouse_position();
+        let ghost_pos = (vec2(mouse_x, mouse_y) + world.view).round();
+        ` ./can-place.sh ${v}canghost_ `
+    }
     ` ./update-placement.sh ${v}place_ `
     ` ./update-orders.sh ${v}orders_ `
     ` ./update-minimap-view.sh ${v}mmview_ `
-    // offline, this frame's orders apply at once (the game's loopback)
-    ` ./apply-commands.sh ${v}apply_ `
-    world.outbox.clear();
+    // offline, this frame's orders apply at once (the game's loopback), each
+    // building order checked first, as main.sh does
+    let cmds = std::mem::take(&mut world.outbox);
+    for cmd in cmds.iter() {
+        let mut site_pos = Vec2::ZERO;
+        let mut placeable = false;
+        if let Command::PlaceBuilding { kind: site_kind, x, y, .. } = cmd {
+            site_pos = vec2((*x).clamp(0, WORLD_W as i32) as f32, (*y).clamp(0, WORLD_H as i32) as f32);
+            ` ./can-place.sh ${v}canapply_ `
+        }
+        ` ./apply-command.sh ${v}apply_ `
+    }
     // (once a frame here, not once a turn: these tests don't time villagers)
     ` ./update-villagers.sh ${v}vill_ `
     for unit_i in 0..world.units.len() {
@@ -720,7 +753,7 @@ fn build_a_hall_train_a_pawn_and_move_both_to_a_scrolled_view() {
     play(&mut world, left_click((440.0, 270.0)));
     assert_eq!(world.buildings.len(), 1, "clicking didn't place the hall");
     assert_eq!(world.buildings[0].kind, BuildingKind::MainHall);
-    assert!(!world.buildings[0].finished(), "the hall went up at once");
+    assert!(world.buildings[0].built < BUILDING_INFO[world.buildings[0].kind as usize].build_ticks, "the hall went up at once");
     assert_eq!(world.placing, None, "still placing after the hall was placed");
     let draws = frame(&mut world, hover(mid));
     assert_eq!(ghost(&draws), None, "the ghost hall is still drawn after placing");
@@ -731,12 +764,12 @@ fn build_a_hall_train_a_pawn_and_move_both_to_a_scrolled_view() {
     let mut fills = vec![];
     for _ in 0..(HALL_BUILD_TICKS + 600) {
         let draws = frame(&mut world, hover(mid));
-        if world.buildings[0].finished() {
+        if world.buildings[0].built >= BUILDING_INFO[world.buildings[0].kind as usize].build_ticks {
             break;
         }
         fills.push(fill(&draws).expect("no progress bar over the hall going up"));
     }
-    assert!(world.buildings[0].finished(), "the pawn didn't finish the hall");
+    assert!(world.buildings[0].built >= BUILDING_INFO[world.buildings[0].kind as usize].build_ticks, "the pawn didn't finish the hall");
     assert!(fills.first() < fills.last(), "the progress bar didn't fill ({:?} to {:?})", fills.first(), fills.last());
     assert!(bars(&frame(&mut world, hover(mid))).is_empty(), "a progress bar is still drawn over the finished hall");
 
@@ -1245,7 +1278,7 @@ fn the_ghost_is_red_where_the_building_cant_go() {
     let mut world = World::new();
     world.units[0].selected = true;
     world.buildings.push(rival_hall(9, vec2(500.0, 300.0)));
-    // its cells, blocked, as apply-commands.sh does for a placed building
+    // its cells, blocked, as apply-command.sh does for a placed building
     for cy in (188.0 / CELL) as usize..(300.0 / CELL).ceil() as usize {
         for cx in (372.0 / CELL) as usize..(628.0 / CELL).ceil() as usize {
             world.grid.blocked[cy * world.grid.w + cx] = true;
@@ -1375,7 +1408,7 @@ fn the_minimap_shows_trees() {
 
 // a finished hall of this player's, selected
 fn my_hall(id: u32, pos: Vec2) -> Building {
-    { let mut b = Building::new(id, 0, BuildingKind::MainHall, pos); b.built = HALL_BUILD_TICKS; b.selected = true; b }
+    { let mut b = Building { id, owner: 0, kind: BuildingKind::MainHall, pos, hitbox: BUILDING_INFO[BuildingKind::MainHall as usize].hitbox, ..NEW_BUILDING }; b.built = HALL_BUILD_TICKS; b.selected = true; b }
 }
 
 // Train Pawn is greyed out (and does nothing) while the hall trains, then
@@ -1443,7 +1476,7 @@ fn a_progress_bar_shows_while_building_or_training() {
 #[test]
 fn a_house_is_drawn_with_its_yard() {
     let yard = |world: &mut World, owner: usize, at: Vec2| {
-        let mut house = Building::new(5, owner, BuildingKind::House, at);
+        let mut house = Building { id: 5, owner, kind: BuildingKind::House, pos: at, hitbox: BUILDING_INFO[BuildingKind::House as usize].hitbox, ..NEW_BUILDING };
         house.built = HOUSE_BUILD_TICKS;
         house.variant = 1;
         world.buildings.push(house);
@@ -1497,7 +1530,7 @@ fn rival_pawn(id: u32, pos: Vec2) -> Unit {
 }
 
 fn rival_hall(id: u32, pos: Vec2) -> Building {
-    { let mut b = Building::new(id, 1, BuildingKind::MainHall, pos); b.built = HALL_BUILD_TICKS; b }
+    { let mut b = Building { id, owner: 1, kind: BuildingKind::MainHall, pos, hitbox: BUILDING_INFO[BuildingKind::MainHall as usize].hitbox, ..NEW_BUILDING }; b.built = HALL_BUILD_TICKS; b }
 }
 
 fn textures_in(draws: &[Draw], phase: &str) -> Vec<String> {
@@ -1583,7 +1616,7 @@ fn a_rival_hall_is_remembered_once_seen() {
 #[test]
 fn a_hall_clears_the_fog_around_it() {
     let mut world = World::new();
-    let hall = { let mut b = Building::new(9, 0, BuildingKind::MainHall, vec2(1600.0, 1200.0)); b.built = HALL_BUILD_TICKS; b };
+    let hall = { let mut b = Building { id: 9, owner: 0, kind: BuildingKind::MainHall, pos: vec2(1600.0, 1200.0), hitbox: BUILDING_INFO[BuildingKind::MainHall as usize].hitbox, ..NEW_BUILDING }; b.built = HALL_BUILD_TICKS; b };
     world.buildings.push(hall);
     frame(&mut world, hover((0.0, 0.0)));
     // below its footprint, and beside it

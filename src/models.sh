@@ -211,107 +211,84 @@ cat << 'EOF'
 
     #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(rename_all = "snake_case")]
+    // its index into BUILDING_INFO (kind as usize)
     enum BuildingKind {
-        MainHall,
-        House, // a village house
+        MainHall = 0,
+        House = 1, // a village house
     }
 
     // every kind, in the order the HUD's Build buttons list them
     const BUILDING_KINDS: [BuildingKind; 2] = [BuildingKind::MainHall, BuildingKind::House];
-
-    impl BuildingKind {
-        fn label(self) -> &'static str {
-            match self {
-                BuildingKind::MainHall => "Main Hall",
-                BuildingKind::House => "Village House",
-            }
-        }
-        // its HUD button, for a selected pawn
-        fn build_label(self) -> &'static str {
-            match self {
-                BuildingKind::MainHall => "Build Main Hall",
-                BuildingKind::House => "Build Village House",
-            }
-        }
-        fn cost(self) -> u32 {
-            match self {
-                BuildingKind::MainHall => HALL_COST,
-                BuildingKind::House => HOUSE_COST,
-            }
-        }
-        fn build_ticks(self) -> u32 {
-            match self {
-                BuildingKind::MainHall => HALL_BUILD_TICKS,
-                BuildingKind::House => HOUSE_BUILD_TICKS,
-            }
-        }
-        // the kind of building its owner needs, finished, before building it
-        fn needs(self) -> Option<BuildingKind> {
-            match self {
-                BuildingKind::MainHall => None,
-                BuildingKind::House => Some(BuildingKind::MainHall),
-            }
-        }
-        // what it trains, and how long one takes
-        fn trains(self) -> UnitKind {
-            match self {
-                BuildingKind::MainHall => UnitKind::Pawn,
-                BuildingKind::House => UnitKind::Villager,
-            }
-        }
-        // taking it down (selling it) takes half as long as building it
-        fn sell_ticks(self) -> u32 {
-            self.build_ticks() / 2
-        }
-        fn train_ticks(self) -> u32 {
-            match self {
-                BuildingKind::MainHall => PAWN_TRAIN_TICKS,
-                BuildingKind::House => VILLAGER_TRAIN_TICKS,
-            }
-        }
-        // its footprint, relative to its bottom-center position
-        fn hitbox(self) -> Rect {
-            match self {
-                BuildingKind::MainHall => HALL_HITBOX,
-                BuildingKind::House => HOUSE_HITBOX,
-            }
-        }
-        // the ground it needs clear around it, footprint included
-        fn clearance(self) -> Rect {
-            match self {
-                BuildingKind::MainHall => HALL_HITBOX,
-                BuildingKind::House => HOUSE_YARD,
-            }
-        }
-        // its picture's top-left, relative to its bottom-center position, and
-        // the picture's size
-        fn texture_offset(self) -> Vec2 {
-            match self {
-                BuildingKind::MainHall => HALL_TEXTURE_OFFSET,
-                BuildingKind::House => HOUSE_TEXTURE_OFFSET,
-            }
-        }
-        fn texture_size(self) -> Vec2 {
-            match self {
-                BuildingKind::MainHall => HALL_TEXTURE_SIZE,
-                BuildingKind::House => HOUSE_TEXTURE_SIZE,
-            }
-        }
-        // its picture in the building textures, per owner: [Castle, House1,
-        // House2, House3]; a house's variant picks one of the three
-        fn texture_index(self, variant: u8) -> usize {
-            match self {
-                BuildingKind::MainHall => 0,
-                BuildingKind::House => 1 + (variant as usize % 3),
-            }
-        }
-    }
 
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum UnitKind {
         Pawn,     // the player's builder: selectable, takes orders
         Villager, // works around its house on its own and pays tribute
     }
+
+    // what each building kind is: one entry per BuildingKind, indexed by
+    // kind as usize (MainHall 0, House 1), so keep it in the enum's order
+    struct BuildingInfo {
+        label: &'static str,
+        build_label: &'static str, // its HUD button, for a selected pawn
+        cost: u32,
+        build_ticks: u32,
+        // taking it down (selling it) takes half as long as building it
+        sell_ticks: u32,
+        // the kind of building its owner needs, finished, before building it
+        needs: Option<BuildingKind>,
+        // what it trains, and how long one takes
+        trains: UnitKind,
+        train_ticks: u32,
+        // its footprint, relative to its bottom-center position
+        hitbox: Rect,
+        // the ground it needs clear around it, footprint included
+        clearance: Rect,
+        // its picture's top-left, relative to its bottom-center position, and
+        // the picture's size
+        texture_offset: Vec2,
+        texture_size: Vec2,
+        // its pictures in the building textures, per owner: [Castle, House1,
+        // House2, House3]. The first one, and how many it has; a building's
+        // variant picks one of them.
+        texture: usize,
+        textures: usize,
+    }
+
+    const BUILDING_INFO: [BuildingInfo; 2] = [
+        BuildingInfo {
+            label: "Main Hall",
+            build_label: "Build Main Hall",
+            cost: HALL_COST,
+            build_ticks: HALL_BUILD_TICKS,
+            sell_ticks: HALL_BUILD_TICKS / 2,
+            needs: None,
+            trains: UnitKind::Pawn,
+            train_ticks: PAWN_TRAIN_TICKS,
+            hitbox: HALL_HITBOX,
+            clearance: HALL_HITBOX,
+            texture_offset: HALL_TEXTURE_OFFSET,
+            texture_size: HALL_TEXTURE_SIZE,
+            texture: 0,
+            textures: 1,
+        },
+        BuildingInfo {
+            label: "Village House",
+            build_label: "Build Village House",
+            cost: HOUSE_COST,
+            build_ticks: HOUSE_BUILD_TICKS,
+            sell_ticks: HOUSE_BUILD_TICKS / 2,
+            needs: Some(BuildingKind::MainHall),
+            trains: UnitKind::Villager,
+            train_ticks: VILLAGER_TRAIN_TICKS,
+            hitbox: HOUSE_HITBOX,
+            clearance: HOUSE_YARD,
+            texture_offset: HOUSE_TEXTURE_OFFSET,
+            texture_size: HOUSE_TEXTURE_SIZE,
+            texture: 1,
+            textures: 3,
+        },
+    ];
 
     // a villager's tool, and so its chore: a pickaxe mines its yard's gold
     // stone, an axe chops its tree, a knife slaughters its sheep (they carry
@@ -346,6 +323,8 @@ cat << 'EOF'
         Sheep,
     }
 
+    // a yard's tree and gold stone block the ground at their base; its sheep
+    // doesn't
     struct Prop {
         kind: PropKind,
         pos: Vec2,   // its base, world space
@@ -354,72 +333,20 @@ cat << 'EOF'
         away: u32,   // a slaughtered sheep: turns until it's back (0 when it's here)
     }
 
-    impl Prop {
-        // trees and gold stones block the ground at their base; sheep don't
-        fn blocks(&self) -> bool {
-            self.kind != PropKind::Sheep
-        }
-    }
-
-    // whether player can put a building of this kind at pos (its
-    // bottom-center): the ground it needs clear (its footprint, and a
-    // house's yard) is in the world, with no tree, building or yard prop on
-    // it and no unit standing in the footprint, and the player has the
-    // finished building it needs. apply-commands.sh checks every order with
-    // it, and update-placement.sh colors the ghost by it, so they agree.
-    fn can_place(
-        kind: BuildingKind,
-        pos: Vec2,
-        player: usize,
-        units: &[Unit],
-        buildings: &[Building],
-        grid: &PathGrid,
-    ) -> bool {
-        let hitbox = kind.hitbox();
-        let rect = Rect::new(pos.x + hitbox.x, pos.y + hitbox.y, hitbox.w, hitbox.h);
-        let clearance = kind.clearance();
-        let area = Rect::new(pos.x + clearance.x, pos.y + clearance.y, clearance.w, clearance.h);
-        let in_world = area.x >= 0.0 && area.y >= 0.0 && area.right() <= WORLD_W && area.bottom() <= WORLD_H;
-        // the area's cells, none blocked (trees, buildings, yard props: a
-        // building blocks every cell its footprint touches)
-        let mut on_trees = false;
-        let ax1 = ((area.right() / CELL).ceil().max(0.0) as usize).min(grid.w);
-        let ay1 = ((area.bottom() / CELL).ceil().max(0.0) as usize).min(grid.h);
-        for cy in (area.y / CELL).floor().max(0.0) as usize..ay1 {
-            for cx in (area.x / CELL).floor().max(0.0) as usize..ax1 {
-                on_trees = on_trees || grid.blocked[cy * grid.w + cx];
-            }
-        }
-        // no unit standing in the footprint's cells
-        let x0 = (rect.x / CELL).floor().max(0.0);
-        let y0 = (rect.y / CELL).floor().max(0.0);
-        let x1 = (rect.right() / CELL).ceil().max(0.0);
-        let y1 = (rect.bottom() / CELL).ceil().max(0.0);
-        let on_unit = units.iter().any(|unit| {
-            let cx = (unit.pos.x / CELL).floor();
-            let cy = (unit.pos.y / CELL).floor();
-            cx >= x0 && cx < x1 && cy >= y0 && cy < y1
-        });
-        let needs_met = match kind.needs() {
-            None => true,
-            Some(need) => buildings.iter().any(|building| building.kind == need && building.owner == player && building.finished()),
-        };
-        in_world && !on_trees && !on_unit && needs_met
-    }
-
     // the sim's random numbers: SplitMix64, the same on every platform and
     // Rust version. World::rng carries its state, so every player's picks
-    // (a house's picture and yard, a villager's tool) agree.
-    fn next_random(rng: &mut u64) -> u64 {
-        *rng = rng.wrapping_add(0x9E3779B97F4A7C15);
-        let mut z = *rng;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
-        z ^ (z >> 31)
-    }
+    // (a house's picture and yard, a villager's tool) agree. Each sim snippet
+    // that picks steps it the same way:
+    //     rng = rng.wrapping_add(RNG_GAMMA);
+    //     z = (rng ^ (rng >> 30)).wrapping_mul(RNG_MIX1);
+    //     z = (z ^ (z >> 27)).wrapping_mul(RNG_MIX2);
+    //     pick = z ^ (z >> 31);
+    const RNG_GAMMA: u64 = 0x9E3779B97F4A7C15;
+    const RNG_MIX1: u64 = 0xBF58476D1CE4E5B9;
+    const RNG_MIX2: u64 = 0x94D049BB133111EB;
 
     // the pawn sprite sheets (Units/<color> Units/Pawn/Pawn_<name>.png), with
-    // their frame counts; pawn_sheet picks one for a unit
+    // their frame counts. pawn-sheet.sh picks one for a unit (Unit::sheet).
     const PAWN_SHEETS: [(&str, u32); 20] = [
         ("Idle", 8),
         ("Run", 6),
@@ -442,32 +369,6 @@ cat << 'EOF'
         ("Run Wood", 6),
         ("Run Meat", 6),
     ];
-
-    // the sheet a unit draws (an index into PAWN_SHEETS): working, it uses
-    // its tool (a builder hammers); carrying, it holds its load; otherwise it
-    // runs or stands, holding its tool if it has one
-    fn pawn_sheet(unit: &Unit) -> usize {
-        let tool = unit.tool as usize; // 0 none, then axe, hammer, knife, pickaxe
-        let load = match unit.tool {
-            Tool::Pickaxe => 0, // gold
-            Tool::Axe => 1,     // wood
-            _ => 2,             // meat
-        };
-        if unit.working {
-            match unit.tool {
-                Tool::Axe => 11,
-                Tool::Knife => 12,
-                Tool::Pickaxe => 13,
-                _ => 2,
-            }
-        } else if unit.carrying {
-            if unit.running { 17 + load } else { 14 + load }
-        } else if tool > 0 {
-            if unit.running { 6 + tool } else { 2 + tool }
-        } else {
-            unit.running as usize
-        }
-    }
 
     // what a HUD button does when clicked
     #[derive(Clone, Copy, Debug, PartialEq)]
@@ -499,6 +400,7 @@ cat << 'EOF'
         flip: bool,
         running: bool,
         frame: Rect, // source rect in the sprite sheet; zero-sized until animated
+        sheet: usize, // local: the sheet it draws (PAWN_SHEETS), from pawn-sheet.sh
         // the waypoints to walk through before target, from apply-path.sh
         path: Vec<Vec2>,
         repath: bool, // target changed: main.sh finds a new path this turn
@@ -516,40 +418,34 @@ cat << 'EOF'
         tribute: u32,
     }
 
-    impl Unit {
-        // a pawn of owner's, standing at pos
-        fn new(id: u32, owner: usize, pos: Vec2) -> Unit {
-            Unit {
-                id,
-                owner,
-                pos,
-                target: pos,
-                dir: Vec2::ZERO,
-                speed: UNIT_SPEED,
-                hitbox: UNIT_HITBOX,
-                selected: false,
-                flip: false,
-                running: false,
-                frame: Rect::new(0.0, 0.0, 0.0, 0.0),
-                path: vec![],
-                repath: false,
-                builds: None,
-                working: false,
-                kind: UnitKind::Pawn,
-                tool: Tool::None,
-                home: None,
-                chore: Chore::Resting,
-                timer: 0,
-                carrying: false,
-                tribute: 0,
-            }
-        }
-        // whether its owner can select it and give it orders (villagers work
-        // on their own)
-        fn selectable(&self) -> bool {
-            self.kind == UnitKind::Pawn
-        }
-    }
+    // a new pawn's fields: fill in its id, owner, pos and target (its pos)
+    //     Unit { id, owner, pos, target: pos, ..NEW_PAWN }
+    // Only pawns are selectable and take orders (villagers work on their own).
+    const NEW_PAWN: Unit = Unit {
+        id: 0,
+        owner: 0,
+        pos: Vec2::ZERO,
+        target: Vec2::ZERO,
+        dir: Vec2::ZERO,
+        speed: UNIT_SPEED,
+        hitbox: UNIT_HITBOX,
+        selected: false,
+        flip: false,
+        running: false,
+        frame: Rect::new(0.0, 0.0, 0.0, 0.0),
+        sheet: 0,
+        path: Vec::new(),
+        repath: false,
+        builds: None,
+        working: false,
+        kind: UnitKind::Pawn,
+        tool: Tool::None,
+        home: None,
+        chore: Chore::Resting,
+        timer: 0,
+        carrying: false,
+        tribute: 0,
+    };
 
     struct Building {
         id: u32,
@@ -559,7 +455,7 @@ cat << 'EOF'
         hitbox: Rect,
         selected: bool,
         seen: bool, // local: this player has seen it (rival buildings stay drawn once seen)
-        built: u32,    // construction ticks done; finished at kind.build_ticks()
+        built: u32,    // construction ticks done; finished at its BUILDING_INFO build_ticks
         training: u32, // ticks left on the unit it's training, 0 when idle
         variant: u8,   // which picture, for a kind that has several (a house)
         // ticks left taking it down, once sold (0 when it isn't); when it's
@@ -567,27 +463,23 @@ cat << 'EOF'
         selling: u32,
     }
 
-    impl Building {
-        // owner's building of this kind, just placed (not built yet)
-        fn new(id: u32, owner: usize, kind: BuildingKind, pos: Vec2) -> Building {
-            Building {
-                id,
-                owner,
-                kind,
-                pos,
-                hitbox: kind.hitbox(),
-                selected: false,
-                seen: false,
-                built: 0,
-                training: 0,
-                variant: 0,
-                selling: 0,
-            }
-        }
-        fn finished(&self) -> bool {
-            self.built >= self.kind.build_ticks()
-        }
-    }
+    // a building just placed (not built yet): fill in its id, owner, kind,
+    // pos and hitbox (its BUILDING_INFO hitbox)
+    //     Building { id, owner, kind, pos, hitbox: BUILDING_INFO[kind as usize].hitbox, ..NEW_BUILDING }
+    // It's finished once built reaches its BUILDING_INFO build_ticks.
+    const NEW_BUILDING: Building = Building {
+        id: 0,
+        owner: 0,
+        kind: BuildingKind::MainHall,
+        pos: Vec2::ZERO,
+        hitbox: HALL_HITBOX,
+        selected: false,
+        seen: false,
+        built: 0,
+        training: 0,
+        variant: 0,
+        selling: 0,
+    };
 
     // Everything the sim changes (units, buildings, props, gold, next_id,
     // objectives, grid, rng) changes only in the sim snippets, the same way on every player's
@@ -610,7 +502,7 @@ cat << 'EOF'
         grid: PathGrid,           // GRID_W x GRID_H cells: trees and halls block them
         explored: Vec<bool>,      // FOG_W x FOG_H fog cells this player has seen
         objectives_open: bool,    // the quest bubble lists every objective, not just the next
-        rng: u64,                 // the sim's random numbers (next_random), from the seed
+        rng: u64,                 // the sim's random numbers (RNG_GAMMA), from the seed
     }
 
     // An order. On the wire: {"op":"move","units":[0,1],"x":740,"y":300}.
@@ -622,8 +514,8 @@ cat << 'EOF'
         PlaceBuilding { kind: BuildingKind, x: i32, y: i32, pawns: Vec<u32> },
         TrainPawn { hall: u32 },
         BuyVillager { house: u32 },
-        // take a building down (it's gone, and its cost back, after
-        // kind.sell_ticks()); a house's villagers leave with it, their cost
+        // take a building down (it's gone, and its cost back, after its
+        // BUILDING_INFO sell_ticks); a house's villagers leave with it, their cost
         // back too
         SellBuilding { building: u32 },
         Move { units: Vec<u32>, x: i32, y: i32 },

@@ -8,7 +8,8 @@ cat << EOF
 
     // FNV-1a hash of the sim state (not selection or view). Every player's
     // should match on the same turn; if they differ, the game has desynced.
-    let mut ${!checksum}: u32 = 0x811c9dc5;
+    // Checksum is a u32 the caller declares.
+    ${!checksum} = 0x811c9dc5;
     let mut ${v}words: Vec<u32> = vec![
         ${!world}.gold[0],
         ${!world}.gold[1],

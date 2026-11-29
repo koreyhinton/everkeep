@@ -10,8 +10,8 @@ cat << EOF
     // Players players (1 offline, 2 online). Seed (shared by the server
     // online) shuffles the Map's spawn spots, so every player sees the same
     // layout: player 0 starts at the first spot, player 1 at the second,
-    // each spread up to 100 px. The random numbers (next_random) carry on in
-    // World::rng, for the sim's later picks. Offline there's no rival, so an
+    // each spread up to 100 px. The random numbers (models.sh's SplitMix64
+    // steps) carry on in World::rng, for the sim's later picks. Offline there's no rival, so an
     // idle red hall stands at player 1's spot, for the first objective (find
     // the rival's main hall).
     // The pathfinding grid starts from the Map's trees, and halls block the
@@ -42,11 +42,21 @@ cat << EOF
         }
     }
     let mut ${v}rng: u64 = ${!seed} as u64;
+    // the random picks, in order: the spawn spot shuffle (one fewer than the
+    // spots), then each owner's x and y spread
+    let ${v}spawn_count = ${!map}.spawns.len();
+    let mut ${v}picks: Vec<u64> = vec![0; ${v}spawn_count - 1 + 4];
+    for ${v}pick in ${v}picks.iter_mut() {
+        ${v}rng = ${v}rng.wrapping_add(RNG_GAMMA);
+        let mut ${v}z = (${v}rng ^ (${v}rng >> 30)).wrapping_mul(RNG_MIX1);
+        ${v}z = (${v}z ^ (${v}z >> 27)).wrapping_mul(RNG_MIX2);
+        *${v}pick = ${v}z ^ (${v}z >> 31);
+    }
 
     // shuffle the spawn spots (Fisher-Yates)
-    let mut ${v}spots: Vec<usize> = (0..${!map}.spawns.len()).collect();
+    let mut ${v}spots: Vec<usize> = (0..${v}spawn_count).collect();
     for ${v}i in (1..${v}spots.len()).rev() {
-        let ${v}z = next_random(&mut ${v}rng);
+        let ${v}z = ${v}picks[${v}spawn_count - 1 - ${v}i];
         ${v}spots.swap(${v}i, (${v}z % (${v}i as u64 + 1)) as usize);
     }
 
@@ -54,15 +64,22 @@ cat << EOF
         // whole pixels, like a placed hall
         let mut ${v}offset = [0.0f32; 2];
         for ${v}axis in 0..2 {
-            let ${v}z = next_random(&mut ${v}rng);
+            let ${v}z = ${v}picks[${v}spawn_count - 1 + ${v}owner * 2 + ${v}axis];
             ${v}offset[${v}axis] = (${v}z % 200) as f32 - 100.0;
         }
         let ${v}pos = ${!map}.spawns[${v}spots[${v}owner]] + vec2(${v}offset[0], ${v}offset[1]);
         let ${v}playing = ${v}owner < ${!players} as usize;
         if ${v}playing {
-            ${!world}.units.push(Unit::new(${!world}.next_id, ${v}owner, ${v}pos));
+            ${!world}.units.push(Unit { id: ${!world}.next_id, owner: ${v}owner, pos: ${v}pos, target: ${v}pos, ..NEW_PAWN });
         } else {
-            let mut ${v}hall = Building::new(${!world}.next_id, ${v}owner, BuildingKind::MainHall, ${v}pos);
+            let mut ${v}hall = Building {
+                id: ${!world}.next_id,
+                owner: ${v}owner,
+                kind: BuildingKind::MainHall,
+                pos: ${v}pos,
+                hitbox: HALL_HITBOX,
+                ..NEW_BUILDING
+            };
             ${v}hall.built = HALL_BUILD_TICKS; // already standing
             ${!world}.buildings.push(${v}hall);
             // its footprint's cells

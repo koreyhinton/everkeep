@@ -14,8 +14,8 @@ cat << EOF
                 PAWN_SHEETS
                     .iter()
                     .map(|(sheet, _)| {
-                        let path = format!("Units/{color} Units/Pawn/Pawn_{sheet}.png");
-                        start_coroutine(async move { load_texture(&path).await })
+                        let ${v}path = format!("Units/{color} Units/Pawn/Pawn_{sheet}.png");
+                        start_coroutine(async move { load_texture(&${v}path).await })
                     })
                     .collect()
             })
@@ -27,8 +27,8 @@ cat << EOF
                 ["Castle", "House1", "House2", "House3"]
                     .iter()
                     .map(|name| {
-                        let path = format!("Buildings/{color} Buildings/{name}.png");
-                        start_coroutine(async move { load_texture(&path).await })
+                        let ${v}path = format!("Buildings/{color} Buildings/{name}.png");
+                        start_coroutine(async move { load_texture(&${v}path).await })
                     })
                     .collect()
             })
@@ -54,32 +54,32 @@ cat << EOF
     };
 
     let ${v}load_start = get_time();
-    loop {
-        if (!FORCE_VISIBLE_LOAD_SCREEN || get_time() - ${v}load_start >= 2.0)
+    let mut ${v}loading = true;
+    while ${v}loading {
+        let ${v}loaded = (!FORCE_VISIBLE_LOAD_SCREEN || get_time() - ${v}load_start >= 2.0)
             && ${v}ResCo.pawn_cos.iter().flatten().all(|co| co.is_done())
             && ${v}ResCo.building_cos.iter().flatten().all(|co| co.is_done())
             && ${v}ResCo.prop_cos.iter().all(|co| co.is_done())
             && ${v}ResCo.bar_cos.iter().all(|co| co.is_done())
             && ${v}ResCo.paper_co.is_done()
             && ${v}ResCo.grass_co.is_done()
-            && ${v}ResCo.tree_cos.iter().all(|co| co.is_done())
-        {
-            break;
+            && ${v}ResCo.tree_cos.iter().all(|co| co.is_done());
+        ${v}loading = !${v}loaded;
+        if ${v}loading {
+            clear_background(BLACK);
+            let ${v}cx = screen_width() / 2.0;
+            let ${v}cy = screen_height() / 2.0;
+            let ${v}p = ((get_time() % 1.6) / 1.6) as f32; // 0..1 over 1.6 s
+            let (${v}start, ${v}arc) = if ${v}p < 0.5 {
+                (0.0, ${v}p * 2.0 * 360.0) // filling: front edge sweeps
+            } else {
+                let ${v}e = (${v}p - 0.5) * 2.0 * 360.0;
+                (${v}e, 360.0 - ${v}e) // emptying: back edge chases
+            };
+            draw_circle(${v}cx, ${v}cy, 24.0, Color::new(1.0, 1.0, 1.0, 0.15)); // faint track
+            draw_arc(${v}cx, ${v}cy, 64, 0.0, -90.0 + ${v}start, 24.0, ${v}arc, WHITE);
+            next_frame().await;
         }
-
-        clear_background(BLACK);
-        let ${v}cx = screen_width() / 2.0;
-        let ${v}cy = screen_height() / 2.0;
-        let ${v}p = ((get_time() % 1.6) / 1.6) as f32; // 0..1 over 1.6 s
-        let (${v}start, ${v}arc) = if ${v}p < 0.5 {
-            (0.0, ${v}p * 2.0 * 360.0) // filling: front edge sweeps
-        } else {
-            let ${v}e = (${v}p - 0.5) * 2.0 * 360.0;
-            (${v}e, 360.0 - ${v}e) // emptying: back edge chases
-        };
-        draw_circle(${v}cx, ${v}cy, 24.0, Color::new(1.0, 1.0, 1.0, 0.15)); // faint track
-        draw_arc(${v}cx, ${v}cy, 64, 0.0, -90.0 + ${v}start, 24.0, ${v}arc, WHITE);
-        next_frame().await;
     }
 
     // Tiny Swords has no font, and its UI panels are 9-slice pieces with gaps,

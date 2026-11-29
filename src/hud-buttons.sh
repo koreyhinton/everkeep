@@ -20,24 +20,24 @@ cat << EOF
     // to a column, then into more columns to the left.
     let ${v}pawns = ${!units}.iter().any(|unit| unit.selected && unit.owner == ${!me});
     let ${v}hall = ${!buildings}.iter().find(|building| {
-        building.selected && building.owner == ${!me} && building.kind == BuildingKind::MainHall && building.finished()
+        building.selected && building.owner == ${!me} && building.kind == BuildingKind::MainHall && building.built >= BUILDING_INFO[building.kind as usize].build_ticks
     });
     let ${v}house = ${!buildings}.iter().find(|building| {
-        building.selected && building.owner == ${!me} && building.kind == BuildingKind::House && building.finished()
+        building.selected && building.owner == ${!me} && building.kind == BuildingKind::House && building.built >= BUILDING_INFO[building.kind as usize].build_ticks
     });
     let mut ${v}wanted: Vec<(&'static str, HudAction, bool)> = vec![];
     if ${v}pawns {
         for ${v}kind in BUILDING_KINDS {
-            let ${v}needs_met = match ${v}kind.needs() {
+            let ${v}needs_met = match BUILDING_INFO[${v}kind as usize].needs {
                 None => true,
                 Some(${v}need) => ${!buildings}.iter().any(|building| {
-                    building.kind == ${v}need && building.owner == ${!me} && building.finished()
+                    building.kind == ${v}need && building.owner == ${!me} && building.built >= BUILDING_INFO[building.kind as usize].build_ticks
                 }),
             };
             ${v}wanted.push((
-                ${v}kind.build_label(),
+                BUILDING_INFO[${v}kind as usize].build_label,
                 HudAction::Build(${v}kind),
-                ${!gold} >= ${v}kind.cost() && ${!placing}.is_none() && ${v}needs_met,
+                ${!gold} >= BUILDING_INFO[${v}kind as usize].cost && ${!placing}.is_none() && ${v}needs_met,
             ));
         }
     } else {

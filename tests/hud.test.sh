@@ -67,7 +67,7 @@ cat << EOF
 fn new_world() -> World {
     let pos = vec2(150.0, 450.0);
     World {
-        units: vec![Unit::new(0, 0, pos)],
+        units: vec![Unit { id: 0, owner: 0, pos, target: pos, ..NEW_PAWN }],
         buildings: vec![],
         props: vec![],
         gold: [START_GOLD; 2],
@@ -88,7 +88,7 @@ fn new_world() -> World {
 
 // a finished hall of player 0's, selected
 fn my_hall(id: u32) -> Building {
-    let mut hall = Building::new(id, 0, BuildingKind::MainHall, vec2(600.0, 300.0));
+    let mut hall = Building { id, owner: 0, kind: BuildingKind::MainHall, pos: vec2(600.0, 300.0), hitbox: BUILDING_INFO[BuildingKind::MainHall as usize].hitbox, ..NEW_BUILDING };
     hall.built = HALL_BUILD_TICKS;
     hall.selected = true;
     hall
@@ -313,7 +313,7 @@ fn the_hud_shows_the_gold_left_and_whats_selected() {
 }
 // a finished house of the player's, selected
 fn my_house(id: u32) -> Building {
-    let mut house = Building::new(id, 0, BuildingKind::House, vec2(1000.0, 300.0));
+    let mut house = Building { id, owner: 0, kind: BuildingKind::House, pos: vec2(1000.0, 300.0), hitbox: BUILDING_INFO[BuildingKind::House as usize].hitbox, ..NEW_BUILDING };
     house.built = HOUSE_BUILD_TICKS;
     house.selected = true;
     house
@@ -321,7 +321,7 @@ fn my_house(id: u32) -> Building {
 
 // a villager living in house
 fn villager(id: u32, house: u32) -> Unit {
-    let mut unit = Unit::new(id, 0, vec2(1000.0, 330.0));
+    let mut unit = Unit { id, owner: 0, pos: vec2(1000.0, 330.0), target: vec2(1000.0, 330.0), ..NEW_PAWN };
     unit.kind = UnitKind::Villager;
     unit.home = Some(house);
     unit

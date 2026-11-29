@@ -147,7 +147,7 @@ stats screen you can open (or at the end of an offline test).
   - `Train { building, kind }`
   - `Upgrade { building }`
   - `ManTower { tower, from }`
-- All costs, prerequisite checks and spawning happen in `apply-commands.sh`.
+- All costs, prerequisite checks and spawning happen in `apply-command.sh`.
 - Random picks (house sprite, villager tool, the resources scattered around a
   house) need an RNG stored in `World` and included in the checksum.
   `world-reset.sh`'s `rng` is local today. `HashMap` order and the frame clock

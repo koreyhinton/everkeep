@@ -51,9 +51,9 @@ cat << EOF
         );
     }
     for ${v}unit in ${!units}.iter().filter(|unit| {
-        let cell = ((unit.pos.y / FOG_CELL) as usize).min(FOG_H - 1) * FOG_W
+        let ${v}cell = ((unit.pos.y / FOG_CELL) as usize).min(FOG_H - 1) * FOG_W
             + ((unit.pos.x / FOG_CELL) as usize).min(FOG_W - 1);
-        unit.owner == ${!me} || ${!light}.get(cell).copied().unwrap_or(0.0) >= 0.5
+        unit.owner == ${!me} || ${!light}.get(${v}cell).copied().unwrap_or(0.0) >= 0.5
     }) {
         draw_circle(
             ${v}map.x + ${v}unit.pos.x * ${v}scale,

@@ -10,7 +10,7 @@ cat << EOF
     // front (by the y of their feet or base, or a tree's tile bottom), in
     // screen space. BuildingTextures is per owner, then [Castle, House1,
     // House2, House3] (BuildingKind::texture_index); PawnTextures is per
-    // owner, then PAWN_SHEETS (pawn_sheet picks one); PropTextures are the
+    // owner, then PAWN_SHEETS (pawn-sheet.sh picks one, Unit::sheet); PropTextures are the
     // six gold stones, then the sheep's 6 idle frames of 128 px; TreeTextures
     // are 4 kinds of 8-frame swaying trees, 192 px wide (a yard's tree is
     // Tree3 or Tree4). BarTextures are the progress bar's [base, fill].
@@ -123,10 +123,9 @@ cat << EOF
             // feet sit at (96, 128) in each 192x192 frame. No frame until
             // the unit's sprite has animated once, so skip it until then.
             if ${v}unit.frame.w > 0.0 {
-                // a working unit hammers; otherwise it runs or stands idle
-                let ${v}sheet = pawn_sheet(${v}unit);
+                // its sheet, from pawn-sheet.sh: what it's doing, with its tool
                 draw_texture_ex(
-                    &${!pawn_textures}[${v}unit.owner.min(1)][${v}sheet],
+                    &${!pawn_textures}[${v}unit.owner.min(1)][${v}unit.sheet],
                     ${v}unit.pos.x - 96.0 - ${!view}.x,
                     ${v}unit.pos.y - 128.0 - ${!view}.y,
                     WHITE,
@@ -140,11 +139,12 @@ cat << EOF
         } else {
             let ${v}building = &${!buildings}[*${v}i];
             // see-through while it's still going up, or coming down
-            let ${v}tint = if ${v}building.finished() && ${v}building.selling == 0 { WHITE } else { Color::new(1.0, 1.0, 1.0, 0.5) };
+            let ${v}tint = if ${v}building.built >= BUILDING_INFO[${v}building.kind as usize].build_ticks && ${v}building.selling == 0 { WHITE } else { Color::new(1.0, 1.0, 1.0, 0.5) };
             draw_texture(
-                &${!building_textures}[${v}building.owner.min(1)][${v}building.kind.texture_index(${v}building.variant)],
-                ${v}building.pos.x + ${v}building.kind.texture_offset().x - ${!view}.x,
-                ${v}building.pos.y + ${v}building.kind.texture_offset().y - ${!view}.y,
+                &${!building_textures}[${v}building.owner.min(1)][BUILDING_INFO[${v}building.kind as usize].texture
+                    + ${v}building.variant as usize % BUILDING_INFO[${v}building.kind as usize].textures],
+                ${v}building.pos.x + BUILDING_INFO[${v}building.kind as usize].texture_offset.x - ${!view}.x,
+                ${v}building.pos.y + BUILDING_INFO[${v}building.kind as usize].texture_offset.y - ${!view}.y,
                 ${v}tint,
             );
         }
@@ -179,11 +179,11 @@ cat << EOF
     // 3 px strip, stretched to how far along it is.
     for ${v}building in ${!buildings}.iter().filter(|building| building.owner == ${!me}) {
         let ${v}done = if ${v}building.selling > 0 {
-            Some(1.0 - ${v}building.selling as f32 / ${v}building.kind.sell_ticks() as f32)
-        } else if !${v}building.finished() {
-            Some(${v}building.built as f32 / ${v}building.kind.build_ticks() as f32)
+            Some(1.0 - ${v}building.selling as f32 / BUILDING_INFO[${v}building.kind as usize].sell_ticks as f32)
+        } else if ${v}building.built < BUILDING_INFO[${v}building.kind as usize].build_ticks {
+            Some(${v}building.built as f32 / BUILDING_INFO[${v}building.kind as usize].build_ticks as f32)
         } else if ${v}building.training > 0 {
-            Some(1.0 - ${v}building.training as f32 / ${v}building.kind.train_ticks() as f32)
+            Some(1.0 - ${v}building.training as f32 / BUILDING_INFO[${v}building.kind as usize].train_ticks as f32)
         } else {
             None
         };

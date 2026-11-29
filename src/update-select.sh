@@ -48,7 +48,7 @@ cat << EOF
                     ${v}unit.hitbox.w,
                     ${v}unit.hitbox.h,
                 );
-                if ${v}unit.owner == ${!me} && ${v}rect.contains(${v}point) && ${v}unit.pos.y >= ${v}front && ${v}unit.selectable() {
+                if ${v}unit.owner == ${!me} && ${v}rect.contains(${v}point) && ${v}unit.pos.y >= ${v}front && ${v}unit.kind == UnitKind::Pawn {
                     ${v}clicked_unit = Some(${v}unit.id);
                     ${v}front = ${v}unit.pos.y;
                 }
@@ -56,10 +56,10 @@ cat << EOF
             ${v}front = f32::MIN;
             for ${v}building in ${!buildings}.iter() {
                 let ${v}picture = Rect::new(
-                    ${v}building.pos.x + ${v}building.kind.texture_offset().x,
-                    ${v}building.pos.y + ${v}building.kind.texture_offset().y,
-                    ${v}building.kind.texture_size().x,
-                    ${v}building.kind.texture_size().y,
+                    ${v}building.pos.x + BUILDING_INFO[${v}building.kind as usize].texture_offset.x,
+                    ${v}building.pos.y + BUILDING_INFO[${v}building.kind as usize].texture_offset.y,
+                    BUILDING_INFO[${v}building.kind as usize].texture_size.x,
+                    BUILDING_INFO[${v}building.kind as usize].texture_size.y,
                 );
                 if ${v}building.owner == ${!me} && ${v}picture.contains(${v}point) && ${v}building.pos.y >= ${v}front {
                     ${v}clicked_building = Some(${v}building.id);
@@ -80,16 +80,16 @@ cat << EOF
                 } else {
                     ${v}box.overlaps(&${v}rect)
                 };
-                ${v}unit.selected = ${v}unit.owner == ${!me} && ${v}hit && ${v}unit.selectable();
+                ${v}unit.selected = ${v}unit.owner == ${!me} && ${v}hit && ${v}unit.kind == UnitKind::Pawn;
                 ${v}any_unit = ${v}any_unit || ${v}unit.selected;
             }
 
             for ${v}building in ${!buildings}.iter_mut() {
                 let ${v}picture = Rect::new(
-                    ${v}building.pos.x + ${v}building.kind.texture_offset().x,
-                    ${v}building.pos.y + ${v}building.kind.texture_offset().y,
-                    ${v}building.kind.texture_size().x,
-                    ${v}building.kind.texture_size().y,
+                    ${v}building.pos.x + BUILDING_INFO[${v}building.kind as usize].texture_offset.x,
+                    ${v}building.pos.y + BUILDING_INFO[${v}building.kind as usize].texture_offset.y,
+                    BUILDING_INFO[${v}building.kind as usize].texture_size.x,
+                    BUILDING_INFO[${v}building.kind as usize].texture_size.y,
                 );
                 let ${v}hit = if ${v}click {
                     ${v}clicked_building == Some(${v}building.id)

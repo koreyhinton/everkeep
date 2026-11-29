@@ -187,11 +187,11 @@ fn assert_nearby(drawn: Rect, target: Rect) {
 }
 
 fn new_unit(id: u32, owner: usize, pos: Vec2) -> Unit {
-    Unit::new(id, owner, pos)
+    Unit { id, owner, pos, target: pos, ..NEW_PAWN }
 }
 
 fn new_hall(id: u32, owner: usize, pos: Vec2) -> Building {
-    { let mut b = Building::new(id, owner, BuildingKind::MainHall, pos); b.built = HALL_BUILD_TICKS; b }
+    { let mut b = Building { id, owner, kind: BuildingKind::MainHall, pos, hitbox: BUILDING_INFO[BuildingKind::MainHall as usize].hitbox, ..NEW_BUILDING }; b.built = HALL_BUILD_TICKS; b }
 }
 
 // the three mouse states of a left-button drag from one corner to another

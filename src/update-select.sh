@@ -55,10 +55,10 @@ cat << EOF
             ${v}front = f32::MIN;
             for ${v}building in ${!buildings}.iter() {
                 let ${v}picture = Rect::new(
-                    ${v}building.pos.x + HALL_TEXTURE_OFFSET.x,
-                    ${v}building.pos.y + HALL_TEXTURE_OFFSET.y,
-                    HALL_TEXTURE_SIZE.x,
-                    HALL_TEXTURE_SIZE.y,
+                    ${v}building.pos.x + ${v}building.kind.texture_offset().x,
+                    ${v}building.pos.y + ${v}building.kind.texture_offset().y,
+                    ${v}building.kind.texture_size().x,
+                    ${v}building.kind.texture_size().y,
                 );
                 if ${v}building.owner == ${!me} && ${v}picture.contains(${v}point) && ${v}building.pos.y >= ${v}front {
                     ${v}clicked_building = Some(${v}building.id);
@@ -85,10 +85,10 @@ cat << EOF
 
             for ${v}building in ${!buildings}.iter_mut() {
                 let ${v}picture = Rect::new(
-                    ${v}building.pos.x + HALL_TEXTURE_OFFSET.x,
-                    ${v}building.pos.y + HALL_TEXTURE_OFFSET.y,
-                    HALL_TEXTURE_SIZE.x,
-                    HALL_TEXTURE_SIZE.y,
+                    ${v}building.pos.x + ${v}building.kind.texture_offset().x,
+                    ${v}building.pos.y + ${v}building.kind.texture_offset().y,
+                    ${v}building.kind.texture_size().x,
+                    ${v}building.kind.texture_size().y,
                 );
                 let ${v}hit = if ${v}click {
                     ${v}clicked_building == Some(${v}building.id)

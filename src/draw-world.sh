@@ -2,14 +2,15 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units Buildings View HallTextures PawnTextures Tiles TreeTextures Me Light
+. ${NSMAP}/bind ${v} Units Buildings View HallTextures PawnTextures Tiles TreeTextures Me Light BarTextures
 
 cat << EOF
 
     // draw buildings, units and the map's trees back to front (by the y of
     // their feet, or a tree's tile bottom), in screen space. HallTextures is
-    // per owner; PawnTextures is per owner, then [idle, run]; TreeTextures
-    // are 4 kinds of 8-frame swaying trees, 192 px wide.
+    // per owner; PawnTextures is per owner, then [idle, run, hammer];
+    // TreeTextures are 4 kinds of 8-frame swaying trees, 192 px wide.
+    // BarTextures are the progress bar's [base, fill] pieces.
     let ${v}building = 0u8;
     let ${v}unit = 1u8;
     let ${v}tree = 2u8;
@@ -72,8 +73,10 @@ cat << EOF
             // feet sit at (96, 128) in each 192x192 frame. No frame until
             // the unit's sprite has animated once, so skip it until then.
             if ${v}unit.frame.w > 0.0 {
+                // a working unit hammers; otherwise it runs or stands idle
+                let ${v}sheet = if ${v}unit.working { 2 } else { ${v}unit.running as usize };
                 draw_texture_ex(
-                    &${!pawn_textures}[${v}unit.owner.min(1)][${v}unit.running as usize],
+                    &${!pawn_textures}[${v}unit.owner.min(1)][${v}sheet],
                     ${v}unit.pos.x - 96.0 - ${!view}.x,
                     ${v}unit.pos.y - 128.0 - ${!view}.y,
                     WHITE,
@@ -86,11 +89,13 @@ cat << EOF
             }
         } else {
             let ${v}building = &${!buildings}[*${v}i];
+            // see-through while it's still going up
+            let ${v}tint = if ${v}building.finished() { WHITE } else { Color::new(1.0, 1.0, 1.0, 0.5) };
             draw_texture(
                 &${!hall_textures}[${v}building.owner.min(1)],
-                ${v}building.pos.x + HALL_TEXTURE_OFFSET.x - ${!view}.x,
-                ${v}building.pos.y + HALL_TEXTURE_OFFSET.y - ${!view}.y,
-                WHITE,
+                ${v}building.pos.x + ${v}building.kind.texture_offset().x - ${!view}.x,
+                ${v}building.pos.y + ${v}building.kind.texture_offset().y - ${!view}.y,
+                ${v}tint,
             );
         }
     }
@@ -116,6 +121,54 @@ cat << EOF
             2.0,
             WHITE,
         );
+    }
+
+    // a progress bar over each of this player's buildings while it's going
+    // up or training, centered over its footprint. The bar's base is three
+    // pieces (end caps 16 px wide, a middle that stretches) and its fill a
+    // 3 px strip, stretched to how far along it is.
+    for ${v}building in ${!buildings}.iter().filter(|building| building.owner == ${!me}) {
+        let ${v}done = if !${v}building.finished() {
+            Some(${v}building.built as f32 / ${v}building.kind.build_ticks() as f32)
+        } else if ${v}building.training > 0 {
+            Some(1.0 - ${v}building.training as f32 / PAWN_TRAIN_TICKS as f32)
+        } else {
+            None
+        };
+        if let Some(${v}done) = ${v}done {
+            let ${v}w = 160.0;
+            let ${v}x = ${v}building.pos.x - ${v}w / 2.0 - ${!view}.x;
+            let ${v}y = ${v}building.pos.y + ${v}building.hitbox.y - 40.0 - ${!view}.y;
+            let ${v}pieces = [
+                (Rect::new(48.0, 16.0, 16.0, 32.0), ${v}x, 16.0),
+                (Rect::new(128.0, 16.0, 64.0, 32.0), ${v}x + 16.0, ${v}w - 32.0),
+                (Rect::new(256.0, 16.0, 16.0, 32.0), ${v}x + ${v}w - 16.0, 16.0),
+            ];
+            for (${v}source, ${v}left, ${v}width) in ${v}pieces {
+                draw_texture_ex(
+                    &${!bar_textures}[0],
+                    ${v}left,
+                    ${v}y,
+                    WHITE,
+                    DrawTextureParams {
+                        source: Some(${v}source),
+                        dest_size: Some(vec2(${v}width, 32.0)),
+                        ..Default::default()
+                    },
+                );
+            }
+            draw_texture_ex(
+                &${!bar_textures}[1],
+                ${v}x + 16.0,
+                ${v}y + 14.0,
+                WHITE,
+                DrawTextureParams {
+                    source: Some(Rect::new(0.0, 30.0, 64.0, 3.0)),
+                    dest_size: Some(vec2((${v}w - 32.0) * ${v}done.clamp(0.0, 1.0), 3.0)),
+                    ..Default::default()
+                },
+            );
+        }
     }
 
 EOF

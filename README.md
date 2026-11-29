@@ -12,16 +12,16 @@ Art: the game art isn't included in this repo because its license doesn't allow 
 
 # Gameplay
 
-A starter RTS. Press Space (or Play) to start, and Escape to pause.
+A starter RTS. Press Space (or Play) to start, and Escape to pause. Before each game, the map's preamble is read out on a parchment; click (or press Space or Enter) to begin.
 
 - You start with one pawn and 500 gold, shown in the HUD along the bottom. The map has a spawn spot near each corner, and each game shuffles which players (or the offline rival) start at which.
-- **Build Main Hall** (bottom-right, 200 gold): a see-through hall follows the mouse. Left-click to place it, or right-click to cancel.
-- Click your hall (or drag a box over it) to select it, then **Train Pawn** (50 gold) to add a pawn next to it.
+- Select a pawn (or several) and the HUD offers **Build Main Hall** (bottom-right, 200 gold): a see-through hall follows the mouse. Left-click to place it, or right-click to cancel. The site is paid for and reserved at once; the selected pawns walk over and build it, hammering, which takes 20 seconds of work. It's drawn see-through, with a progress bar over it, until it's finished. A pawn sent elsewhere stops building; right-click the site to send it back.
+- Click your finished hall (or drag a box over it) to select it, then **Train Pawn** (50 gold). The pawn takes 5 seconds, under a progress bar, then steps out next to the hall. A hall trains one pawn at a time, so the button is greyed out (as any button is when you can't afford it) until it's done.
 - Click a unit to select it, or drag a box over units to select every one it touches (units win over buildings; clicking empty ground clears the selection), and right-click to move them. The view scrolls to follow them across the world, and the minimap in the HUD's bottom-left shows the whole world and where you're looking.
 - On the minimap, right-click to send your selected units anywhere in the world (the view follows them as they walk), and left-click or drag to look somewhere else.
 - The map is edged with trees. Units walk around trees and halls (A* pathfinding, from orc's pathfinding library), and a unit sent into the trees stops at their edge. A hall can't be built on trees, on a unit, or hanging off the world's edge, and new pawns step out onto open ground.
 - **Fog of war:** ground you've never explored is black, and ground you've explored but can't see right now is dimmed. Your units and halls see 300 px around them, with soft edges. Rival units only show while in sight; rival buildings stay drawn once you've seen them. The minimap shows the same fog.
-- **Objectives** are listed in the bubble in the top-right, under the map's name (the default map is Winter's Edge). The bubble starts closed, showing only the next objective you haven't done; click its **+** to list them all, and **-** to close it again. The first is to build a main hall, checked off once you own one. The second is to find the rival's main hall: once it comes into the sight of one of your units or halls, it's checked off, for you only. Offline there's no rival player, so an idle red hall stands at the rival's starting spot instead. Next comes the path to a warrior (a village house, a villager, a training fieldhouse, a barracks, then a warrior), and last the map's own final objective (on Winter's Edge, "Clear the king's forest"). These are listed but can't be completed yet (see `RIVALS_PLAN.md`).
+- **Objectives** are listed in the bubble in the top-right, under the map's name (the default map is Winter's Edge). The bubble starts closed, showing only the next objective you haven't done; click its **+** to list them all, and **-** to close it again. The first is to build a main hall, checked off once one of yours is finished. The second is to find the rival's main hall: once it comes into the sight of one of your units or halls, it's checked off, for you only. Offline there's no rival player, so an idle red hall stands at the rival's starting spot instead. Next comes the path to a warrior (a village house, a villager, a training fieldhouse, a barracks, then a warrior), and last the map's own final objective (on Winter's Edge, "Clear the king's forest"). These are listed but can't be completed yet (see `RIVALS_PLAN.md`).
 
 ## Multiplayer
 
@@ -70,14 +70,18 @@ cargo test --test lockstep same_seed
 ### Mutation tests
 
 ```bash
-./tests/mutate.sh
+./tests/mutate.sh                   # every mutant (what CI runs)
+./tests/mutate.sh --changed         # only the mutants your changes against main can affect
+./tests/mutate.sh --name ghost      # only mutants whose name matches; add --list to just list them
 ```
 
-These check the inverse: that the tests fail when the game is wrong. Each mutant is a copy of the scripts with one `sed` edit. It either removes a snippet entirely (as if it were never written, the state the tests were first written against) or adds one bug, such as a hall that costs nothing or a minimap that ignores units. The tests run against each copy, and every mutant must make at least one test fail. A mutant that survives means a gap in the tests; the script prints which test killed each mutant. It takes about 30 seconds and shares `target/` with the normal build. Add a mutant to `tests/mutate.sh` when you add a feature.
+These check the inverse: that the tests fail when the game is wrong. Each mutant is a copy of the scripts with one `sed` edit. It either removes a snippet entirely (as if it were never written, the state the tests were first written against) or adds one bug, such as a hall that costs nothing or a minimap that ignores units. Tests run against each copy, and every mutant must make at least one test fail. A mutant that survives means a gap in the tests; the script prints which test killed each mutant. It shares `target/` with the normal build. Add a mutant to `tests/mutate.sh` when you add a feature.
+
+To keep it quick, a mutant runs only the test binaries that cover the files it edits (`tests_for` in `tests/mutate.sh`), and skips the slow tests (`RN_SLOW`, the full flow). So each mutant needs a fast test that kills it, often a small unit test file that inlines just the snippets it covers, such as `tests/hud.test.sh` or `tests/preamble.test.sh`. A few integration mutants (marked `all`) run every test, the full flow included. The whole suite takes a few minutes; locally, `--changed` is usually enough, and CI runs it all.
 
 On Linux, the `audio` feature needs ALSA's development files to build (`sudo apt install libasound2-dev`).
 
-CI (`.github/workflows/rust.yml`) checks out orc's `main` next to this repo and runs `./test.sh` on pushes and pull requests to `main`.
+CI (`.github/workflows/rust.yml`) checks out orc's `main` next to this repo and runs `./test.sh`, then `./tests/mutate.sh`, on pushes and pull requests to `main`.
 
 ## Web build
 

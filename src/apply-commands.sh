@@ -10,21 +10,24 @@ cat << EOF
     // same commands in the same order, so it may only depend on them and on
     // the sim state. Commands come from the network: positions are clamped,
     // and a player can only order their own units and buildings, with their
-    // own gold. Grid is the pathfinding grid: a hall blocks the cells under
-    // its footprint, and a Move (or a new hall in the way) marks units to get
-    // a new path (main.sh finds paths after the commands).
+    // own gold. Grid is the pathfinding grid: a building blocks the cells
+    // under its footprint from the moment it's placed, and a Move (or a new
+    // building in the way) marks units to get a new path (main.sh finds paths
+    // after the commands). Building and training then take ticks, in
+    // update-buildings.sh.
     for ${v}cmd in ${!commands}.iter() {
         match ${v}cmd {
-            Command::PlaceHall { x: ${v}x, y: ${v}y } => {
+            Command::PlaceBuilding { kind: ${v}kind, x: ${v}x, y: ${v}y, pawns: ${v}pawns } => {
+                let ${v}hitbox = ${v}kind.hitbox();
                 let ${v}pos = vec2(
                     (*${v}x).clamp(0, WORLD_W as i32) as f32,
                     (*${v}y).clamp(0, WORLD_H as i32) as f32,
                 );
                 let ${v}rect = Rect::new(
-                    ${v}pos.x + HALL_HITBOX.x,
-                    ${v}pos.y + HALL_HITBOX.y,
-                    HALL_HITBOX.w,
-                    HALL_HITBOX.h,
+                    ${v}pos.x + ${v}hitbox.x,
+                    ${v}pos.y + ${v}hitbox.y,
+                    ${v}hitbox.w,
+                    ${v}hitbox.h,
                 );
                 let ${v}on_building = ${!buildings}.iter().any(|building| {
                     Rect::new(
@@ -36,7 +39,7 @@ cat << EOF
                     .overlaps(&${v}rect)
                 });
                 // the footprint's cells: all in the world, none blocked (by a
-                // tree or another hall), and no unit standing in one
+                // tree or another building), and no unit standing in one
                 let ${v}in_world = ${v}rect.x >= 0.0
                     && ${v}rect.y >= 0.0
                     && ${v}rect.right() <= WORLD_W
@@ -56,19 +59,31 @@ cat << EOF
                     let cy = (unit.pos.y / CELL).floor();
                     cx >= ${v}x0 as f32 && cx < ${v}x1 as f32 && cy >= ${v}y0 as f32 && cy < ${v}y1 as f32
                 });
+                // the builders: this player's own units, each named once
+                let mut ${v}builders: Vec<u32> = vec![];
+                for ${v}id in ${v}pawns.iter() {
+                    let ${v}mine = ${!units}.iter().any(|unit| unit.id == *${v}id && unit.owner == ${!player});
+                    if ${v}mine && !${v}builders.contains(${v}id) {
+                        ${v}builders.push(*${v}id);
+                    }
+                }
                 let ${v}blocked = ${v}on_building || !${v}in_world || ${v}on_trees || ${v}on_unit;
-                if !${v}blocked && ${!gold}[${!player}] >= HALL_COST {
-                    ${!gold}[${!player}] -= HALL_COST;
+                if !${v}blocked && !${v}builders.is_empty() && ${!gold}[${!player}] >= ${v}kind.cost() {
+                    ${!gold}[${!player}] -= ${v}kind.cost();
+                    let ${v}id = ${!next_id};
                     ${!buildings}.push(Building {
-                        id: ${!next_id},
+                        id: ${v}id,
                         owner: ${!player},
-                        kind: BuildingKind::MainHall,
+                        kind: *${v}kind,
                         pos: ${v}pos,
-                        hitbox: HALL_HITBOX,
+                        hitbox: ${v}hitbox,
                         selected: false,
                         seen: false,
+                        built: 0,
+                        training: 0,
                     });
                     ${!next_id} += 1;
+                    // the site is reserved from now on
                     for ${v}cy in ${v}y0..${v}y1 {
                         for ${v}cx in ${v}x0..${v}x1 {
                             ${!grid}.blocked[${v}cy * ${!grid}.w + ${v}cx] = true;
@@ -80,58 +95,35 @@ cat << EOF
                             ${v}unit.repath = true;
                         }
                     }
-                }
-            }
-            Command::TrainPawn { hall: ${v}hall } => {
-                // the pawn steps out just in front of the hall, spread a little
-                // so pawns trained one after another don't stack
-                let ${v}spawn = ${!buildings}
-                    .iter()
-                    .find(|building| building.id == *${v}hall && building.owner == ${!player})
-                    .map(|building| building.pos + vec2(((${!next_id} % 5) as f32 - 2.0) * 40.0, 48.0));
-                // on the nearest open cell to that spot (by distance, then
-                // index), never under a hall or in the trees: the spot
-                // itself if its cell is open, else that cell's center
-                let mut ${v}spot: Option<Vec2> = None;
-                if let Some(${v}want) = ${v}spawn {
-                    let ${v}want = ${v}want.clamp(Vec2::ZERO, vec2(WORLD_W - 1.0, WORLD_H - 1.0));
-                    let ${v}want_x = ((${v}want.x / CELL) as usize).min(${!grid}.w.saturating_sub(1));
-                    let ${v}want_y = ((${v}want.y / CELL) as usize).min(${!grid}.h.saturating_sub(1));
-                    let mut ${v}best = (usize::MAX, usize::MAX);
-                    for ${v}cy in ${v}want_y.saturating_sub(8)..(${v}want_y + 9).min(${!grid}.h) {
-                        for ${v}cx in ${v}want_x.saturating_sub(8)..(${v}want_x + 9).min(${!grid}.w) {
-                            let ${v}i = ${v}cy * ${!grid}.w + ${v}cx;
-                            let ${v}d = ${v}cx.abs_diff(${v}want_x).pow(2) + ${v}cy.abs_diff(${v}want_y).pow(2);
-                            if !${!grid}.blocked[${v}i] && (${v}d, ${v}i) < ${v}best {
-                                ${v}best = (${v}d, ${v}i);
-                                ${v}spot = Some(if ${v}d == 0 {
-                                    ${v}want
-                                } else {
-                                    vec2((${v}cx as f32 + 0.5) * CELL, (${v}cy as f32 + 0.5) * CELL)
-                                });
+                    // the builders line up in front of it, 3 to a row
+                    for (${v}i, ${v}builder) in ${v}builders.iter().enumerate() {
+                        let ${v}offset = vec2(
+                            ((${v}i % 3) as f32 - 1.0) * MOVE_SPACING,
+                            CELL / 2.0 + (${v}i / 3) as f32 * MOVE_SPACING,
+                        );
+                        for ${v}unit in ${!units}.iter_mut() {
+                            if ${v}unit.id == *${v}builder {
+                                ${v}unit.target = (${v}pos + ${v}offset).clamp(Vec2::ZERO, vec2(WORLD_W, WORLD_H));
+                                ${v}unit.path.clear();
+                                ${v}unit.repath = true;
+                                ${v}unit.builds = Some(${v}id);
                             }
                         }
                     }
                 }
-                if let Some(${v}pos) = ${v}spot {
-                    if ${!gold}[${!player}] >= PAWN_COST {
+            }
+            Command::TrainPawn { hall: ${v}hall } => {
+                // a finished hall of this player's, not already training,
+                // starts on a pawn (update-buildings.sh brings it out)
+                for ${v}building in ${!buildings}.iter_mut() {
+                    let ${v}ready = ${v}building.id == *${v}hall
+                        && ${v}building.owner == ${!player}
+                        && ${v}building.kind == BuildingKind::MainHall
+                        && ${v}building.finished()
+                        && ${v}building.training == 0;
+                    if ${v}ready && ${!gold}[${!player}] >= PAWN_COST {
                         ${!gold}[${!player}] -= PAWN_COST;
-                        ${!units}.push(Unit {
-                            id: ${!next_id},
-                            owner: ${!player},
-                            pos: ${v}pos,
-                            target: ${v}pos,
-                            dir: Vec2::ZERO,
-                            speed: UNIT_SPEED,
-                            hitbox: UNIT_HITBOX,
-                            selected: false,
-                            flip: false,
-                            running: false,
-                            frame: Rect::new(0.0, 0.0, 0.0, 0.0),
-                            path: vec![],
-                            repath: false,
-                        });
-                        ${!next_id} += 1;
+                        ${v}building.training = PAWN_TRAIN_TICKS;
                     }
                 }
             }
@@ -140,6 +132,22 @@ cat << EOF
                     (*${v}x).clamp(0, WORLD_W as i32) as f32,
                     (*${v}y).clamp(0, WORLD_H as i32) as f32,
                 );
+                // sent onto one of this player's unfinished buildings, the
+                // units go back to building it; anywhere else, they stop
+                let ${v}site = ${!buildings}
+                    .iter()
+                    .find(|building| {
+                        building.owner == ${!player}
+                            && !building.finished()
+                            && Rect::new(
+                                building.pos.x + building.hitbox.x,
+                                building.pos.y + building.hitbox.y,
+                                building.hitbox.w,
+                                building.hitbox.h,
+                            )
+                            .contains(${v}at)
+                    })
+                    .map(|building| building.id);
                 // a group spreads into a 3-wide grid around the point
                 let ${v}count = ${v}ids.len().min(${!units}.len());
                 for (${v}i, ${v}id) in ${v}ids[..${v}count].iter().enumerate() {
@@ -153,6 +161,7 @@ cat << EOF
                             ${v}unit.target = ${v}target;
                             ${v}unit.path.clear();
                             ${v}unit.repath = true;
+                            ${v}unit.builds = ${v}site;
                         }
                     }
                 }

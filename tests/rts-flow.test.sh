@@ -4,13 +4,14 @@
 # tests/rts_flow.rs).
 #
 # One test plays the starter's whole flow, a frame at a time:
-#   1. The HUD shows the starting gold and a "Build Main Hall" button in the
-#      bottom-right.
+#   1. The HUD shows the starting gold. Selecting the pawn shows a "Build
+#      Main Hall" button in the bottom-right.
 #   2. Clicking the button shows a semi-transparent ghost hall that follows
-#      the mouse; the next click places the hall, and the gold goes down.
-#   3. Drag-selecting the hall changes the HUD, which now offers "Train Pawn".
-#   4. Clicking "Train Pawn" puts a second unit next to the hall, and the gold
-#      goes down again.
+#      the mouse; the next click places the hall, and the gold goes down. The
+#      pawn walks over and builds it, with a progress bar over it.
+#   3. Selecting the hall changes the HUD, which now offers "Train Pawn".
+#   4. Clicking "Train Pawn" greys it out while the hall trains, then puts a
+#      second unit next to the hall, and the gold goes down again.
 #   5. Drag-selecting both units changes the HUD again ("Train Pawn" is gone).
 #   6. Right-clicking near the right edge walks both units there, the view
 #      scrolls right to keep them on screen, and the minimap changes.
@@ -28,16 +29,19 @@
 # outbox straight away, as the game does offline; online, the game sends it
 # through the lockstep server first (see tests/lockstep.test.sh).
 #
-#   hud-layout.sh        -> BuildButton TrainButton Minimap QuestsToggle: the
-#                        HUD buttons' rects, the minimap's, and the quest
-#                        bubble's toggle
-#   update-hud.sh        Buildings Gold Placing Outbox Me BuildButton
-#                        TrainButton: "Build Main Hall" sets Placing; "Train
-#                        Pawn" (hall selected) queues TrainPawn. A click on a
+#   hud-layout.sh        -> Minimap QuestsToggle: the minimap's rect, and the
+#                        quest bubble's toggle
+#   hud-buttons.sh       Units Buildings Gold Placing Me -> HudButtons: the
+#                        HUD's buttons for the selection ("Build Main Hall"
+#                        with a pawn, "Train Pawn" with a finished hall),
+#                        greyed out when they can't be used.
+#   update-hud.sh        HudButtons Placing Outbox: "Build Main Hall" sets
+#                        Placing; "Train Pawn" queues TrainPawn. A click on a
 #                        button doesn't change the selection.
-#   update-placement.sh  Placing Outbox View: while placing, a left click on
-#                        the map queues PlaceHall at the mouse (world space)
-#                        and ends placing.
+#   update-placement.sh  Placing Outbox View QuestsToggle Units Me: while
+#                        placing, a left click on the map queues
+#                        PlaceBuilding at the mouse (world space), by the
+#                        selected pawns, and ends placing.
 #   update-select.sh     DragStart Units Buildings View Me: left-drag
 #                        selection of this player's units; units win over
 #                        buildings; a drag can't start on the HUD.
@@ -49,6 +53,8 @@
 #                        drag is under way.
 #   apply-commands.sh    Commands Player Units Buildings Gold NextId
 #   update-units.sh      Units DeltaT: walks units toward their targets.
+#   update-buildings.sh  Units Buildings Grid NextId: builders build, halls
+#                        train, a tick (frame) at a time.
 #   update-scroll.sh     Units View Me: scrolls the view (the world position
 #                        of the screen's top-left) to follow walking units
 #                        that are on screen.
@@ -72,9 +78,9 @@
 #                        pixels, at least 2.0 thick.
 #   draw-drag-box.sh     DragStart: the drag box, outlined like the minimap's
 #                        view.
-#   draw-hud.sh          Units Buildings Gold Placing Me BuildButton
-#                        TrainButton: "Gold: <n>", the buttons (clicking a
-#                        label's text hits its button) and the selection.
+#   draw-hud.sh          Units Buildings Gold Placing Me HudButtons:
+#                        "Gold: <n>", the buttons (clicking a label's text hits
+#                        its button) and the selection.
 #   draw-objectives.sh   Objectives MapName FinalObjective Open QuestsToggle:
 #                        the quest bubble in the top-right, one row per
 #                        OBJECTIVES entry and then the map's final objective
@@ -93,19 +99,27 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../src" || exit 1
 
 v=mn_
 # maps
-export ${v}layout_BuildButton=build_button
-export ${v}layout_TrainButton=train_button
 export ${v}layout_Minimap=minimap
-export ${v}hud_Buildings=world.buildings
-export ${v}hud_Gold=world.gold[world.me]
+export ${v}hbtn_Units=world.units
+export ${v}hbtn_Buildings=world.buildings
+export ${v}hbtn_Gold=world.gold[world.me]
+export ${v}hbtn_Placing=world.placing
+export ${v}hbtn_Me=world.me
+export ${v}hbtn_HudButtons=hud_buttons
+export ${v}hbtndraw_Units=world.units
+export ${v}hbtndraw_Buildings=world.buildings
+export ${v}hbtndraw_Gold=world.gold[world.me]
+export ${v}hbtndraw_Placing=world.placing
+export ${v}hbtndraw_Me=world.me
+export ${v}hbtndraw_HudButtons=hud_buttons
+export ${v}hud_HudButtons=hud_buttons
 export ${v}hud_Placing=world.placing
 export ${v}hud_Outbox=world.outbox
-export ${v}hud_Me=world.me
-export ${v}hud_BuildButton=build_button
-export ${v}hud_TrainButton=train_button
 export ${v}place_Placing=world.placing
 export ${v}place_Outbox=world.outbox
 export ${v}place_View=world.view
+export ${v}place_Units=world.units
+export ${v}place_Me=world.me
 export ${v}select_DragStart=world.drag_start
 export ${v}select_Units=world.units
 export ${v}select_Buildings=world.buildings
@@ -135,6 +149,10 @@ export ${v}applypath_Unit=world.units[unit_i]
 export ${v}applypath_Cells=path_cells
 export ${v}applypath_Found=path_found
 export ${v}applypath_Grid=world.grid
+export ${v}bld_Units=world.units
+export ${v}bld_Buildings=world.buildings
+export ${v}bld_Grid=world.grid
+export ${v}bld_NextId=world.next_id
 export ${v}units_Units=world.units
 export ${v}units_DeltaT=t
 export ${v}scroll_Units=world.units
@@ -149,6 +167,7 @@ export ${v}world_Tiles=tiles
 export ${v}world_TreeTextures=tree_textures
 export ${v}world_Me=world.me
 export ${v}world_Light=light
+export ${v}world_BarTextures=bar_textures
 export ${v}fog_Units=world.units
 export ${v}fog_Buildings=world.buildings
 export ${v}fog_Me=world.me
@@ -174,8 +193,7 @@ export ${v}drawhud_Buildings=world.buildings
 export ${v}drawhud_Gold=world.gold[world.me]
 export ${v}drawhud_Placing=world.placing
 export ${v}drawhud_Me=world.me
-export ${v}drawhud_BuildButton=build_button
-export ${v}drawhud_TrainButton=train_button
+export ${v}drawhud_HudButtons=hud_buttons
 export ${v}dragbox_DragStart=world.drag_start
 export ${v}quests_Objectives=world.objectives[world.me]
 export ${v}quests_MapName=DEFAULT_MAP.name
@@ -228,6 +246,8 @@ impl World {
                 frame: Rect::new(0.0, 0.0, 0.0, 0.0),
                 path: vec![],
                 repath: false,
+                builds: None,
+                working: false,
             }],
             buildings: vec![],
             gold: [START_GOLD; 2],
@@ -443,12 +463,14 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     let mut fog_image = FogImage { bytes: vec![0; FOG_W * FOG_H * 4] };
     let fog_texture = FogTexture;
     let pawn_textures = [
-        ["pawn".to_string(), "pawn_run".to_string()],
-        ["red_pawn".to_string(), "red_pawn_run".to_string()],
+        ["pawn".to_string(), "pawn_run".to_string(), "pawn_hammer".to_string()],
+        ["red_pawn".to_string(), "red_pawn_run".to_string(), "red_pawn_hammer".to_string()],
     ];
+    let bar_textures = ["bar".to_string(), "bar_fill".to_string()];
 
     // Update
     ` ./hud-layout.sh ${v}layout_ `
+    ` ./hud-buttons.sh ${v}hbtn_ `
     ` ./update-hud.sh ${v}hud_ `
     ` ./update-quests.sh ${v}questsui_ `
     // as main.sh: the click that places a hall doesn't select
@@ -472,6 +494,7 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
         }
     }
     ` ./update-units.sh ${v}units_ `
+    ` ./update-buildings.sh ${v}bld_ `
     ` ./update-scroll.sh ${v}scroll_ `
 
     // as main.sh: this player's fog, after the sim, before the draw
@@ -490,6 +513,7 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     PHASE.with(|phase| *phase.borrow_mut() = "minimap");
     ` ./draw-minimap.sh ${v}minimap_ `
     PHASE.with(|phase| *phase.borrow_mut() = "hud");
+    ` ./hud-buttons.sh ${v}hbtndraw_ `
     ` ./draw-hud.sh ${v}drawhud_ `
     PHASE.with(|phase| *phase.borrow_mut() = "objectives");
     ` ./draw-objectives.sh ${v}quests_ `
@@ -568,6 +592,29 @@ fn button(draws: &[Draw], label: &str) -> (f32, f32) {
     }
 }
 
+// whether the HUD button with this label is enabled: its rect, under the
+// label, isn't the disabled grey
+fn enabled(draws: &[Draw], label: &str) -> bool {
+    let at = button(draws, label);
+    let rect = in_phase(draws, "hud")
+        .into_iter()
+        .find(|draw| draw.kind == "rect" && draw.rect.contains(vec2(at.0, at.1)) && draw.rect.w < SCREEN_W)
+        .unwrap_or_else(|| panic!("no button rect under {label:?}"));
+    rect.color != Color::from_rgba(90, 90, 90, 255)
+}
+
+fn has_button(draws: &[Draw], label: &str) -> bool {
+    hud_texts(draws).iter().any(|text| text == label)
+}
+
+// the progress bar's pieces drawn over the world
+fn bars(draws: &[Draw]) -> Vec<Draw> {
+    in_phase(draws, "world")
+        .into_iter()
+        .filter(|draw| draw.kind == "texture" && (draw.texture == "bar" || draw.texture == "bar_fill"))
+        .collect()
+}
+
 // the number in the HUD's "Gold: <n>" text
 fn gold(draws: &[Draw]) -> u32 {
     let texts = hud_texts(draws);
@@ -611,13 +658,17 @@ fn build_a_hall_train_a_pawn_and_move_both_to_a_scrolled_view() {
     let mut world = World::new();
     let mid = (SCREEN_W / 2.0, SCREEN_H / 2.0);
 
-    // 1. starting HUD: gold, and a Build Main Hall button in the bottom-right
+    // 1. starting HUD: gold; with the pawn selected, a Build Main Hall
+    // button in the bottom-right
     let draws = frame(&mut world, hover(mid));
     let start_gold = gold(&draws);
-    let hud_at_start = hud_texts(&draws);
-    let hud_info_at_start = hud_info(&draws);
     let minimap_at_start = in_phase(&draws, "minimap");
     assert!(!minimap_at_start.is_empty(), "the minimap drew nothing");
+    // on the pawn's body (its feet are at (150, 450))
+    let draws = play(&mut world, left_click((150.0, 430.0)));
+    assert!(world.units[0].selected, "clicking the pawn didn't select it");
+    let hud_at_start = hud_texts(&draws);
+    let hud_info_at_start = hud_info(&draws);
     let build = button(&draws, "Build Main Hall");
     assert!(
         build.0 > SCREEN_W / 2.0 && build.1 > SCREEN_H / 2.0,
@@ -636,22 +687,37 @@ fn build_a_hall_train_a_pawn_and_move_both_to_a_scrolled_view() {
         "the ghost hall didn't follow the mouse"
     );
 
-    // 3. click to place it: one hall, no ghost, less gold, a changed minimap
+    // 3. click to place it: one hall going up, no ghost, less gold, a
+    // changed minimap; the pawn walks over and builds it, under a progress
+    // bar that fills
     play(&mut world, left_click((440.0, 270.0)));
     assert_eq!(world.buildings.len(), 1, "clicking didn't place the hall");
     assert_eq!(world.buildings[0].kind, BuildingKind::MainHall);
+    assert!(!world.buildings[0].finished(), "the hall went up at once");
     assert_eq!(world.placing, None, "still placing after the hall was placed");
     let draws = frame(&mut world, hover(mid));
     assert_eq!(ghost(&draws), None, "the ghost hall is still drawn after placing");
     let gold_after_hall = gold(&draws);
     assert!(gold_after_hall < start_gold, "building the hall didn't cost gold");
     assert_ne!(in_phase(&draws, "minimap"), minimap_at_start, "the minimap didn't show the new hall");
+    let fill = |draws: &[Draw]| bars(draws).into_iter().find(|draw| draw.texture == "bar_fill").map(|draw| draw.rect.w);
+    let mut fills = vec![];
+    for _ in 0..(HALL_BUILD_TICKS + 600) {
+        let draws = frame(&mut world, hover(mid));
+        if world.buildings[0].finished() {
+            break;
+        }
+        fills.push(fill(&draws).expect("no progress bar over the hall going up"));
+    }
+    assert!(world.buildings[0].finished(), "the pawn didn't finish the hall");
+    assert!(fills.first() < fills.last(), "the progress bar didn't fill ({:?} to {:?})", fills.first(), fills.last());
+    assert!(bars(&frame(&mut world, hover(mid))).is_empty(), "a progress bar is still drawn over the finished hall");
 
-    // 4. drag-select the hall: the HUD changes and offers Train Pawn
-    let hall = &world.buildings[0];
-    let (from, to) = drag_around(&[screen_hitbox(&world, hall.pos, hall.hitbox)]);
-    play(&mut world, left_drag(from, to));
-    assert!(world.buildings[0].selected, "dragging around the hall didn't select it");
+    // 4. click the hall's roof (its builder stands in front of it, and a
+    // unit under the mouse would win): the HUD changes and offers Train Pawn
+    let roof = world.buildings[0].pos - vec2(0.0, 180.0) - world.view;
+    play(&mut world, left_click((roof.x, roof.y)));
+    assert!(world.buildings[0].selected, "clicking the hall didn't select it");
     let draws = frame(&mut world, hover(mid));
     let hud_with_hall = hud_texts(&draws);
     assert_ne!(hud_with_hall, hud_at_start, "the HUD didn't change when the hall was selected");
@@ -660,8 +726,10 @@ fn build_a_hall_train_a_pawn_and_move_both_to_a_scrolled_view() {
     let train = button(&draws, "Train Pawn");
     let minimap_before_pawn = in_phase(&draws, "minimap");
 
-    // 5. train a pawn: a second unit next to the hall, and less gold
-    play(&mut world, left_click(train));
+    // 5. train a pawn: greyed out while it trains, then a second unit next
+    // to the hall, and less gold
+    let draws = play(&mut world, left_click(train));
+    assert!(!enabled(&draws, "Train Pawn"), "Train Pawn isn't greyed out while the hall trains");
     for _ in 0..600 {
         if world.units.len() == 2 {
             break;
@@ -711,9 +779,10 @@ fn build_a_hall_train_a_pawn_and_move_both_to_a_scrolled_view() {
     }
     assert_ne!(in_phase(&draws, "minimap"), minimap_before_move, "the minimap didn't show the move");
 
-    // 8. with the view scrolled, a second hall lands where it's clicked, in
-    // world space (below the first, a cell clear of it: halls block every
-    // pathfinding cell their footprint touches)
+    // 8. with the view scrolled (and both pawns still selected), a second
+    // hall lands where it's clicked, in world space (below the first, a cell
+    // clear of it: halls block every pathfinding cell their footprint
+    // touches)
     let build = button(&draws, "Build Main Hall");
     let spot = (mid.0, mid.1 + 80.0);
     play(&mut world, left_click(build));
@@ -927,6 +996,14 @@ fn the_objectives_bubble_lists_the_flow_and_the_maps_final_objective() {
 fn placing_a_hall_on_a_pawn_doesnt_select_the_pawn() {
     let mid = (SCREEN_W / 2.0, SCREEN_H / 2.0);
     let mut world = World::new();
+    // a second pawn, selected, builds it
+    let mut builder = World::new().units.remove(0);
+    builder.id = 1;
+    builder.pos = vec2(600.0, 450.0);
+    builder.target = builder.pos;
+    builder.selected = true;
+    world.units.push(builder);
+    world.next_id = 2;
     let build = button(&frame(&mut world, hover(mid)), "Build Main Hall");
     play(&mut world, left_click(build));
     // on the pawn's body (its feet are at (150, 450))
@@ -1008,6 +1085,26 @@ fn minimap_pixel(minimap: Rect) -> f32 {
     WORLD_W / minimap.w + 1.0
 }
 
+// a right-click on the minimap orders the selected units to the world
+// point it shows
+#[test]
+fn right_click_on_the_minimap_orders_units_there() {
+    let mut world = World::new();
+    world.units[0].selected = true;
+    let minimap = minimap_rect(&mut world);
+    let goal = vec2(2600.0, 1900.0);
+    play(&mut world, right_click(on_minimap(minimap, goal)));
+    // a lone unit stops MOVE_SPACING left of the point (its group grid)
+    let expected = goal - vec2(MOVE_SPACING, 0.0);
+    let target = world.units[0].target;
+    assert!(
+        target.distance(expected) <= minimap_pixel(minimap),
+        "the unit is headed to {target:?}, not near {expected:?}"
+    );
+}
+
+// slow (a 20 s walk): tests/mutate.sh skips it, except for the mutants that
+// run every test
 #[test]
 fn right_click_on_the_minimap_walks_units_across_the_world() {
     let mid = (SCREEN_W / 2.0, SCREEN_H / 2.0);
@@ -1106,6 +1203,42 @@ fn a_box_drag_that_crosses_the_minimap_doesnt_move_the_view() {
     let view = world.view;
     play(&mut world, left_drag((300.0, 200.0), minimap.center().into()));
     assert_eq!(world.view, view, "a box drag over the minimap moved the view");
+}
+
+// a unit walking toward the right edge pulls the view along, keeping it on
+// screen
+#[test]
+fn the_view_scrolls_to_follow_a_walking_unit() {
+    let mid = (SCREEN_W / 2.0, SCREEN_H / 2.0);
+    let mut world = World::new();
+    world.units[0].pos = vec2(600.0, 300.0);
+    world.units[0].target = world.units[0].pos;
+    world.units[0].selected = true;
+    play(&mut world, right_click((SCREEN_W - 10.0, 300.0)));
+    for _ in 0..60 {
+        frame(&mut world, hover(mid));
+    }
+    assert!(world.view.x > 0.0, "the view didn't scroll right (view {:?})", world.view);
+    let on_screen = world.units[0].pos - world.view;
+    assert!(on_screen.x >= 0.0 && on_screen.x <= SCREEN_W, "the view lost the unit ({on_screen:?} on screen)");
+}
+
+// while placing, a see-through hall follows the mouse; the click places it
+// under the mouse, in world space (the view is scrolled)
+#[test]
+fn the_ghost_hall_follows_the_mouse_and_lands_in_world_space() {
+    let mid = (SCREEN_W / 2.0, SCREEN_H / 2.0);
+    let mut world = World::new();
+    world.units[0].selected = true;
+    world.view = vec2(300.0, 200.0);
+    let build = button(&frame(&mut world, hover(mid)), "Build Main Hall");
+    play(&mut world, left_click(build));
+    let first = ghost(&frame(&mut world, hover((400.0, 250.0)))).expect("no see-through ghost hall while placing");
+    let second = ghost(&frame(&mut world, hover((440.0, 270.0)))).expect("the ghost hall disappeared while placing");
+    assert_eq!((second.x - first.x, second.y - first.y), (40.0, 20.0), "the ghost hall didn't follow the mouse");
+    play(&mut world, left_click((440.0, 270.0)));
+    assert_eq!(world.buildings.len(), 1, "the hall wasn't placed");
+    assert_eq!(world.buildings[0].pos, vec2(440.0, 270.0) + world.view, "the hall isn't under the mouse in world space");
 }
 
 #[test]
@@ -1223,7 +1356,7 @@ fn a_pawn_walks_around_a_hall_in_its_way() {
     world.units[0].target = world.units[0].pos;
     world.units[0].selected = true;
     // a hall between the pawn and where it's sent
-    world.outbox.push(Command::PlaceHall { x: 400, y: 340 });
+    world.outbox.push(Command::PlaceBuilding { kind: BuildingKind::MainHall, x: 400, y: 340, pawns: vec![0] });
     frame(&mut world, hover((0.0, 0.0)));
     assert_eq!(world.buildings.len(), 1);
     let hall = &world.buildings[0];
@@ -1234,6 +1367,64 @@ fn a_pawn_walks_around_a_hall_in_its_way() {
         assert!(!footprint.contains(world.units[0].pos), "the pawn walked under the hall at {:?}", world.units[0].pos);
     }
     assert_eq!(world.units[0].pos, world.units[0].target, "the pawn didn't get around the hall");
+}
+
+// ---- building and training (the HUD's buttons on their own: tests/hud.test.sh) ----
+
+// a finished hall of this player's, selected
+fn my_hall(id: u32, pos: Vec2) -> Building {
+    Building { id, owner: 0, kind: BuildingKind::MainHall, pos, hitbox: HALL_HITBOX, selected: true, seen: false, built: HALL_BUILD_TICKS, training: 0 }
+}
+
+// Train Pawn is greyed out (and does nothing) while the hall trains, then
+// comes back
+#[test]
+fn train_pawn_is_greyed_out_while_training() {
+    let mid = (SCREEN_W / 2.0, SCREEN_H / 2.0);
+    let mut world = World::new();
+    world.buildings.push(my_hall(1, vec2(600.0, 300.0)));
+    world.next_id = 2;
+    let train = button(&frame(&mut world, hover(mid)), "Train Pawn");
+    let draws = play(&mut world, left_click(train));
+    assert!(!enabled(&draws, "Train Pawn"), "Train Pawn isn't greyed out while training");
+    play(&mut world, left_click(train));
+    assert_eq!(world.gold[0], START_GOLD - PAWN_COST, "a second click while training cost gold");
+    let mut draws = vec![];
+    for _ in 0..PAWN_TRAIN_TICKS {
+        draws = frame(&mut world, hover(mid));
+    }
+    assert_eq!(world.units.len(), 2, "the pawn wasn't trained");
+    assert!(enabled(&draws, "Train Pawn"), "Train Pawn stayed greyed out after training");
+}
+
+// a progress bar over this player's building while it's going up or
+// training, none once it's idle, and none over the rival's
+#[test]
+fn a_progress_bar_shows_while_building_or_training() {
+    let mut world = World::new();
+    world.buildings.push(my_hall(1, vec2(600.0, 400.0)));
+    world.buildings[0].selected = false;
+    assert!(bars(&frame(&mut world, hover((0.0, 0.0)))).is_empty(), "a bar over an idle hall");
+
+    world.buildings[0].built = HALL_BUILD_TICKS / 4;
+    let draws = frame(&mut world, hover((0.0, 0.0)));
+    let pieces = bars(&draws);
+    assert_eq!(pieces.iter().filter(|draw| draw.texture == "bar").count(), 3, "the bar's base isn't 3 pieces");
+    let fill = pieces.iter().find(|draw| draw.texture == "bar_fill").expect("no fill");
+    let base_w: f32 = pieces.iter().filter(|draw| draw.texture == "bar").map(|draw| draw.rect.w).sum();
+    let quarter = (base_w - 32.0) / 4.0;
+    assert!((fill.rect.w - quarter).abs() < 1.0, "the fill is {} wide, not a quarter ({quarter})", fill.rect.w);
+    let hall = in_phase(&draws, "world").into_iter().find(|draw| draw.texture == "hall").expect("no hall");
+    assert!(hall.color.a < 1.0, "a hall going up isn't drawn see-through");
+    assert!(fill.rect.y < hall.rect.y + HALL_TEXTURE_SIZE.y, "the bar isn't over the hall");
+
+    world.buildings[0].built = HALL_BUILD_TICKS;
+    world.buildings[0].training = PAWN_TRAIN_TICKS / 2;
+    assert!(!bars(&frame(&mut world, hover((0.0, 0.0)))).is_empty(), "no bar while training");
+
+    world.buildings[0].owner = 1;
+    world.buildings[0].seen = true;
+    assert!(bars(&frame(&mut world, hover((0.0, 0.0)))).is_empty(), "a bar over the rival's hall");
 }
 
 // ---- fog of war ----
@@ -1256,7 +1447,7 @@ fn rival_pawn(id: u32, pos: Vec2) -> Unit {
 }
 
 fn rival_hall(id: u32, pos: Vec2) -> Building {
-    Building { id, owner: 1, kind: BuildingKind::MainHall, pos, hitbox: HALL_HITBOX, selected: false, seen: false }
+    Building { id, owner: 1, kind: BuildingKind::MainHall, pos, hitbox: HALL_HITBOX, selected: false, seen: false, built: HALL_BUILD_TICKS, training: 0 }
 }
 
 fn textures_in(draws: &[Draw], phase: &str) -> Vec<String> {
@@ -1342,7 +1533,7 @@ fn a_rival_hall_is_remembered_once_seen() {
 #[test]
 fn a_hall_clears_the_fog_around_it() {
     let mut world = World::new();
-    let hall = Building { id: 9, owner: 0, kind: BuildingKind::MainHall, pos: vec2(1600.0, 1200.0), hitbox: HALL_HITBOX, selected: false, seen: false };
+    let hall = Building { id: 9, owner: 0, kind: BuildingKind::MainHall, pos: vec2(1600.0, 1200.0), hitbox: HALL_HITBOX, selected: false, seen: false, built: HALL_BUILD_TICKS, training: 0 };
     world.buildings.push(hall);
     frame(&mut world, hover((0.0, 0.0)));
     // below its footprint, and beside it

@@ -11,6 +11,13 @@ cat << EOF
         blue_run_co: start_coroutine(load_texture("Units/Blue Units/Pawn/Pawn_Run.png")),
         red_idle_co: start_coroutine(load_texture("Units/Red Units/Pawn/Pawn_Idle.png")),
         red_run_co: start_coroutine(load_texture("Units/Red Units/Pawn/Pawn_Run.png")),
+        blue_hammer_co: start_coroutine(load_texture("Units/Blue Units/Pawn/Pawn_Interact Hammer.png")),
+        red_hammer_co: start_coroutine(load_texture("Units/Red Units/Pawn/Pawn_Interact Hammer.png")),
+        bar_cos: [
+            start_coroutine(load_texture("UI Elements/UI Elements/Bars/SmallBar_Base.png")),
+            start_coroutine(load_texture("UI Elements/UI Elements/Bars/SmallBar_Fill.png")),
+        ],
+        paper_co: start_coroutine(load_texture("UI Elements/UI Elements/Papers/RegularPaper.png")),
         blue_hall_co: start_coroutine(load_texture("Buildings/Blue Buildings/Castle.png")),
         red_hall_co: start_coroutine(load_texture("Buildings/Red Buildings/Castle.png")),
         grass_co: start_coroutine(load_texture("Terrain/Tileset/Tilemap_color1.png")),
@@ -29,6 +36,10 @@ cat << EOF
             && ${v}ResCo.blue_run_co.is_done()
             && ${v}ResCo.red_idle_co.is_done()
             && ${v}ResCo.red_run_co.is_done()
+            && ${v}ResCo.blue_hammer_co.is_done()
+            && ${v}ResCo.red_hammer_co.is_done()
+            && ${v}ResCo.bar_cos.iter().all(|co| co.is_done())
+            && ${v}ResCo.paper_co.is_done()
             && ${v}ResCo.blue_hall_co.is_done()
             && ${v}ResCo.red_hall_co.is_done()
             && ${v}ResCo.grass_co.is_done()
@@ -77,17 +88,26 @@ cat << EOF
         .build();
 
     let ${!resources} = Resources {
-        // per owner (blue, red), then [idle, run]
+        // per owner (blue, red), then [idle, run, hammer]
         pawn_textures: [
             [
                 ${v}ResCo.blue_idle_co.retrieve().unwrap()?,
                 ${v}ResCo.blue_run_co.retrieve().unwrap()?,
+                ${v}ResCo.blue_hammer_co.retrieve().unwrap()?,
             ],
             [
                 ${v}ResCo.red_idle_co.retrieve().unwrap()?,
                 ${v}ResCo.red_run_co.retrieve().unwrap()?,
+                ${v}ResCo.red_hammer_co.retrieve().unwrap()?,
             ],
         ],
+        // the progress bar's [base, fill]
+        bar_textures: [
+            ${v}ResCo.bar_cos[0].retrieve().unwrap()?,
+            ${v}ResCo.bar_cos[1].retrieve().unwrap()?,
+        ],
+        // the preamble's parchment, a 9-slice
+        paper_texture: ${v}ResCo.paper_co.retrieve().unwrap()?,
         // per owner (blue, red)
         hall_textures: [
             ${v}ResCo.blue_hall_co.retrieve().unwrap()?,
@@ -115,6 +135,10 @@ cat << EOF
         ${v}texture.set_filter(FilterMode::Nearest);
     }
     ${!resources}.grass_texture.set_filter(FilterMode::Nearest);
+    for ${v}texture in ${!resources}.bar_textures.iter() {
+        ${v}texture.set_filter(FilterMode::Nearest);
+    }
+    ${!resources}.paper_texture.set_filter(FilterMode::Nearest);
     for ${v}texture in ${!resources}.tree_textures.iter() {
         ${v}texture.set_filter(FilterMode::Nearest);
     }

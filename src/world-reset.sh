@@ -80,6 +80,8 @@ cat << EOF
                 frame: Rect::new(0.0, 0.0, 0.0, 0.0),
                 path: vec![],
                 repath: false,
+                builds: None,
+                working: false,
             });
         } else {
             ${!world}.buildings.push(Building {
@@ -90,6 +92,8 @@ cat << EOF
                 hitbox: HALL_HITBOX,
                 selected: false,
                 seen: false,
+                built: HALL_BUILD_TICKS, // already standing
+                training: 0,
             });
             // its footprint's cells
             let ${v}x0 = ((${v}pos.x + HALL_HITBOX.x) / CELL).floor().max(0.0) as usize;

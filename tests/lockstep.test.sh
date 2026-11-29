@@ -7,7 +7,8 @@
 # only if the sim is deterministic: the same seed and the same commands on
 # the same turns must give the same world on every machine. These tests run
 # the game's sim steps (world-reset, apply-commands, find-path and
-# apply-path, update-units, update-objectives, world-checksum) the way
+# apply-path, update-units, update-buildings, update-objectives,
+# world-checksum) the way
 # main.sh's tick loop does, and check the rules that keep a command from the
 # network from cheating or crashing the sim, and units out of trees and
 # halls. They
@@ -42,6 +43,10 @@ export ${v}applypath_Found=path_found
 export ${v}applypath_Grid=world.grid
 export ${v}units_Units=world.units
 export ${v}units_DeltaT=TICK_SECS
+export ${v}bld_Units=world.units
+export ${v}bld_Buildings=world.buildings
+export ${v}bld_Grid=world.grid
+export ${v}bld_NextId=world.next_id
 export ${v}obj_Units=world.units
 export ${v}obj_Buildings=world.buildings
 export ${v}obj_Objectives=world.objectives
@@ -102,7 +107,7 @@ fn new_world(players: u32, seed: u64) -> World {
 
 // main.sh's tick loop, with every turn's commands already confirmed:
 // apply both players' commands at each turn and find the paths they need,
-// then step the units and check the objectives each tick
+// then step the units and buildings and check the objectives each tick
 fn run_turns(world: &mut World, confirmed: BTreeMap<u32, [Vec<Command>; 2]>, turns: u32) {
     run_turns_watching(world, confirmed, turns, |_| {});
 }
@@ -132,6 +137,7 @@ fn run_turns_watching(
             }
         }
         ` ./update-units.sh ${v}units_ `
+        ` ./update-buildings.sh ${v}bld_ `
         ` ./update-objectives.sh ${v}obj_ `
         watch(world);
     }
@@ -143,23 +149,55 @@ fn inward(x: f32, by: f32) -> i32 {
     (if x < WORLD_W / 2.0 { x + by } else { x - by }) as i32
 }
 
+// an order to build a hall at (x, y), by these pawns
+fn place(x: i32, y: i32, pawns: &[u32]) -> Command {
+    Command::PlaceBuilding { kind: BuildingKind::MainHall, x, y, pawns: pawns.to_vec() }
+}
+
+// a finished hall of owner's, with its id and blocked cells, as world-reset.sh
+// puts up the offline rival's: for tests about something other than building
+// it (its id is the world's next_id)
+fn finished_hall(world: &mut World, owner: usize, pos: Vec2) -> u32 {
+    let id = world.next_id;
+    world.buildings.push(Building {
+        id,
+        owner,
+        kind: BuildingKind::MainHall,
+        pos,
+        hitbox: HALL_HITBOX,
+        selected: false,
+        seen: false,
+        built: HALL_BUILD_TICKS,
+        training: 0,
+    });
+    world.next_id += 1;
+    let rect = Rect::new(pos.x + HALL_HITBOX.x, pos.y + HALL_HITBOX.y, HALL_HITBOX.w, HALL_HITBOX.h);
+    for cy in (rect.y / CELL).floor() as usize..(rect.bottom() / CELL).ceil() as usize {
+        for cx in (rect.x / CELL).floor() as usize..(rect.right() / CELL).ceil() as usize {
+            world.grid.blocked[cy * world.grid.w + cx] = true;
+        }
+    }
+    id
+}
+
 fn checksum_of(world: &World) -> u32 {
     ` ./world-checksum.sh ${v}sum_ `
     checksum
 }
 
-// a short match: each player builds a hall, trains a pawn, and moves out
+// a short match: each player's pawn builds a hall (a walk, then 200
+// turns), the hall trains a pawn (50 turns), and both pawns move out
 fn a_match(world: &World) -> BTreeMap<u32, [Vec<Command>; 2]> {
     let p0 = world.units.iter().find(|unit| unit.owner == 0).unwrap().pos;
     let p1 = world.units.iter().find(|unit| unit.owner == 1).unwrap().pos;
     let mut confirmed = BTreeMap::new();
     confirmed.insert(1, [
-        vec![Command::PlaceHall { x: inward(p0.x, 300.0), y: p0.y as i32 }],
-        vec![Command::PlaceHall { x: inward(p1.x, 300.0), y: p1.y as i32 }],
+        vec![place(inward(p0.x, 300.0), p0.y as i32, &[0])],
+        vec![place(inward(p1.x, 300.0), p1.y as i32, &[1])],
     ]);
     // ids: 0 and 1 are the starting pawns, 2 and 3 the halls, 4 and 5 the new pawns
-    confirmed.insert(3, [vec![Command::TrainPawn { hall: 2 }], vec![Command::TrainPawn { hall: 3 }]]);
-    confirmed.insert(5, [
+    confirmed.insert(240, [vec![Command::TrainPawn { hall: 2 }], vec![Command::TrainPawn { hall: 3 }]]);
+    confirmed.insert(300, [
         vec![Command::Move { units: vec![0, 4], x: 1600, y: 1200 }],
         vec![Command::Move { units: vec![1, 5], x: 1700, y: 1250 }],
     ]);
@@ -173,10 +211,11 @@ fn the_same_seed_and_commands_give_the_same_world() {
     assert_eq!(checksum_of(&a), checksum_of(&b), "the same seed spawned different worlds");
 
     let (match_a, match_b) = (a_match(&a), a_match(&b));
-    run_turns(&mut a, match_a, 120);
-    run_turns(&mut b, match_b, 120);
+    run_turns(&mut a, match_a, 400);
+    run_turns(&mut b, match_b, 400);
 
     assert_eq!(a.buildings.len(), 2, "both halls should be built");
+    assert!(a.buildings.iter().all(|building| building.finished()), "both halls should be finished");
     assert_eq!(a.units.len(), 4, "both pawns should be trained");
     assert_eq!(a.gold, [START_GOLD - HALL_COST - PAWN_COST; 2]);
     for unit in a.units.iter() {
@@ -205,12 +244,13 @@ fn a_player_cant_move_the_other_players_units() {
 #[test]
 fn a_player_cant_train_at_the_other_players_hall() {
     let mut world = new_world(2, 7);
+    let theirs = finished_hall(&mut world, 1, vec2(1600.0, 1200.0));
     let mut confirmed = BTreeMap::new();
-    confirmed.insert(0, [vec![], vec![Command::PlaceHall { x: 2400, y: 1800 }]]);
-    // player 0 trains at player 1's hall (id 2)
-    confirmed.insert(1, [vec![Command::TrainPawn { hall: 2 }], vec![]]);
-    run_turns(&mut world, confirmed, 3);
+    // player 0 trains at player 1's hall
+    confirmed.insert(0, [vec![Command::TrainPawn { hall: theirs }], vec![]]);
+    run_turns(&mut world, confirmed, 60);
     assert_eq!(world.units.len(), 2);
+    assert_eq!(world.buildings[0].training, 0);
     assert_eq!(world.gold[0], START_GOLD);
 }
 
@@ -220,21 +260,24 @@ fn nothing_is_built_or_trained_without_the_gold() {
     let mut confirmed = BTreeMap::new();
     // two halls use 400 of the 500 gold; the third can't be paid for
     confirmed.insert(0, [vec![
-        Command::PlaceHall { x: 800, y: 800 },
-        Command::PlaceHall { x: 1400, y: 800 },
-        Command::PlaceHall { x: 2000, y: 800 },
+        place(800, 800, &[0]),
+        place(1400, 800, &[0]),
+        place(2000, 800, &[0]),
     ], vec![]]);
-    // 100 gold left: two pawns, then none (ids: 0 is the pawn, 1 the idle
-    // rival hall, 2 and 3 the new halls)
-    confirmed.insert(1, [vec![
-        Command::TrainPawn { hall: 2 },
-        Command::TrainPawn { hall: 2 },
-        Command::TrainPawn { hall: 2 },
-    ], vec![]]);
-    run_turns(&mut world, confirmed, 3);
+    run_turns(&mut world, confirmed, 1);
     assert_eq!(world.buildings.iter().filter(|building| building.owner == 0).count(), 2);
-    assert_eq!(world.units.len(), 3);
-    assert_eq!(world.gold[0], 0);
+    assert_eq!(world.gold[0], START_GOLD - 2 * HALL_COST);
+
+    // 60 gold and two finished halls: one pawn, not two
+    let mut world = new_world(1, 7);
+    world.gold[0] = PAWN_COST + 10;
+    let first = finished_hall(&mut world, 0, vec2(1000.0, 1200.0));
+    let second = finished_hall(&mut world, 0, vec2(2000.0, 1200.0));
+    let mut confirmed = BTreeMap::new();
+    confirmed.insert(0, [vec![Command::TrainPawn { hall: first }, Command::TrainPawn { hall: second }], vec![]]);
+    run_turns(&mut world, confirmed, 60);
+    assert_eq!(world.units.len(), 2, "one pawn should be trained");
+    assert_eq!(world.gold[0], 10);
 }
 
 #[test]
@@ -242,8 +285,8 @@ fn halls_cant_overlap() {
     let mut world = new_world(1, 7);
     let mut confirmed = BTreeMap::new();
     confirmed.insert(0, [vec![
-        Command::PlaceHall { x: 800, y: 800 },
-        Command::PlaceHall { x: 850, y: 820 },
+        place(800, 800, &[0]),
+        place(850, 820, &[0]),
     ], vec![]]);
     run_turns(&mut world, confirmed, 1);
     assert_eq!(world.buildings.iter().filter(|building| building.owner == 0).count(), 1);
@@ -256,7 +299,7 @@ fn extreme_values_are_clamped_to_the_world() {
     let mut confirmed = BTreeMap::new();
     confirmed.insert(0, [vec![
         Command::Move { units: vec![0; 100_000], x: i32::MAX, y: i32::MIN },
-        Command::PlaceHall { x: i32::MIN, y: i32::MAX },
+        place(i32::MIN, i32::MAX, &[0]),
     ], vec![]]);
     run_turns(&mut world, confirmed, 1);
     let unit = &world.units[0];
@@ -293,6 +336,7 @@ fn offline_has_an_idle_rival_hall() {
         let hall = &world.buildings[0];
         assert_eq!(hall.owner, 1);
         assert_eq!(hall.kind, BuildingKind::MainHall);
+        assert!(hall.finished(), "the rival hall should already be standing");
         assert_ne!(spot_of(hall.pos), spot_of(world.units[0].pos), "the rival hall shares the player's spot");
         let rect = footprint(hall);
         assert!(rect.x >= 0.0 && rect.y >= 0.0 && rect.right() <= WORLD_W && rect.bottom() <= WORLD_H);
@@ -401,10 +445,10 @@ fn own_hall_doesnt_count() {
     let p0 = world.units.iter().find(|unit| unit.owner == 0).unwrap().pos;
     let mut confirmed = BTreeMap::new();
     // player 0 builds right next to their own pawn
-    confirmed.insert(0, [vec![Command::PlaceHall { x: inward(p0.x, 200.0), y: p0.y as i32 }], vec![]]);
+    confirmed.insert(0, [vec![place(inward(p0.x, 200.0), p0.y as i32, &[0])], vec![]]);
     run_turns(&mut world, confirmed, 10);
     assert_eq!(world.buildings.len(), 1);
-    assert_eq!(world.objectives, [OBJ_BUILD_HALL, 0], "a player found their own hall");
+    assert_eq!(world.objectives, [0, 0], "a player found their own hall");
 }
 
 #[test]
@@ -414,13 +458,14 @@ fn the_objective_is_lockstep() {
     let p0 = a.units.iter().find(|unit| unit.owner == 0).unwrap().pos;
     let hall = (inward(p0.x, 300.0), p0.y as i32);
     let mut confirmed = BTreeMap::new();
-    confirmed.insert(0, [vec![Command::PlaceHall { x: hall.0, y: hall.1 }], vec![]]);
+    confirmed.insert(0, [vec![place(hall.0, hall.1, &[0])], vec![]]);
     // player 1's pawn (id 1) walks over to player 0's hall
     confirmed.insert(1, [vec![], vec![Command::Move { units: vec![1], x: hall.0, y: hall.1 + 100 }]]);
     let checksum_before = checksum_of(&a);
     run_turns(&mut a, confirmed.clone(), 200);
     run_turns(&mut b, confirmed, 200);
-    assert_eq!(a.objectives, [OBJ_BUILD_HALL, OBJ_FIND_RIVAL_HALL], "only player 1 should have found a hall");
+    assert_eq!(a.objectives[0] & OBJ_FIND_RIVAL_HALL, 0, "player 0 found a hall");
+    assert_ne!(a.objectives[1] & OBJ_FIND_RIVAL_HALL, 0, "player 1 didn't find player 0's hall");
     assert_eq!(a.objectives, b.objectives);
     assert_eq!(checksum_of(&a), checksum_of(&b));
     assert_ne!(checksum_of(&a), checksum_before);
@@ -432,14 +477,13 @@ fn the_objective_is_lockstep() {
 fn a_hall_finds_the_rival_hall_in_its_sight() {
     let mut a = new_world(2, 42);
     let mut b = new_world(2, 42);
-    let mut confirmed = BTreeMap::new();
     // footprints 1472..1728 and 1928..2184: a 200 px gap
-    confirmed.insert(0, [
-        vec![Command::PlaceHall { x: 1600, y: 1200 }],
-        vec![Command::PlaceHall { x: 2056, y: 1200 }],
-    ]);
-    run_turns(&mut a, confirmed.clone(), 2);
-    run_turns(&mut b, confirmed, 2);
+    for world in [&mut a, &mut b] {
+        finished_hall(world, 0, vec2(1600.0, 1200.0));
+        finished_hall(world, 1, vec2(2056.0, 1200.0));
+    }
+    run_turns(&mut a, BTreeMap::new(), 2);
+    run_turns(&mut b, BTreeMap::new(), 2);
     assert_eq!(a.buildings.len(), 2, "both halls should be built");
     for unit in a.units.iter() {
         assert!(unit.pos.distance(vec2(1800.0, 1150.0)) > 600.0, "a pawn is near the halls");
@@ -456,10 +500,10 @@ fn building_a_hall_completes_the_objective_for_its_owner_only() {
     assert_eq!(a.objectives, [0, 0], "built a hall without building one");
     let p1 = a.units.iter().find(|unit| unit.owner == 1).unwrap().pos;
     let mut confirmed = BTreeMap::new();
-    confirmed.insert(0, [vec![], vec![Command::PlaceHall { x: inward(p1.x, 200.0), y: p1.y as i32 }]]);
-    run_turns(&mut a, confirmed.clone(), 5);
+    confirmed.insert(0, [vec![], vec![place(inward(p1.x, 200.0), p1.y as i32, &[1])]]);
+    run_turns(&mut a, confirmed.clone(), 250);
     run_turns(&mut b, BTreeMap::new(), 5);
-    run_turns(&mut b, confirmed, 5);
+    run_turns(&mut b, confirmed, 250);
     assert_eq!(a.buildings.len(), 1, "the hall wasn't built");
     assert_eq!(a.objectives[1] & OBJ_BUILD_HALL, OBJ_BUILD_HALL, "building a hall didn't complete the objective");
     assert_eq!(a.objectives[0] & OBJ_BUILD_HALL, 0, "the rival's hall counts as this player's");
@@ -473,6 +517,163 @@ fn the_checksum_covers_objectives() {
     let mut found = new_world(2, 42);
     found.objectives[1] = OBJ_FIND_RIVAL_HALL;
     assert_ne!(checksum_of(&found), before, "objectives aren't in the checksum");
+}
+
+// ---- building and training ----
+
+// the pawn walks over and builds the hall: a tick at a time once it stands
+// still in reach, for HALL_BUILD_TICKS ticks; then it's finished, the pawn
+// is free, and the objective is done. It can't train until it's finished.
+#[test]
+fn a_pawn_walks_over_and_builds_the_hall() {
+    let mut world = new_world(1, 7);
+    let p0 = world.units[0].pos;
+    let at = (inward(p0.x, 400.0), p0.y as i32);
+    let mut confirmed = BTreeMap::new();
+    confirmed.insert(0, [vec![place(at.0, at.1, &[0])], vec![]]);
+    // training at the hall before it's finished does nothing
+    confirmed.insert(1, [vec![Command::TrainPawn { hall: 2 }], vec![]]);
+    let mut first: Option<u32> = None;
+    let mut last = 0;
+    let mut tick = 0;
+    run_turns_watching(&mut world, confirmed, 260, |world| {
+        let hall = world.buildings.iter().find(|building| building.owner == 0).unwrap();
+        let pawn = &world.units[0];
+        if hall.built > last {
+            assert_eq!(pawn.pos, pawn.target, "built on tick {tick} while the pawn was walking");
+            assert!(pawn.working, "built on tick {tick} without the pawn working");
+            first.get_or_insert(tick);
+            last = hall.built;
+        }
+        if !hall.finished() {
+            assert_eq!(world.objectives[0] & OBJ_BUILD_HALL, 0, "the hall counted as built on tick {tick}, before it was");
+        }
+        tick += 1;
+    });
+    let hall = world.buildings.iter().find(|building| building.owner == 0).unwrap();
+    assert_eq!(hall.pos, vec2(at.0 as f32, at.1 as f32));
+    assert!(hall.finished(), "the hall wasn't finished");
+    let first = first.expect("the hall was never worked on");
+    assert!(first > 10, "the hall went up before the pawn walked over (tick {first})");
+    assert_eq!(world.gold[0], START_GOLD - HALL_COST, "training at the unfinished hall cost gold");
+    assert_eq!(hall.training, 0, "the unfinished hall started training");
+    assert_eq!(world.units.len(), 1);
+    let pawn = &world.units[0];
+    assert_eq!(pawn.builds, None, "the pawn is still a builder once the hall is finished");
+    assert!(!pawn.working);
+    assert_ne!(world.objectives[0] & OBJ_BUILD_HALL, 0, "the finished hall didn't complete the objective");
+}
+
+// the building takes exactly HALL_BUILD_TICKS ticks of work
+#[test]
+fn building_takes_the_halls_build_time() {
+    let mut world = new_world(1, 7);
+    let p0 = world.units[0].pos;
+    let mut confirmed = BTreeMap::new();
+    confirmed.insert(0, [vec![place(inward(p0.x, 300.0), p0.y as i32, &[0])], vec![]]);
+    let mut worked = 0;
+    let mut finished_after: Option<u32> = None;
+    run_turns_watching(&mut world, confirmed, 260, |world| {
+        worked += world.units[0].working as u32;
+        if finished_after.is_none() && world.buildings.iter().any(|building| building.owner == 0 && building.finished()) {
+            finished_after = Some(worked);
+        }
+    });
+    assert_eq!(finished_after, Some(HALL_BUILD_TICKS), "the hall should take HALL_BUILD_TICKS ticks of work");
+}
+
+// a builder that's sent away stops building, and isn't a builder any more;
+// one standing out of reach doesn't build; sent back onto the site, it
+// finishes the job
+#[test]
+fn building_stops_when_the_pawn_leaves_and_resumes_when_sent_back() {
+    let mut world = new_world(1, 7);
+    let p0 = world.units[0].pos;
+    let at = vec2(inward(p0.x, 300.0) as f32, p0.y);
+    let mut confirmed = BTreeMap::new();
+    confirmed.insert(0, [vec![place(at.x as i32, at.y as i32, &[0])], vec![]]);
+    run_turns(&mut world, confirmed, 40);
+    let built = world.buildings.iter().find(|building| building.owner == 0).unwrap().built;
+    assert!(built > 0, "the pawn didn't start building");
+
+    // sent 500 px away, it's no longer a builder, and the hall waits
+    let away = vec2(at.x, at.y + 500.0);
+    run_turns(&mut world, move_unit(0, away), 60);
+    assert_eq!(world.units[0].builds, None, "a pawn sent elsewhere still builds");
+    let hall = world.buildings.iter().find(|building| building.owner == 0).unwrap();
+    assert!(hall.built < built + 30, "the hall kept going up with its pawn away ({} from {built})", hall.built);
+    let paused = hall.built;
+
+    // a builder standing out of reach doesn't build
+    let id = hall.id;
+    world.units[0].builds = Some(id);
+    run_turns(&mut world, BTreeMap::new(), 20);
+    assert_eq!(world.buildings.iter().find(|building| building.id == id).unwrap().built, paused, "built from out of reach");
+
+    // a Move onto the site sends it back to work
+    let mut confirmed = BTreeMap::new();
+    confirmed.insert(0, [vec![Command::Move { units: vec![0], x: at.x as i32, y: at.y as i32 - 50 }], vec![]]);
+    run_turns(&mut world, confirmed, 260);
+    assert!(world.buildings.iter().find(|building| building.id == id).unwrap().finished(), "sent back, the pawn didn't finish the hall");
+}
+
+// a building needs one of the player's own pawns to build it: none, or only
+// the rival's, and nothing is placed or paid for
+#[test]
+fn a_building_needs_a_pawn_of_its_own() {
+    let mut world = new_world(2, 7);
+    let theirs = world.units[1].target;
+    let mut confirmed = BTreeMap::new();
+    confirmed.insert(0, [vec![place(1600, 1200, &[]), place(1600, 1200, &[1]), place(1600, 1200, &[99])], vec![]]);
+    run_turns(&mut world, confirmed, 2);
+    assert!(world.buildings.is_empty(), "a building was placed without a pawn of its own");
+    assert_eq!(world.gold, [START_GOLD; 2]);
+    assert_eq!(world.units[1].target, theirs, "player 0 sent player 1's pawn to build");
+    assert_eq!(world.units[1].builds, None);
+}
+
+// training takes PAWN_TRAIN_TICKS, one pawn at a time: a second order while
+// it's training does nothing, and the hall can train again after
+#[test]
+fn training_takes_time_one_pawn_at_a_time() {
+    let mut world = new_world(1, 7);
+    let hall = finished_hall(&mut world, 0, vec2(1600.0, 1200.0));
+    let mut confirmed = BTreeMap::new();
+    confirmed.insert(0, [vec![Command::TrainPawn { hall }, Command::TrainPawn { hall }], vec![]]);
+    let mut out_at: Option<u32> = None;
+    let mut tick = 0;
+    run_turns_watching(&mut world, confirmed, 60, |world| {
+        if out_at.is_none() && world.units.len() > 1 {
+            out_at = Some(tick);
+        }
+        tick += 1;
+    });
+    // ordered on tick 0, counted down from that tick on
+    assert_eq!(out_at, Some(PAWN_TRAIN_TICKS - 1), "the pawn should take PAWN_TRAIN_TICKS");
+    let distance = world.units[1].pos.distance(vec2(1600.0, 1200.0));
+    assert!(distance < 200.0, "the new pawn is {distance} px from the hall, not alongside it");
+    assert_eq!(world.units.len(), 2, "the busy hall trained a second pawn");
+    assert_eq!(world.gold[0], START_GOLD - PAWN_COST, "the busy hall took gold for a second pawn");
+
+    let mut confirmed = BTreeMap::new();
+    confirmed.insert(0, [vec![Command::TrainPawn { hall }], vec![]]);
+    run_turns(&mut world, confirmed, 60);
+    assert_eq!(world.units.len(), 3, "the hall didn't train again");
+}
+
+#[test]
+fn the_checksum_covers_building_and_training() {
+    let world = new_world(1, 7);
+    let before = checksum_of(&world);
+    let mut changed = new_world(1, 7);
+    changed.buildings[0].built -= 1;
+    assert_ne!(checksum_of(&changed), before, "a building's progress isn't in the checksum");
+    let mut changed = new_world(1, 7);
+    changed.buildings[0].training = 3;
+    assert_ne!(checksum_of(&changed), before, "a building's training isn't in the checksum");
+    let mut changed = new_world(1, 7);
+    changed.units[0].builds = Some(1);
+    assert_ne!(checksum_of(&changed), before, "a unit's building isn't in the checksum");
 }
 
 // ---- terrain and pathfinding ----
@@ -522,7 +723,7 @@ fn a_hall_isnt_built_off_the_worlds_edge() {
     // no trees, so only the world's edge is in the way
     world.grid.blocked.iter_mut().for_each(|cell| *cell = false);
     let mut confirmed = BTreeMap::new();
-    confirmed.insert(0, [vec![Command::PlaceHall { x: 60, y: 1200 }], vec![]]);
+    confirmed.insert(0, [vec![place(60, 1200, &[0])], vec![]]);
     run_turns(&mut world, confirmed, 1);
     assert!(world.buildings.iter().all(|building| building.owner != 0), "a hall was built hanging off the world's edge");
 }
@@ -546,7 +747,7 @@ fn a_pawn_walks_around_a_hall_never_under_it() {
     let mut world = new_world(1, 5);
     // a hall in the middle, and the pawn sent from one side of it to the other
     let mut confirmed = BTreeMap::new();
-    confirmed.insert(0, [vec![Command::PlaceHall { x: 1600, y: 1250 }], vec![]]);
+    confirmed.insert(0, [vec![place(1600, 1250, &[0])], vec![]]);
     run_turns(&mut world, confirmed, 1);
     let hall = footprint(world.buildings.iter().find(|building| building.owner == 0).expect("the hall wasn't built"));
     run_turns(&mut world, move_unit(0, vec2(1350.0, 1200.0)), 200);
@@ -567,14 +768,14 @@ fn a_path_across_open_ground_is_a_straight_line() {
 
 #[test]
 fn a_new_hall_in_the_way_reroutes_walking_units() {
-    let mut world = new_world(1, 5);
+    let mut world = new_world(2, 5);
     run_turns(&mut world, move_unit(0, vec2(1200.0, 1200.0)), 200);
-    // the pawn sets off east, then a hall goes up in its way
+    // the pawn sets off east, then player 1 puts a hall up in its way
     let mut confirmed = move_unit(0, vec2(2000.0, 1200.0));
-    confirmed.insert(1, [vec![Command::PlaceHall { x: 1700, y: 1250 }], vec![]]);
+    confirmed.insert(1, [vec![], vec![place(1700, 1250, &[1])]]);
     run_turns(&mut world, confirmed, 2);
     assert!(world.units[0].running, "the pawn should be on its way when the hall goes up");
-    let hall = footprint(world.buildings.iter().find(|building| building.owner == 0).expect("the hall wasn't built"));
+    let hall = footprint(world.buildings.iter().find(|building| building.owner == 1).expect("the hall wasn't placed"));
     run_turns_watching(&mut world, BTreeMap::new(), 60, |world| {
         assert!(!hall.contains(world.units[0].pos), "the pawn walked under the new hall at {:?}", world.units[0].pos);
     });
@@ -588,9 +789,9 @@ fn a_hall_isnt_built_on_trees_or_on_a_unit() {
     let mut confirmed = BTreeMap::new();
     confirmed.insert(0, [vec![
         // in the trees along the top edge
-        Command::PlaceHall { x: 1600, y: 150 },
+        place(1600, 150, &[0]),
         // on the pawn
-        Command::PlaceHall { x: pawn.x as i32, y: pawn.y as i32 + 20 },
+        place(pawn.x as i32, pawn.y as i32 + 20, &[0]),
     ], vec![]]);
     run_turns(&mut world, confirmed, 1);
     assert!(world.buildings.iter().all(|building| building.owner != 0), "a hall was built on trees or a unit");
@@ -600,14 +801,13 @@ fn a_hall_isnt_built_on_trees_or_on_a_unit() {
 #[test]
 fn a_new_pawn_never_appears_under_a_hall() {
     let mut world = new_world(1, 5);
-    // hall 2, then hall 3 just below it, where hall 2's pawns would step out
+    // a finished hall, then another going up just below it, where the first
+    // one's pawns would step out
+    let first = finished_hall(&mut world, 0, vec2(1200.0, 1000.0));
     let mut confirmed = BTreeMap::new();
-    confirmed.insert(0, [vec![
-        Command::PlaceHall { x: 1200, y: 1000 },
-        Command::PlaceHall { x: 1200, y: 1152 },
-    ], vec![]]);
-    confirmed.insert(1, [vec![Command::TrainPawn { hall: 2 }], vec![]]);
-    run_turns(&mut world, confirmed, 2);
+    confirmed.insert(0, [vec![place(1200, 1152, &[0])], vec![]]);
+    confirmed.insert(1, [vec![Command::TrainPawn { hall: first }], vec![]]);
+    run_turns(&mut world, confirmed, 60);
     let halls: Vec<&Building> = world.buildings.iter().filter(|building| building.owner == 0).collect();
     assert_eq!(halls.len(), 2, "both halls should be built");
     let pawn = world.units.last().unwrap();
@@ -627,9 +827,9 @@ fn paths_are_the_same_on_every_machine() {
         vec![Command::Move { units: vec![1], x: 3190, y: 2390 }],
     ]);
     let mut sums = vec![];
-    run_turns_watching(&mut a, confirmed.clone(), 80, |world| sums.push(checksum_of(world)));
+    run_turns_watching(&mut a, confirmed.clone(), 320, |world| sums.push(checksum_of(world)));
     let mut i = 0;
-    run_turns_watching(&mut b, confirmed, 80, |world| {
+    run_turns_watching(&mut b, confirmed, 320, |world| {
         assert_eq!(checksum_of(world), sums[i], "the worlds differ after tick {i}");
         i += 1;
     });
@@ -664,7 +864,7 @@ fn server_messages_start_confirm_turns_and_end() {
     let messages = [
         r#"{"type":"start","player":1,"seed":99}"#,
         // player 1 sent nothing (null); an unknown command is skipped
-        r#"{"type":"turn","turn":3,"all":[[{"op":"place_hall","x":5,"y":6},{"op":"dance"}],null]}"#,
+        r#"{"type":"turn","turn":3,"all":[[{"op":"place_building","kind":"main_hall","x":5,"y":6,"pawns":[0]},{"op":"dance"}],null]}"#,
         r#"not json"#,
         r#"{"type":"end","reason":"player 0 left"}"#,
     ];
@@ -673,7 +873,7 @@ fn server_messages_start_confirm_turns_and_end() {
         ` ./net-recv.sh ${v}recv_ `
     }
     assert_eq!(started, Some((1, 99)));
-    assert_eq!(confirmed.get(&3), Some(&[vec![Command::PlaceHall { x: 5, y: 6 }], vec![]]));
+    assert_eq!(confirmed.get(&3), Some(&[vec![place(5, 6, &[0])], vec![]]));
     assert_eq!(end_reason, Some("player 0 left".to_string()));
 }
 EOF

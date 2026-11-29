@@ -13,19 +13,27 @@ export ${v}mpreset_Map=DEFAULT_MAP
 export ${v}mpreset_Players=2
 export ${v}mpreset_Seed=seed
 
-export ${v}layout_BuildButton=build_button
-export ${v}layout_TrainButton=train_button
 export ${v}layout_Minimap=minimap
-export ${v}hud_Buildings=world.buildings
-export ${v}hud_Gold=world.gold[world.me]
+export ${v}hbtn_Units=world.units
+export ${v}hbtn_Buildings=world.buildings
+export ${v}hbtn_Gold=world.gold[world.me]
+export ${v}hbtn_Placing=world.placing
+export ${v}hbtn_Me=world.me
+export ${v}hbtn_HudButtons=hud_buttons
+export ${v}hbtndraw_Units=world.units
+export ${v}hbtndraw_Buildings=world.buildings
+export ${v}hbtndraw_Gold=world.gold[world.me]
+export ${v}hbtndraw_Placing=world.placing
+export ${v}hbtndraw_Me=world.me
+export ${v}hbtndraw_HudButtons=hud_buttons
+export ${v}hud_HudButtons=hud_buttons
 export ${v}hud_Placing=world.placing
 export ${v}hud_Outbox=world.outbox
-export ${v}hud_Me=world.me
-export ${v}hud_BuildButton=build_button
-export ${v}hud_TrainButton=train_button
 export ${v}place_Placing=world.placing
 export ${v}place_Outbox=world.outbox
 export ${v}place_View=world.view
+export ${v}place_Units=world.units
+export ${v}place_Me=world.me
 export ${v}select_DragStart=world.drag_start
 export ${v}select_Units=world.units
 export ${v}select_Buildings=world.buildings
@@ -58,6 +66,10 @@ export ${v}applypath_Found=path_found
 export ${v}applypath_Grid=world.grid
 export ${v}units_Units=world.units
 export ${v}units_DeltaT=TICK_SECS
+export ${v}bld_Units=world.units
+export ${v}bld_Buildings=world.buildings
+export ${v}bld_Grid=world.grid
+export ${v}bld_NextId=world.next_id
 export ${v}obj_Units=world.units
 export ${v}obj_Buildings=world.buildings
 export ${v}obj_Objectives=world.objectives
@@ -106,6 +118,7 @@ export ${v}world_Tiles=DEFAULT_MAP.tiles
 export ${v}world_TreeTextures=resources.tree_textures
 export ${v}world_Me=world.me
 export ${v}world_Light=light
+export ${v}world_BarTextures=resources.bar_textures
 export ${v}fog_Units=world.units
 export ${v}fog_Buildings=world.buildings
 export ${v}fog_Me=world.me
@@ -132,8 +145,7 @@ export ${v}drawhud_Buildings=world.buildings
 export ${v}drawhud_Gold=world.gold[world.me]
 export ${v}drawhud_Placing=world.placing
 export ${v}drawhud_Me=world.me
-export ${v}drawhud_BuildButton=build_button
-export ${v}drawhud_TrainButton=train_button
+export ${v}drawhud_HudButtons=hud_buttons
 export ${v}quests_Objectives=world.objectives[world.me]
 export ${v}quests_MapName=DEFAULT_MAP.name
 export ${v}quests_FinalObjective=DEFAULT_MAP.final_objective
@@ -150,6 +162,9 @@ export ${v}uipress_Ui=ui
 export ${v}uipress_GameState=game_state
 export ${v}uipress_Server=server
 export ${v}uipress_JoinSent=join_sent
+export ${v}uipress_BriefingOnline=briefing_online
+export ${v}brief_Preamble=DEFAULT_MAP.preamble
+export ${v}brief_PaperTexture=resources.paper_texture
 
 cat << EOF
 
@@ -178,6 +193,7 @@ cat << EOF
 
     enum GameState {
         MainMenu,
+        Briefing,   // the map's preamble; briefing_online says what comes next
         Starting,   // a new offline game
         Joining,    // waiting for the server's reply to POST /match
         Connecting, // websocket open, waiting for the match to start
@@ -187,8 +203,10 @@ cat << EOF
     }
 
     struct Resources {
-        pawn_textures: [[Texture2D; 2]; 2],
+        pawn_textures: [[Texture2D; 3]; 2],
         hall_textures: [Texture2D; 2],
+        bar_textures: [Texture2D; 2],
+        paper_texture: Texture2D,
         tree_textures: [Texture2D; 4],
         grass_texture: Texture2D,
         ui_skin: Skin,
@@ -199,6 +217,10 @@ cat << EOF
         blue_run_co: Coroutine<Result<Texture2D, Error>>,
         red_idle_co: Coroutine<Result<Texture2D, Error>>,
         red_run_co: Coroutine<Result<Texture2D, Error>>,
+        blue_hammer_co: Coroutine<Result<Texture2D, Error>>,
+        red_hammer_co: Coroutine<Result<Texture2D, Error>>,
+        bar_cos: [Coroutine<Result<Texture2D, Error>>; 2],
+        paper_co: Coroutine<Result<Texture2D, Error>>,
         blue_hall_co: Coroutine<Result<Texture2D, Error>>,
         red_hall_co: Coroutine<Result<Texture2D, Error>>,
         grass_co: Coroutine<Result<Texture2D, Error>>,
@@ -208,6 +230,8 @@ cat << EOF
     #[macroquad::main("EverKeep")]
     async fn main() -> Result<(), macroquad::Error> {
         let mut game_state = GameState::MainMenu;
+        // after the briefing: join a match (true) or start an offline game
+        let mut briefing_online = false;
 
         let mut world = World {
             units: vec![],
@@ -264,6 +288,13 @@ cat << EOF
             fps: 10.0,
         };
 
+        let hammer_animation = Animation {
+            id: "hammer".to_string(),
+            row: 0,
+            frames: 3,
+            fps: 8.0,
+        };
+
         // one sprite per unit, in step with world.units (units are never removed)
         let mut pawn_sprites: Vec<AnimatedSprite> = vec![];
 
@@ -288,7 +319,16 @@ cat << EOF
                         std::process::exit(0);
                     }
                     if is_key_pressed(KeyCode::Space) {
-                        game_state = GameState::Starting;
+                        briefing_online = false;
+                        game_state = GameState::Briefing;
+                    }
+                }
+                GameState::Briefing => {
+                    let dismissed = is_mouse_button_pressed(MouseButton::Left)
+                        || is_key_pressed(KeyCode::Space)
+                        || is_key_pressed(KeyCode::Enter);
+                    if dismissed {
+                        game_state = if briefing_online { GameState::Joining } else { GameState::Starting };
                     }
                 }
                 GameState::Starting => {
@@ -351,6 +391,7 @@ cat << EOF
                         break 'playing; // pause skips this player's input til it resumes
                     }
                     // input only queues orders in world.outbox; the sim applies them on a turn
+                    ` ./hud-buttons.sh ${v}hbtn_ `
                     ` ./update-hud.sh ${v}hud_ `
                     ` ./update-quests.sh ${v}questsui_ `
                     // the click that places a hall doesn't select (selection
@@ -476,6 +517,7 @@ cat << EOF
                     }
                     if !stalled {
                         ` ./update-units.sh ${v}units_ `
+                        ` ./update-buildings.sh ${v}bld_ `
                         ` ./update-objectives.sh ${v}obj_ `
                         tick += 1;
                         acc -= TICK_SECS;
@@ -493,7 +535,8 @@ cat << EOF
 
                 ` ./update-scroll.sh ${v}scroll_ `
 
-                // animate each unit's sprite: run while walking, idle otherwise
+                // animate each unit's sprite: hammer while building, run while
+                // walking, idle otherwise
                 while pawn_sprites.len() < world.units.len() {
                     pawn_sprites.push(AnimatedSprite {
                         w: 192.0,
@@ -506,7 +549,13 @@ cat << EOF
                     });
                 }
                 for (unit, pawn_sprite) in world.units.iter_mut().zip(pawn_sprites.iter_mut()) {
-                    pawn_sprite.animation = if unit.running { &run_animation } else { &idle_animation };
+                    pawn_sprite.animation = if unit.working {
+                        &hammer_animation
+                    } else if unit.running {
+                        &run_animation
+                    } else {
+                        &idle_animation
+                    };
                     pawn_sprite.frame_time += t;
                     ` ${ORC_ANIMATE}/snippets/macroquad/animate-sprite.sh ${v}anim_ `
                     ` ./update-unit-frame.sh ${v}frame_ `
@@ -540,12 +589,17 @@ cat << EOF
                     ` ./draw-ui.sh ${v}uipress_ `
                     window.end(&mut *ui);
                 }
+                GameState::Briefing => {
+                    ` ./draw-ground.sh ${v}ground_ `
+                    ` ./draw-preamble.sh ${v}brief_ `
+                }
                 GameState::Playing | GameState::Paused => {
                     ` ./draw-ground.sh ${v}ground_ `
                     ` ./draw-world.sh ${v}world_ `
                     ` ./draw-fog.sh ${v}fogdraw_ `
                     ` ./draw-placement.sh ${v}ghost_ `
                     ` ./draw-drag-box.sh ${v}dragbox_ `
+                    ` ./hud-buttons.sh ${v}hbtndraw_ `
                     ` ./draw-hud.sh ${v}drawhud_ `
                     ` ./draw-minimap.sh ${v}minimap_ `
                     ` ./draw-objectives.sh ${v}quests_ `

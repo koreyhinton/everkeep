@@ -13,6 +13,7 @@ cargo run
 - `build.sh` keeps the last good `main.rs` if rustfmt fails.
 - `main.sh` prints `#![allow(non_snake_case)]` because orc names like `mn_join_Post` aren't snake case.
 - `./test.sh` generates `tests/*.test.sh` into `tests/*.rs` (gitignored) and runs `cargo test`. Run `. ./orc-env.sh` before generating one test file by hand.
+- `tests/mutate.sh` checks that the tests fail when a snippet is missing or broken; every mutant must be killed. Locally, run `--changed` (only the mutants your changes against `main` can affect) or `--name <pattern>`, with `--list` to see what would run; CI runs them all. A mutant runs only the test binaries `tests_for` maps its files to, without the slow tests in `RN_SLOW`, so give each new mutant a fast test that kills it (a small unit test file inlining just its snippets, like `tests/hud.test.sh`, when the big `rts_flow` is the only other option). Mark a mutant `all` only when it should be caught by the full flow.
 - `src/models.sh` prints the game's constants and types (World, Unit, Command, ...). `main.sh` and the tests both print it, so snippets compile against the same definitions everywhere.
 
 ## Assembling code with orc
@@ -30,8 +31,8 @@ cargo run
 
 Multiplayer runs both players' sims on each machine (see README "Multiplayer"), so they must stay identical.
 
-- Input snippets only push `Command`s to `world.outbox`. `apply-commands.sh` is the only place that changes units, buildings, gold or `next_id`. `update-objectives.sh` is the only place that sets `world.objectives`, each player's completed `OBJ_` bits. `world.grid` (the pathfinding grid) starts from the map's trees in `world-reset.sh`, and `apply-commands.sh` blocks a new hall's cells. Offline, `main.sh` loops the outbox straight back as the current turn's commands.
-- Sim snippets (`apply-commands.sh`, orc's `find-path.sh`, `apply-path.sh`, `update-units.sh`, `update-objectives.sh`, `world-reset.sh`) run in fixed `TICK_SECS` steps and may only depend on commands and sim state: no frame time, mouse, screen size (except `world-reset.sh`'s starting view), clock or `HashMap` order.
+- Input snippets only push `Command`s to `world.outbox`. `apply-commands.sh` is the only place that changes units, buildings, gold or `next_id`, except for `update-buildings.sh`, which builds and trains a tick at a time (and adds a trained pawn). `update-objectives.sh` is the only place that sets `world.objectives`, each player's completed `OBJ_` bits. `world.grid` (the pathfinding grid) starts from the map's trees in `world-reset.sh`, and `apply-commands.sh` blocks a new hall's cells. Offline, `main.sh` loops the outbox straight back as the current turn's commands.
+- Sim snippets (`apply-commands.sh`, orc's `find-path.sh`, `apply-path.sh`, `update-units.sh`, `update-buildings.sh`, `update-objectives.sh`, `world-reset.sh`) run in fixed `TICK_SECS` steps and may only depend on commands and sim state: no frame time, mouse, screen size (except `world-reset.sh`'s starting view), clock or `HashMap` order.
 - Selection, placing, the drag, the view, whether the quest bubble is open (`world.objectives_open`) and the fog of war (`update-fog.sh`, `draw-fog.sh`, `world.explored`, `Building::seen`) are local and never go through commands or the checksum. Each player computes only their own fog, every frame.
 - `tests/lockstep.test.sh` checks determinism and the command rules.
 

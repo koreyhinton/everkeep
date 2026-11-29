@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units Buildings Gold Placing Me BuildButton TrainButton
+. ${NSMAP}/bind ${v} Units Buildings Gold Placing Me HudButtons
 
 cat << EOF
 
@@ -21,45 +21,44 @@ cat << EOF
     );
 
     let ${v}pawns = ${!units}.iter().filter(|unit| unit.selected && unit.owner == ${!me}).count();
-    let ${v}hall = ${!buildings}
-        .iter()
-        .any(|building| building.selected && building.owner == ${!me} && building.kind == BuildingKind::MainHall);
+    let ${v}building = ${!buildings}.iter().find(|building| building.selected && building.owner == ${!me});
     let ${v}summary = if ${v}pawns == 1 {
         "1 Pawn".to_string()
     } else if ${v}pawns > 1 {
         format!("{} Pawns", ${v}pawns)
-    } else if ${v}hall {
-        "Main Hall".to_string()
+    } else if let Some(${v}building) = ${v}building {
+        if !${v}building.finished() {
+            format!("{} (building)", ${v}building.kind.label())
+        } else if ${v}building.training > 0 {
+            format!("{} (training a pawn)", ${v}building.kind.label())
+        } else {
+            ${v}building.kind.label().to_string()
+        }
     } else {
         "Nothing selected".to_string()
     };
     draw_text(${v}summary.as_str(), ${v}left, ${v}top + 66.0, 26.0, WHITE);
     if ${!placing}.is_some() {
-        draw_text("Click to place the hall, right-click to cancel", ${v}left, ${v}top + 96.0, 20.0, LIGHTGRAY);
+        draw_text("Click to place it, right-click to cancel", ${v}left, ${v}top + 96.0, 20.0, LIGHTGRAY);
     }
 
-    // buttons: (rect, label, shown, can afford)
-    let ${v}buttons = [
-        (${!build_button}, "Build Main Hall", true, ${!gold} >= HALL_COST && ${!placing}.is_none()),
-        (${!train_button}, "Train Pawn", ${v}hall, ${!gold} >= PAWN_COST),
-    ];
-    for (${v}rect, ${v}label, ${v}shown, ${v}enabled) in ${v}buttons {
-        if ${v}shown {
-            let ${v}color = if ${v}enabled {
-                Color::from_rgba(70, 145, 155, 255)
-            } else {
-                Color::from_rgba(90, 90, 90, 255)
-            };
-            draw_rectangle(${v}rect.x, ${v}rect.y, ${v}rect.w, ${v}rect.h, ${v}color);
-            let ${v}dims = measure_text(${v}label, None, 26, 1.0);
-            draw_text(
-                ${v}label,
-                ${v}rect.x + (${v}rect.w - ${v}dims.width) / 2.0,
-                ${v}rect.y + (${v}rect.h - ${v}dims.height) / 2.0 + ${v}dims.offset_y,
-                26.0,
-                WHITE,
-            );
-        }
+    // the buttons, from hud-buttons.sh; greyed out when disabled
+    for ${v}button in ${!hud_buttons}.iter() {
+        let ${v}rect = ${v}button.rect;
+        let ${v}color = if ${v}button.enabled {
+            Color::from_rgba(70, 145, 155, 255)
+        } else {
+            Color::from_rgba(90, 90, 90, 255)
+        };
+        draw_rectangle(${v}rect.x, ${v}rect.y, ${v}rect.w, ${v}rect.h, ${v}color);
+        let ${v}dims = measure_text(${v}button.label, None, 26, 1.0);
+        draw_text(
+            ${v}button.label,
+            ${v}rect.x + (${v}rect.w - ${v}dims.width) / 2.0,
+            ${v}rect.y + (${v}rect.h - ${v}dims.height) / 2.0 + ${v}dims.offset_y,
+            26.0,
+            WHITE,
+        );
     }
 
 EOF

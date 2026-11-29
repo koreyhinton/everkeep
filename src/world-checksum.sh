@@ -25,6 +25,7 @@ cat << EOF
             ${v}unit.target.x.to_bits(),
             ${v}unit.target.y.to_bits(),
             ${v}unit.path.len() as u32,
+            ${v}unit.builds.map_or(u32::MAX, |id| id),
         ]);
         for ${v}point in ${v}unit.path.iter() {
             ${v}words.extend([${v}point.x.to_bits(), ${v}point.y.to_bits()]);
@@ -36,6 +37,8 @@ cat << EOF
             ${v}building.owner as u32,
             ${v}building.pos.x.to_bits(),
             ${v}building.pos.y.to_bits(),
+            ${v}building.built,
+            ${v}building.training,
         ]);
     }
     for ${v}word in ${v}words {

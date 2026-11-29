@@ -20,11 +20,48 @@
 # shares the repo's target directory, so the dependencies aren't built twice,
 # under its own package name (everkeep-mutant) so it never touches the real
 # crate's test binaries.
+#
+# Usage: tests/mutate.sh [--changed[=<ref>]] [--name <pattern>] [--list]
+#   (no options)      every mutant. This is what CI runs.
+#   --changed[=<ref>] only the mutants your changes against <ref> (default
+#                     main, committed or not, new files too) can affect: those
+#                     on a changed src/ file, those on a snippet a changed
+#                     test file inlines, and those added or edited in this
+#                     file. A quick local check; run the full suite before a PR.
+#   --name <pattern>  only the mutants whose name matches the pattern (an
+#                     extended regex, any case).
+#   --list            print the mutants the other options pick, and stop.
 
 if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
     echo "Error, script must not be sourced. Run it without sourcing it" >&2
     return 1
 fi
+
+RN_CHANGED=""
+RN_NAME=""
+RN_LIST=0
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --changed) RN_CHANGED="main" ;;
+        --changed=*) RN_CHANGED="${1#--changed=}" ;;
+        --name)
+            [[ $# -ge 2 ]] || { echo "--name needs a pattern" >&2; exit 2; }
+            RN_NAME="$2"
+            shift
+            ;;
+        --name=*) RN_NAME="${1#--name=}" ;;
+        --list) RN_LIST=1 ;;
+        -h | --help)
+            sed -n '/^# Usage:/,/^# With either option/p' "$0" | sed 's/^# \{0,1\}//'
+            exit 0
+            ;;
+        *)
+            echo "unknown option: $1 (see --help)" >&2
+            exit 2
+            ;;
+    esac
+    shift
+done
 
 RN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${RN_DIR}" || exit 1
@@ -41,35 +78,76 @@ MT_KINDS=()
 MT_NAMES=()
 MT_FILES=()
 MT_SEDS=()
-mutant() { MT_KINDS+=("$1"); MT_NAMES+=("$2"); MT_FILES+=("$3"); MT_SEDS+=("$4"); }
+MT_TESTS=()
+mutant() { MT_KINDS+=("$1"); MT_NAMES+=("$2"); MT_FILES+=("$3"); MT_SEDS+=("$4"); MT_TESTS+=("${5:-}"); }
+
+# Which tests run against a mutant. Running every test against every mutant
+# is slow (most of it rts_flow's full flow test), so a mutant runs only the
+# test binaries for the files it edits (tests_for below), the smallest ones
+# that cover them, and skips RN_SLOW. A mutant's optional 5th argument
+# names its test binaries instead, or "all": every test binary, slow tests
+# included. Those are the integration mutants, caught by the flow tests that
+# play many features together.
+RN_SLOW=(build_a_hall_train_a_pawn_and_move_both_to_a_scrolled_view right_click_on_the_minimap_walks_units_across_the_world)
+
+# tests_for <file>: the test binaries (tests/<name>.rs) that cover a file
+tests_for() {
+    case "$1" in
+        src/apply-commands.sh | src/update-units.sh | src/update-buildings.sh | src/world-reset.sh | \
+            src/world-checksum.sh | src/apply-path.sh | src/update-objectives.sh | src/net-recv.sh | \
+            src/net-turn-msg.sh) echo lockstep ;;
+        src/update-unit-frame.sh) echo draw_unit ;;
+        src/draw-world.sh) echo draw_unit drag_select rts_flow ;;
+        src/update-select.sh) echo drag_select rts_flow ;;
+        src/hud-buttons.sh | src/update-hud.sh | src/draw-hud.sh) echo hud ;;
+        src/draw-preamble.sh) echo preamble ;;
+        orc-env.sh | build-web.sh | src/main.sh) echo multiplayer ;;
+        *) echo rts_flow ;;
+    esac
+}
 
 # ---- not implemented: each snippet the integration tests inline ----
 for snippet in hud-layout update-hud update-placement update-select update-orders \
     apply-commands update-units update-scroll draw-world draw-placement draw-minimap \
     draw-hud update-unit-frame world-reset world-checksum net-recv net-turn-msg \
     update-objectives draw-objectives draw-drag-box update-minimap-view apply-path \
-    update-fog draw-fog update-quests; do
+    update-fog draw-fog update-quests update-buildings hud-buttons draw-preamble; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
 mutant missing "orc websockets not wired in" "orc-env.sh build-web.sh src/main.sh" '/ORC_WS/d'
 
 # ---- HUD and placement ----
+# (a 5th argument of "all" runs every test against the mutant, the full
+# flow tests too: an integration mutant. The rest run only their files'
+# tests, from tests_for.)
 mutant bug "Build Main Hall doesn't start placing" src/update-hud.sh \
-    '/= Some(BuildingKind::MainHall);/d'
+    's/=> \${!placing} = Some(\${v}kind),/=> {}/'
 mutant bug "Train Pawn doesn't queue a pawn" src/update-hud.sh \
-    '/Command::TrainPawn { hall:/d'
+    's/=> \${!outbox}\.push(Command::TrainPawn { hall: \${v}hall }),/=> {}/'
+mutant bug "a greyed-out button still works" src/update-hud.sh \
+    's/if \${v}button\.enabled \&\& /if /'
 mutant bug "a press on the HUD places the hall" src/update-placement.sh \
     's/ && \${v}on_map//'
 mutant bug "the hall is placed in screen space, not world space" src/update-placement.sh \
-    's/ + \${!view}\.\([xy]\))/)/'
+    's/ + \${!view}\.\([xy]\))/)/' all
 mutant bug "the ghost is opaque" src/draw-placement.sh \
     's/Color::new(1\.0, 1\.0, 1\.0, 0\.5)/WHITE/'
 mutant bug "the ghost doesn't follow the mouse" src/draw-placement.sh \
-    's/\${v}mouse_x + HALL_TEXTURE_OFFSET/400.0 + HALL_TEXTURE_OFFSET/'
+    's/\${v}mouse_x + \${v}kind/400.0 + ${v}kind/'
 mutant bug "the HUD shows the starting gold, not the gold left" src/draw-hud.sh \
     's/format!("Gold: {}", \${!gold})/format!("Gold: {}", START_GOLD)/'
-mutant bug "Train Pawn shows without a hall selected" src/draw-hud.sh \
-    's/"Train Pawn", \${v}hall,/"Train Pawn", true,/'
+mutant bug "Train Pawn shows without a hall selected" src/hud-buttons.sh \
+    's/building\.selected \&\& building\.owner == \${!me} \&\& building\.kind/building.owner == ${!me} \&\& building.kind/'
+mutant bug "Build Main Hall shows with nothing selected" src/hud-buttons.sh \
+    's/if \${v}pawns {/if true {/'
+mutant bug "Build Main Hall isn't greyed out without the gold" src/hud-buttons.sh \
+    's/\${!gold} >= \${v}kind\.cost() \&\& //'
+mutant bug "Train Pawn shows on an unfinished hall" src/hud-buttons.sh \
+    's/building\.kind == BuildingKind::MainHall \&\& building\.finished()/building.kind == BuildingKind::MainHall/'
+mutant bug "Train Pawn isn't greyed out while training" src/hud-buttons.sh \
+    's/ \&\& \${v}hall\.training == 0,/,/'
+mutant bug "the HUD doesn't say a building is going up" src/draw-hud.sh \
+    's/format!("{} (building)", \${v}building\.kind\.label())/${v}building.kind.label().to_string()/'
 mutant bug "the HUD doesn't show what's selected" src/draw-hud.sh \
     's/^\( *\)"\(1 Pawn\|Main Hall\)"\.to_string()/\1"Nothing selected".to_string()/; s/format!("{} Pawns", \${v}pawns)/"Nothing selected".to_string()/'
 mutant bug "the minimap ignores units" src/draw-minimap.sh \
@@ -127,29 +205,29 @@ mutant bug "right-click orders no units" src/update-orders.sh \
 
 # ---- the sim ----
 mutant bug "a hall costs nothing" src/apply-commands.sh \
-    '/-= HALL_COST;/d'
+    '/-= \${v}kind\.cost();/d'
 mutant bug "a pawn costs nothing" src/apply-commands.sh \
     '/-= PAWN_COST;/d'
 mutant bug "a hall is built without the gold" src/apply-commands.sh \
-    's/ && \${!gold}\[\${!player}\] >= HALL_COST//'
+    's/ \&\& \${!gold}\[\${!player}\] >= \${v}kind\.cost()//'
 mutant bug "halls can overlap" src/apply-commands.sh \
     's/if !\${v}blocked && /if /'
 mutant bug "a player can move the other player's units" src/apply-commands.sh \
     's/ && \${v}unit\.owner == \${!player} {/ {/'
 mutant bug "a player can train at the other player's hall" src/apply-commands.sh \
-    's/building\.id == \*\${v}hall && building\.owner == \${!player}/building.id == *${v}hall/'
+    '/\&\& \${v}building\.owner == \${!player}$/d'
 # (no "positions aren't clamped" mutant: since pathfinding, it can't be
 # caught. A hall off the world is refused anyway ("a hall can hang off the
 # world's edge"), and a Move's target is clamped again after its group
 # offset, then moved onto the grid by find-path.)
-mutant bug "a new pawn appears far from its hall" src/apply-commands.sh \
-    's/building\.pos + vec2(.*, 48\.0))/building.pos + vec2(400.0, 0.0))/'
+mutant bug "a new pawn appears far from its hall" src/update-buildings.sh \
+    's/\${v}building\.pos + vec2(\${v}spread \* 40\.0, 48\.0)/${v}building.pos + vec2(400.0, 0.0)/'
 mutant bug "units never move" src/update-units.sh \
     '/\${v}unit\.pos += /d'
 mutant bug "units overshoot instead of stopping at their target" src/update-units.sh \
     '/\${v}unit\.pos = \${v}next;/d'
 mutant bug "the view doesn't scroll right" src/update-scroll.sh \
-    '/\${!view}\.x = \${v}unit\.pos\.x - (\${v}map_w - SCROLL_MARGIN);/d'
+    '/\${!view}\.x = \${v}unit\.pos\.x - (\${v}map_w - SCROLL_MARGIN);/d' all
 mutant bug "spawn spots aren't shuffled" src/world-reset.sh \
     '/\${v}spots\.swap(/d'
 mutant bug "both players start at the same spawn spot" src/world-reset.sh \
@@ -158,6 +236,54 @@ mutant bug "the spawn ignores the seed" src/world-reset.sh \
     's/let mut \${v}rng: u64 = \${!seed} as u64;/let mut ${v}rng: u64 = 0;/'
 mutant bug "the checksum ignores positions" src/world-checksum.sh \
     '/\${v}unit\.\(pos\|target\)\.[xy]\.to_bits(),/d'
+
+# ---- building and training ----
+mutant bug "a building goes up without a builder in reach" src/update-buildings.sh \
+    's/ \&\& vec2(\${v}dx, \${v}dy)\.length() <= BUILD_REACH//'
+mutant bug "a builder builds while walking" src/update-buildings.sh \
+    's/ \&\& \${v}unit\.pos == \${v}unit\.target$//'
+mutant bug "a building goes up at once" src/update-buildings.sh \
+    's/\${v}building\.built += 1;/${v}building.built = ${v}building.kind.build_ticks();/'
+mutant bug "builders stay builders once it's finished" src/update-buildings.sh \
+    's/\${v}unit\.builds = None;/let _ = ();/'
+mutant bug "a pawn trains at once" src/apply-commands.sh \
+    's/\${v}building\.training = PAWN_TRAIN_TICKS;/${v}building.training = 1;/'
+mutant bug "a hall trains while it's busy" src/apply-commands.sh \
+    '/\&\& \${v}building\.training == 0;/d; s/\&\& \${v}building\.finished()$/\&\& ${v}building.finished();/'
+mutant bug "an unfinished hall trains" src/apply-commands.sh \
+    '/\&\& \${v}building\.finished()$/d'
+mutant bug "a building takes the other player's pawns" src/apply-commands.sh \
+    's/unit\.id == \*\${v}id \&\& unit\.owner == \${!player})/unit.id == *${v}id)/'
+mutant bug "a building goes up without a pawn" src/apply-commands.sh \
+    's/ \&\& !\${v}builders\.is_empty()//'
+mutant bug "a Move keeps a pawn building" src/apply-commands.sh \
+    's/\${v}unit\.builds = \${v}site;/if ${v}site.is_some() { ${v}unit.builds = ${v}site; }/'
+mutant bug "a Move onto the site doesn't send pawns back to build" src/apply-commands.sh \
+    's/\${v}unit\.builds = \${v}site;/${v}unit.builds = None;/'
+mutant bug "the offline rival's hall starts unfinished" src/world-reset.sh \
+    's/built: HALL_BUILD_TICKS, \/\/ already standing/built: 0,/'
+mutant bug "an unfinished hall counts as built" src/update-objectives.sh \
+    's/ \&\& building\.owner == \${v}player \&\& building\.finished())/ \&\& building.owner == ${v}player)/'
+mutant bug "the checksum ignores building and training" src/world-checksum.sh \
+    '/\${v}building\.built,/d; /\${v}building\.training,/d; /\${v}unit\.builds\.map_or/d'
+mutant bug "no progress bar" src/draw-world.sh \
+    's/if let Some(\${v}done) = \${v}done {/if let Some(${v}done) = None::<f32> {/'
+mutant bug "the progress bar doesn't fill" src/draw-world.sh \
+    's/(\${v}w - 32\.0) \* \${v}done\.clamp(0\.0, 1\.0)/${v}w - 32.0/'
+mutant bug "the progress bar shows over the rival's buildings" src/draw-world.sh \
+    's/filter(|building| building\.owner == \${!me})/filter(|_| true)/'
+mutant bug "an unfinished building is drawn solid" src/draw-world.sh \
+    's/let \${v}tint = if .*;/let ${v}tint = WHITE;/'
+mutant bug "a working pawn doesn't hammer" src/draw-world.sh \
+    's/if \${v}unit\.working { 2 }/if false { 2 }/'
+
+# ---- the preamble ----
+mutant bug "the preamble doesn't wrap" src/draw-preamble.sh \
+    's/\.width > \${v}text_w {/.width > 1.0e9 {/'
+mutant bug "the preamble drops each paragraph's last line" src/draw-preamble.sh \
+    '/^            if !\${v}line\.is_empty() {$/{n;d}'
+mutant bug "the preamble runs off a small screen" src/draw-preamble.sh \
+    's/let \${v}panel_w = (screen_width() - 32\.0)\.min(720\.0);/let ${v}panel_w = 720.0;/'
 
 # ---- objectives ----
 mutant bug "a player's own hall counts as the rival's" src/update-objectives.sh \
@@ -212,7 +338,7 @@ mutant bug "a Move doesn't ask for a path" src/apply-commands.sh \
     '/\${v}unit\.path\.clear();/{n;d}'
 mutant bug "a new hall doesn't reroute walking units" src/apply-commands.sh \
     '/if \${v}unit\.pos != \${v}unit\.target {/{n;d}'
-mutant bug "a new pawn can appear under a hall" src/apply-commands.sh \
+mutant bug "a new pawn can appear under a hall" src/update-buildings.sh \
     's/if !\${!grid}\.blocked\[\${v}i\] && /if /'
 mutant bug "paths aren't straightened" src/apply-path.sh \
     's/if \${v}clear {/if false {/'
@@ -265,7 +391,7 @@ mutant bug "the minimap has no fog" src/draw-minimap.sh \
 mutant bug "selection rects ignore the view" src/draw-world.sh \
     's/ - \${v}pad - \${!view}\.\([xy]\),/ - ${v}pad,/'
 mutant bug "running units draw the idle sheet" src/draw-world.sh \
-    's/\[\${v}unit\.running as usize\]/[0]/'
+    's/} else { \${v}unit\.running as usize }/} else { 0 }/'
 mutant bug "every unit draws in blue" src/draw-world.sh \
     's/pawn_textures}\[\${v}unit\.owner\.min(1)\]/pawn_textures}[0]/'
 mutant bug "units ignore flip" src/draw-world.sh \
@@ -297,24 +423,112 @@ copy_repo() {
     [[ -f "$2/src/main.rs" ]] || echo 'fn main() {}' > "$2/src/main.rs"
 }
 
-# run_tests <log>: generate every test into the mutant crate (rewriting a file
-# only if it changed, so cargo skips the rest) and run them all
+# run_tests <log> <tests>: generate the given test binaries' files into the
+# mutant crate (rewriting a file only if it changed, so cargo skips the
+# rest) and run them. <tests> is "all" (every test, slow ones too) or test
+# binary names (tests/<name>.rs), run without RN_SLOW.
 run_tests() {
-    local f name out
+    local f name out args=() skips=()
     for f in "${RN_CRATE}/tests/"*.test.sh; do
         name=$(basename "${f}" .test.sh)
-        out="${RN_CRATE}/tests/${name//-/_}.rs"
+        name="${name//-/_}"
+        if [[ "$2" != all ]] && ! [[ " $2 " == *" ${name} "* ]]; then
+            continue
+        fi
+        out="${RN_CRATE}/tests/${name}.rs"
         "${f}" > "${out}.new" 2>> "$1" || return 3
         if cmp -s "${out}.new" "${out}"; then rm "${out}.new"; else mv "${out}.new" "${out}"; fi
     done
-    (cd "${RN_CRATE}" && cargo test --test '*' --no-run -q) >> "$1" 2>&1 || return 2
-    (cd "${RN_CRATE}" && cargo test --test '*' --no-fail-fast -q) >> "$1" 2>&1 || return 1
+    if [[ "$2" == all ]]; then
+        args=(--test '*')
+    else
+        for name in $2; do args+=(--test "${name}"); done
+        for name in "${RN_SLOW[@]}"; do skips+=(--skip "${name}"); done
+    fi
+    (cd "${RN_CRATE}" && cargo test "${args[@]}" --no-run -q) >> "$1" 2>&1 || return 2
+    (cd "${RN_CRATE}" && cargo test "${args[@]}" --no-fail-fast -q -- "${skips[@]}") >> "$1" 2>&1 || return 1
     return 0
 }
 
+# mutant_tests <i>: the tests to run against mutant i
+mutant_tests() {
+    local file names=""
+    if [[ -n "${MT_TESTS[$1]}" ]]; then
+        echo "${MT_TESTS[$1]}"
+        return
+    fi
+    for file in ${MT_FILES[$1]}; do
+        names+=" $(tests_for "${file}")"
+    done
+    echo "${names}" | tr ' ' '\n' | grep -v '^$' | sort -u | paste -sd ' '
+}
+
+# ---- which mutants run ----
+RN_SELECTED=("${!MT_NAMES[@]}")
+if [[ -n "${RN_CHANGED}" ]]; then
+    git rev-parse --verify -q "${RN_CHANGED}" > /dev/null || {
+        echo "--changed: no such ref: ${RN_CHANGED}" >&2
+        exit 2
+    }
+    # files changed against the ref (committed, staged or not), and new ones
+    rn_files=$( (git diff --name-only "${RN_CHANGED}" -- && git ls-files --others --exclude-standard) | sort -u)
+    # the files a mutant can touch: changed snippets, and the snippets each
+    # changed test file inlines
+    rn_touched=$(echo "${rn_files}" | grep -E '^src/.*\.sh$')
+    for test_file in $(echo "${rn_files}" | grep -E '^tests/.*\.test\.sh$'); do
+        [[ -f "${test_file}" ]] || continue
+        rn_touched+=$'\n'$(grep -o '` \./[a-z0-9-]*\.sh' "${test_file}" | sed 's/^` \.\//src\//' | sort -u)
+    done
+    # mutants added or edited in this file, by name, and the snippets added to
+    # the "not written" list
+    rn_new_names=""
+    if echo "${rn_files}" | grep -qx 'tests/mutate.sh'; then
+        rn_added=$(git diff "${RN_CHANGED}" -- tests/mutate.sh | grep '^+' | grep -v '^+++')
+        rn_new_names=$(echo "${rn_added}" | sed -n 's/^+mutant [a-z]* "\([^"]*\)".*/\1/p')
+        # the "not written" list's lines: only snippet names, maybe with the
+        # loop's "for snippet in" or "; do", or a trailing backslash
+        for snippet in $(echo "${rn_added}" | grep -E '^\+( *for snippet in)? *[a-z0-9 -]+( \\|; do)?$' |
+            sed -e 's/^+//' -e 's/for snippet in//' -e 's/; do$//' -e 's/\\$//'); do
+            [[ -f "src/${snippet}.sh" ]] && rn_new_names+=$'\n'"${snippet}.sh not written"
+        done
+    fi
+    RN_SELECTED=()
+    for i in "${!MT_NAMES[@]}"; do
+        hit=0
+        for file in ${MT_FILES[$i]}; do
+            echo "${rn_touched}" | grep -qx "${file}" && hit=1
+        done
+        echo "${rn_new_names}" | grep -qxF -- "${MT_NAMES[$i]}" && hit=1
+        [[ ${hit} -eq 1 ]] && RN_SELECTED+=("${i}")
+    done
+fi
+if [[ -n "${RN_NAME}" ]]; then
+    rn_kept=()
+    for i in "${RN_SELECTED[@]}"; do
+        echo "${MT_NAMES[$i]}" | grep -qiE -- "${RN_NAME}" && rn_kept+=("${i}")
+    done
+    RN_SELECTED=("${rn_kept[@]}")
+fi
+if [[ ${RN_LIST} -eq 1 ]]; then
+    for i in "${RN_SELECTED[@]}"; do
+        printf '%-8s %s  (%s; tests: %s)\n' "${MT_KINDS[$i]}" "${MT_NAMES[$i]}" "${MT_FILES[$i]}" "$(mutant_tests "${i}")"
+    done
+    echo "${#RN_SELECTED[@]} of ${#MT_NAMES[@]} mutants"
+    exit 0
+fi
+RN_FILTERED=0
+[[ -n "${RN_CHANGED}${RN_NAME}" ]] && RN_FILTERED=1
+if [[ ${RN_FILTERED} -eq 1 ]]; then
+    echo "running ${#RN_SELECTED[@]} of ${#MT_NAMES[@]} mutants${RN_CHANGED:+ (changed against ${RN_CHANGED})}${RN_NAME:+ (name matching ${RN_NAME})}"
+    if [[ ${#RN_SELECTED[@]} -eq 0 ]]; then
+        echo "no mutants to run"
+        exit 0
+    fi
+fi
+
 # the real code must pass first, or every mutant would look killed
 copy_repo "${RN_DIR}" "${RN_CRATE}"
-run_tests "${RN_LOGS}/baseline.log"
+run_tests "${RN_LOGS}/baseline.log" all
 if [[ $? -ne 0 ]]; then
     cat "${RN_LOGS}/baseline.log" >&2
     echo "baseline: the unmutated game fails its tests, fix that first" >&2
@@ -323,7 +537,7 @@ fi
 echo "baseline: passes"
 
 RN_BAD=0
-for i in "${!MT_NAMES[@]}"; do
+for i in "${RN_SELECTED[@]}"; do
     kind="${MT_KINDS[$i]}"
     name="${MT_NAMES[$i]}"
     log="${RN_LOGS}/mutant-${i}.log"
@@ -341,7 +555,7 @@ for i in "${!MT_NAMES[@]}"; do
         continue
     fi
 
-    run_tests "${log}"
+    run_tests "${log}" "$(mutant_tests "${i}")"
     ec=$?
     # cargo prints "---- <test> stdout ----" before each failing test's output
     killers=$(sed -n 's/^---- \([a-z0-9_]*\) stdout ----$/\1/p' "${log}" | sort -u | paste -sd ',' | sed 's/,/, /g')
@@ -364,5 +578,5 @@ done
 # leave the crate as the real code, for the next run's baseline
 copy_repo "${RN_DIR}" "${RN_CRATE}"
 
-echo "${#MT_NAMES[@]} mutants, $((${#MT_NAMES[@]} - RN_BAD)) killed, ${RN_BAD} not"
+echo "${#RN_SELECTED[@]} mutants, $((${#RN_SELECTED[@]} - RN_BAD)) killed, ${RN_BAD} not"
 [[ ${RN_BAD} -eq 0 ]]

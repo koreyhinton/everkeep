@@ -6,14 +6,14 @@ v=$1
 
 cat << EOF
 
-    // while placing, a see-through hall follows the mouse, where a click
-    // would build it (the mouse is the hall's bottom-center)
-    if ${!placing}.is_some() {
+    // while placing, a see-through building follows the mouse, where a
+    // click would build it (the mouse is its bottom-center)
+    if let Some(${v}kind) = ${!placing} {
         let (${v}mouse_x, ${v}mouse_y) = mouse_position();
         draw_texture(
             &${!hall_texture},
-            ${v}mouse_x + HALL_TEXTURE_OFFSET.x,
-            ${v}mouse_y + HALL_TEXTURE_OFFSET.y,
+            ${v}mouse_x + ${v}kind.texture_offset().x,
+            ${v}mouse_y + ${v}kind.texture_offset().y,
             Color::new(1.0, 1.0, 1.0, 0.5),
         );
     }

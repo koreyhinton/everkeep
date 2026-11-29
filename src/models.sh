@@ -26,6 +26,8 @@ cat << 'EOF'
         name: &'static str, // shown above the objectives
         // the last objective, worded to fit where this map's enemies are
         final_objective: &'static str,
+        // the story shown before a game on this map, one entry per paragraph
+        preamble: &'static [&'static str],
         spawns: &'static [Vec2],
         // one row of TILE-sized tiles per string, from the world's top-left:
         // 'T' is a tree (blocks walking and building), anything else grass.
@@ -38,6 +40,16 @@ cat << 'EOF'
     const DEFAULT_MAP: Map = Map {
         name: "Winter's Edge",
         final_objective: "Clear the king's forest",
+        preamble: &[
+            "As you enter the land surrounding the noxious woods, you break the royal family's seal on a message \
+             meant for your arrival, unroll it, and read the words, words that are equally inspiring and troubling:",
+            "\"New settlements are forming as far into the land as one can go, out to a place known in days past \
+             as Winter's Edge. The royal family has sanctioned these settlements, in lands that once thrived before \
+             the beasts arrived. These evil beas- nay, monsters! - have emerged from the deepest, uttermost, \
+             uninhabitable pith of the forest to plunder and kill. The royal family applauds your bravery. May \
+             divine protection be with you, and may the creatures of the Woods be condemned. Goodwill toward you, \
+             as you go to a place where we cannot.\"",
+        ],
         spawns: &[
             Vec2::new(500.0, 400.0),                     // top-left
             Vec2::new(WORLD_W - 500.0, 400.0),           // top-right
@@ -108,6 +120,13 @@ cat << 'EOF'
     const HALL_COST: u32 = 200;
     const PAWN_COST: u32 = 50;
 
+    // building and training take sim ticks (60 a second)
+    const HALL_BUILD_TICKS: u32 = 20 * 60;
+    const PAWN_TRAIN_TICKS: u32 = 5 * 60;
+    // a builder works on a building while its feet are this close to the
+    // building's footprint
+    const BUILD_REACH: f32 = 48.0;
+
     // the HUD is a strip along the bottom of the screen; the minimap sits in
     // its bottom-left
     const HUD_H: f32 = 120.0;
@@ -157,9 +176,62 @@ cat << 'EOF'
     const TICKS_PER_TURN: u32 = 6;
     const INPUT_DELAY: u32 = 2;
 
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(rename_all = "snake_case")]
     enum BuildingKind {
         MainHall,
+    }
+
+    impl BuildingKind {
+        fn label(self) -> &'static str {
+            match self {
+                BuildingKind::MainHall => "Main Hall",
+            }
+        }
+        fn cost(self) -> u32 {
+            match self {
+                BuildingKind::MainHall => HALL_COST,
+            }
+        }
+        fn build_ticks(self) -> u32 {
+            match self {
+                BuildingKind::MainHall => HALL_BUILD_TICKS,
+            }
+        }
+        // its footprint, relative to its bottom-center position
+        fn hitbox(self) -> Rect {
+            match self {
+                BuildingKind::MainHall => HALL_HITBOX,
+            }
+        }
+        // its picture's top-left, relative to its bottom-center position, and
+        // the picture's size
+        fn texture_offset(self) -> Vec2 {
+            match self {
+                BuildingKind::MainHall => HALL_TEXTURE_OFFSET,
+            }
+        }
+        fn texture_size(self) -> Vec2 {
+            match self {
+                BuildingKind::MainHall => HALL_TEXTURE_SIZE,
+            }
+        }
+    }
+
+    // what a HUD button does when clicked
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum HudAction {
+        Build(BuildingKind), // start placing it (a pawn is selected)
+        TrainPawn(u32),      // at this hall
+    }
+
+    // a HUD button, from hud-buttons.sh: update-hud.sh clicks it and
+    // draw-hud.sh draws it
+    struct HudButton {
+        rect: Rect,
+        label: &'static str,
+        action: HudAction,
+        enabled: bool, // greyed out (and clicks do nothing) when false
     }
 
     struct Unit {
@@ -177,6 +249,8 @@ cat << 'EOF'
         // the waypoints to walk through before target, from apply-path.sh
         path: Vec<Vec2>,
         repath: bool, // target changed: main.sh finds a new path this turn
+        builds: Option<u32>, // the building it's been sent to build
+        working: bool,       // building this tick (drawn hammering)
     }
 
     struct Building {
@@ -187,6 +261,14 @@ cat << 'EOF'
         hitbox: Rect,
         selected: bool,
         seen: bool, // local: this player has seen it (rival buildings stay drawn once seen)
+        built: u32,    // construction ticks done; finished at kind.build_ticks()
+        training: u32, // ticks left on the pawn it's training, 0 when idle
+    }
+
+    impl Building {
+        fn finished(&self) -> bool {
+            self.built >= self.kind.build_ticks()
+        }
     }
 
     // Everything the sim changes (units, buildings, gold, next_id, objectives,
@@ -215,7 +297,8 @@ cat << 'EOF'
     #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
     #[serde(tag = "op", rename_all = "snake_case")]
     enum Command {
-        PlaceHall { x: i32, y: i32 },
+        // pawns: the builders, who walk over and build it
+        PlaceBuilding { kind: BuildingKind, x: i32, y: i32, pawns: Vec<u32> },
         TrainPawn { hall: u32 },
         Move { units: Vec<u32>, x: i32, y: i32 },
     }

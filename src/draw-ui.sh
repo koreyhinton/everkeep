@@ -2,19 +2,22 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Ui GameState Server JoinSent
+. ${NSMAP}/bind ${v} Ui GameState Server JoinSent BriefingOnline
 
 cat << EOF
 
     ${!ui}.label(vec2(105.0, 20.0), "Main Menu");
+    // both show the map's preamble first (GameState::Briefing)
     if ${!ui}.button(vec2(130.0, 90.0), "Play") {
-        ${!game_state} = GameState::Starting;
+        ${!briefing_online} = false;
+        ${!game_state} = GameState::Briefing;
     }
     // Multiplayer needs a lockstep server: --server URL on desktop, or the
     // page's server in the browser
     if ${!server}.is_some() && ${!ui}.button(vec2(40.0, 175.0), "Multiplayer") {
         ${!join_sent} = false;
-        ${!game_state} = GameState::Joining;
+        ${!briefing_online} = true;
+        ${!game_state} = GameState::Briefing;
     }
     #[cfg(not(target_arch = "wasm32"))]
     if ${!ui}.button(vec2(130.0, 260.0), "Quit") {

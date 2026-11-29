@@ -50,6 +50,8 @@ cat << EOF
             ${v}building.built,
             ${v}building.training,
             ${v}building.variant as u32,
+            ${v}building.selling,
+            ${v}building.sell_total,
         ]);
     }
     for ${v}prop in ${!world}.props.iter() {

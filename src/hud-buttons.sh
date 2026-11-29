@@ -14,10 +14,11 @@ cat << EOF
     // - a finished house of theirs: Buy Villager, greyed out once it holds
     //   HOUSE_VILLAGERS
     // - any building of theirs (and no units): Sell, greyed out while it's
-    //   training (or already coming down)
+    //   training; while it's coming down, Cancel Sell instead
     // A button is also greyed out without the gold, while placing, or while
-    // its building is busy (or coming down). They stack up from the HUD's bottom-right corner, two
-    // to a column, then into more columns to the left.
+    // its building is busy (or coming down). They stack up from the HUD's
+    // bottom-right corner, two to a column, then into more columns to the
+    // left.
     let ${v}pawns = ${!units}.iter().any(|unit| unit.selected && unit.owner == ${!me});
     let ${v}hall = ${!buildings}.iter().find(|building| {
         building.selected && building.owner == ${!me} && building.kind == BuildingKind::MainHall && building.built >= BUILDING_INFO[building.kind as usize].build_ticks
@@ -57,7 +58,11 @@ cat << EOF
             ));
         }
         if let Some(${v}sold) = ${!buildings}.iter().find(|building| building.selected && building.owner == ${!me}) {
-            ${v}wanted.push(("Sell", HudAction::Sell(${v}sold.id), ${v}sold.training == 0 && ${v}sold.selling == 0));
+            if ${v}sold.selling > 0 {
+                ${v}wanted.push(("Cancel Sell", HudAction::CancelSell(${v}sold.id), true));
+            } else {
+                ${v}wanted.push(("Sell", HudAction::Sell(${v}sold.id), ${v}sold.training == 0));
+            }
         }
     }
     let ${!hud_buttons}: Vec<HudButton> = ${v}wanted

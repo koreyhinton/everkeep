@@ -179,7 +179,7 @@ cat << EOF
     // 3 px strip, stretched to how far along it is.
     for ${v}building in ${!buildings}.iter().filter(|building| building.owner == ${!me}) {
         let ${v}done = if ${v}building.selling > 0 {
-            Some(1.0 - ${v}building.selling as f32 / BUILDING_INFO[${v}building.kind as usize].sell_ticks as f32)
+            Some(1.0 - ${v}building.selling as f32 / ${v}building.sell_total.max(${v}building.selling) as f32)
         } else if ${v}building.built < BUILDING_INFO[${v}building.kind as usize].build_ticks {
             Some(${v}building.built as f32 / BUILDING_INFO[${v}building.kind as usize].build_ticks as f32)
         } else if ${v}building.training > 0 {

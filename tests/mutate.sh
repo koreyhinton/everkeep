@@ -402,23 +402,19 @@ mutant bug "the checksum ignores a sheep's time away" src/world-checksum.sh \
 
 # ---- selling and placing ----
 mutant bug "a sold building comes down at once" src/apply-command.sh \
-    's/\${v}building\.selling = BUILDING_INFO\[\${v}building\.kind as usize\]\.sell_ticks\.max(1);/${v}building.selling = 1;/'
+    's/^\( *\)(BUILDING_INFO\[\${v}building\.kind as usize\]\.sell_ticks + .*)\.max(1);$/\11;/'
 mutant bug "a player can sell the other player's buildings" src/apply-command.sh \
     '/let \${v}sellable = /,/;$/{/owner == \${!player}$/d}'
 mutant bug "a training building can be sold" src/apply-command.sh \
     '/let \${v}sellable = /,/;$/{/training == 0$/d}'
-mutant bug "a sold building's builders keep building" src/apply-command.sh \
-    's/if \${v}unit\.builds == Some(\*\${v}sold) {/if false {/'
+mutant bug "a building's builders keep building it once it's down" src/update-buildings.sh \
+    's/if \${v}unit\.builds == Some(\${v}id) {/if false {/'
 mutant bug "a hall coming down trains" src/apply-command.sh \
     '/BuildingKind::MainHall$/,/>= PAWN_COST {/s/^ *\&\& \${v}building\.selling == 0;$/;/'
 mutant bug "a sold building never comes down" src/update-buildings.sh \
     's/\${v}building\.selling -= 1;/let _ = ();/'
 mutant bug "selling pays nothing back" src/update-buildings.sh \
     's/\${!gold}\[\${v}gone\.owner\] += /let _ = /'
-mutant bug "selling doesn't pay back the villagers" src/update-buildings.sh \
-    's/ + \${v}residents \* VILLAGER_COST//'
-mutant bug "a sold house's villagers stay" src/update-buildings.sh \
-    '/\${!units}\.retain(|unit| unit\.home != Some(\${v}id));/d'
 mutant bug "a sold building's ground stays blocked" src/update-buildings.sh \
     's/\] = false;/] = true;/'
 mutant bug "a sold house's yard stays" src/update-buildings.sh \
@@ -426,11 +422,33 @@ mutant bug "a sold house's yard stays" src/update-buildings.sh \
 mutant bug "a building keeps going up while coming down" src/update-buildings.sh \
     's/ \&\& \${v}building\.selling == 0 {/ {/'
 mutant bug "Sell isn't greyed out while training" src/hud-buttons.sh \
-    's/, \${v}sold\.training == 0 \&\& \${v}sold\.selling == 0));/, true));/'
+    's/, \${v}sold\.training == 0));/, true));/'
 mutant bug "Train Pawn isn't greyed out while coming down" src/hud-buttons.sh \
     's/ \&\& \${v}hall\.selling == 0,/,/'
 mutant bug "Sell orders nothing" src/update-hud.sh \
     's/=> \${!outbox}\.push(Command::SellBuilding { building: \${v}sold }),/=> {}/'
+mutant bug "a house's villagers add no take-down time" src/apply-command.sh \
+    's/ + \${v}residents \* VILLAGER_SELL_TICKS//'
+mutant bug "a sold house's villagers don't leave one by one" src/update-buildings.sh \
+    's/let \${v}leaves = \${v}building\.selling >= \${v}base$/let ${v}leaves = false \&\& ${v}building.selling >= ${v}base/'
+mutant bug "a leaving villager pays nothing back" src/update-buildings.sh \
+    '/\${!gold}\[\${v}building\.owner\] += VILLAGER_COST;/d'
+mutant bug "the first villager trained leaves first" src/update-buildings.sh \
+    's/\.rposition(|unit| unit\.home == Some(\${v}building\.id))/.position(|unit| unit.home == Some(${v}building.id))/'
+mutant bug "Cancel Sell doesn't stop the take-down" src/apply-command.sh \
+    '/^ *\${v}building\.selling = 0;$/d'
+mutant bug "a player can cancel the other player's sale" src/apply-command.sh \
+    's/if \${v}building\.id == \*\${v}kept \&\& \${v}building\.owner == \${!player} {/if ${v}building.id == *${v}kept {/'
+mutant bug "Cancel Sell orders nothing" src/update-hud.sh \
+    's/=> \${!outbox}\.push(Command::CancelSell { building: \${v}kept }),/=> {}/'
+mutant bug "no Cancel Sell while coming down" src/hud-buttons.sh \
+    's/if \${v}sold\.selling > 0 {/if false {/'
+mutant bug "the take-down bar ignores the villagers' time" src/draw-world.sh \
+    's/\${v}building\.sell_total\.max(\${v}building\.selling)/BUILDING_INFO[${v}building.kind as usize].sell_ticks.max(${v}building.selling)/'
+mutant bug "the checksum ignores a building coming down" src/world-checksum.sh \
+    '/^ *\${v}building\.selling,$/d'
+mutant bug "the checksum ignores a take-down's length" src/world-checksum.sh \
+    '/^ *\${v}building\.sell_total,$/d'
 mutant bug "the HUD doesn't say a building is coming down" src/draw-hud.sh \
     's/format!("{} (taking down)", BUILDING_INFO\[\${v}building\.kind as usize\]\.label)/BUILDING_INFO[${v}building.kind as usize].label.to_string()/'
 mutant bug "no progress bar while coming down" src/draw-world.sh \

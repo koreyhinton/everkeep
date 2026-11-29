@@ -145,6 +145,10 @@ cat << 'EOF'
     const HOUSE_VILLAGERS: usize = 4;
     // a slaughtered sheep comes back to its yard after this many turns (10 s)
     const SHEEP_AWAY_TURNS: u32 = 100;
+    // taking down a house takes this many more ticks (2 s) for each
+    // villager living there: they leave one at a time, each paying back
+    // VILLAGER_COST as it goes, and then the house comes down
+    const VILLAGER_SELL_TICKS: u32 = 2 * 60;
     // a villager works its chore this many turns (3 s), then rests at home
     // this many (1 s)
     const WORK_TURNS: u32 = 30;
@@ -233,7 +237,8 @@ cat << 'EOF'
         build_label: &'static str, // its HUD button, for a selected pawn
         cost: u32,
         build_ticks: u32,
-        // taking it down (selling it) takes half as long as building it
+        // taking it down (selling it) takes half as long as building it, plus
+        // VILLAGER_SELL_TICKS for each villager living in it
         sell_ticks: u32,
         // the kind of building its owner needs, finished, before building it
         needs: Option<BuildingKind>,
@@ -377,6 +382,7 @@ cat << 'EOF'
         TrainPawn(u32),      // at this hall
         BuyVillager(u32),    // at this house
         Sell(u32),           // this building
+        CancelSell(u32),     // stop taking this building down
     }
 
     // a HUD button, from hud-buttons.sh: update-hud.sh clicks it and
@@ -459,8 +465,10 @@ cat << 'EOF'
         training: u32, // ticks left on the unit it's training, 0 when idle
         variant: u8,   // which picture, for a kind that has several (a house)
         // ticks left taking it down, once sold (0 when it isn't); when it's
-        // down, it's gone and its owner gets back what it cost
+        // down, it's gone and its owner gets back what it cost. A house's
+        // villagers leave (and pay back) first, one every VILLAGER_SELL_TICKS.
         selling: u32,
+        sell_total: u32, // selling's ticks when it was sold, for the progress bar
     }
 
     // a building just placed (not built yet): fill in its id, owner, kind,
@@ -479,6 +487,7 @@ cat << 'EOF'
         training: 0,
         variant: 0,
         selling: 0,
+        sell_total: 0,
     };
 
     // Everything the sim changes (units, buildings, props, gold, next_id,
@@ -515,9 +524,13 @@ cat << 'EOF'
         TrainPawn { hall: u32 },
         BuyVillager { house: u32 },
         // take a building down (it's gone, and its cost back, after its
-        // BUILDING_INFO sell_ticks); a house's villagers leave with it, their cost
-        // back too
+        // BUILDING_INFO sell_ticks, plus VILLAGER_SELL_TICKS for each of a
+        // house's villagers, who leave first, one at a time, their cost back
+        // too). Its builders stay its builders, idle until it's cancelled.
         SellBuilding { building: u32 },
+        // stop taking it down: it stands again as it was, and its builders
+        // go back to work. Villagers already gone (and paid back) stay gone.
+        CancelSell { building: u32 },
         Move { units: Vec<u32>, x: i32, y: i32 },
     }
 

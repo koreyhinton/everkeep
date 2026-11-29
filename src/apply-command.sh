@@ -169,24 +169,30 @@ cat << EOF
         }
         Command::SellBuilding { building: ${v}sold } => {
             // a building of this player's, not training or already
-            // coming down, starts coming down (update-buildings.sh takes
-            // it away and pays back); its builders stop building it
-            let mut ${v}selling = false;
+            // coming down, starts coming down (update-buildings.sh sends
+            // its villagers away, takes it away and pays back): its
+            // sell_ticks, plus VILLAGER_SELL_TICKS for each villager living
+            // there. It stops going up meanwhile.
+            let ${v}residents = ${!units}.iter().filter(|unit| unit.home == Some(*${v}sold)).count() as u32;
             for ${v}building in ${!buildings}.iter_mut() {
                 let ${v}sellable = ${v}building.id == *${v}sold
                     && ${v}building.owner == ${!player}
                     && ${v}building.training == 0
                     && ${v}building.selling == 0;
                 if ${v}sellable {
-                    ${v}building.selling = BUILDING_INFO[${v}building.kind as usize].sell_ticks.max(1);
-                    ${v}selling = true;
+                    ${v}building.selling =
+                        (BUILDING_INFO[${v}building.kind as usize].sell_ticks + ${v}residents * VILLAGER_SELL_TICKS).max(1);
+                    ${v}building.sell_total = ${v}building.selling;
                 }
             }
-            if ${v}selling {
-                for ${v}unit in ${!units}.iter_mut() {
-                    if ${v}unit.builds == Some(*${v}sold) {
-                        ${v}unit.builds = None;
-                    }
+        }
+        Command::CancelSell { building: ${v}kept } => {
+            // a building of this player's that's coming down stands again:
+            // whatever hasn't left or been paid back yet stays as it was
+            for ${v}building in ${!buildings}.iter_mut() {
+                if ${v}building.id == *${v}kept && ${v}building.owner == ${!player} {
+                    ${v}building.selling = 0;
+                    ${v}building.sell_total = 0;
                 }
             }
         }

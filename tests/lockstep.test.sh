@@ -703,6 +703,12 @@ fn the_checksum_covers_building_and_training() {
     let mut changed = new_world(1, 7);
     changed.units[0].builds = Some(1);
     assert_ne!(checksum_of(&changed), before, "a unit's building isn't in the checksum");
+    let mut changed = new_world(1, 7);
+    changed.buildings[0].selling = 3;
+    assert_ne!(checksum_of(&changed), before, "a building coming down isn't in the checksum");
+    let mut changed = new_world(1, 7);
+    changed.buildings[0].sell_total = 3;
+    assert_ne!(checksum_of(&changed), before, "a building's take-down time isn't in the checksum");
 }
 
 // ---- the village ----
@@ -1023,31 +1029,54 @@ fn the_checksum_covers_the_village() {
 
 // ---- selling ----
 
-// a sold house comes down in sell_ticks; until then it stands and nothing is
-// paid back. Then it's gone, with its yard and its villagers, its ground
-// (and its tree's and stone's) is free, and its owner gets back what the
-// house and the villagers cost.
+// a sold house takes sell_ticks to come down, plus VILLAGER_SELL_TICKS for
+// each villager: they leave one at a time, the last trained first, each
+// paying back VILLAGER_COST as it goes. Then the house is gone, with its
+// yard, its ground (and its tree's and stone's) is free, and its owner gets
+// back what the house cost.
 #[test]
 fn a_sold_house_comes_down_and_pays_back_it_and_its_villagers() {
     let (mut world, house) = village(7);
-    buy_villager(&mut world, house);
-    buy_villager(&mut world, house);
+    let first_i = buy_villager(&mut world, house);
+    let first = world.units[first_i].id;
+    let second_i = buy_villager(&mut world, house);
+    let second = world.units[second_i].id;
     // no tribute in this test: only what's paid back
     world.units.iter_mut().for_each(|unit| unit.tribute = 1_000_000);
     let gold = world.gold[0];
     let blocking: Vec<Vec2> = world.props.iter().filter(|prop| prop.kind != PropKind::Sheep).map(|prop| prop.pos - vec2(0.0, 8.0)).collect();
     let mut gone_at: Option<u32> = None;
+    let mut left_at: Vec<(u32, u32)> = vec![]; // (tick, villager id)
+    let mut living = vec![first, second];
     let mut tick = 0;
-    run_turns_watching(&mut world, orders(vec![Command::SellBuilding { building: house }]), HOUSE_BUILD_TICKS / TICKS_PER_TURN, |world| {
+    let turns = (HOUSE_BUILD_TICKS / 2 + 2 * VILLAGER_SELL_TICKS) / TICKS_PER_TURN + 2;
+    run_turns_watching(&mut world, orders(vec![Command::SellBuilding { building: house }]), turns, |world| {
+        living.retain(|id| {
+            let here = world.units.iter().any(|unit| unit.id == *id);
+            if !here {
+                left_at.push((tick, *id));
+            }
+            here
+        });
         let standing = world.buildings.iter().any(|building| building.id == house);
         if standing {
-            assert_eq!(world.gold[0], gold, "gold came back on tick {tick}, before the house was down");
+            let paid = gold + left_at.len() as u32 * VILLAGER_COST;
+            assert_eq!(world.gold[0], paid, "on tick {tick}, with {} villagers gone", left_at.len());
         } else if gone_at.is_none() {
             gone_at = Some(tick);
         }
         tick += 1;
     });
-    assert_eq!(gone_at, Some(HOUSE_BUILD_TICKS / 2 - 1), "the house should take sell_ticks to come down");
+    assert_eq!(
+        left_at,
+        vec![(VILLAGER_SELL_TICKS - 1, second), (2 * VILLAGER_SELL_TICKS - 1, first)],
+        "the villagers should leave one every VILLAGER_SELL_TICKS, the last trained first"
+    );
+    assert_eq!(
+        gone_at,
+        Some(HOUSE_BUILD_TICKS / 2 + 2 * VILLAGER_SELL_TICKS - 1),
+        "the house should take sell_ticks, and VILLAGER_SELL_TICKS a villager, to come down"
+    );
     assert_eq!(world.gold[0], gold + HOUSE_COST + 2 * VILLAGER_COST, "selling didn't pay back the house and its villagers");
     assert!(world.props.is_empty(), "the sold house's yard is still there");
     assert!(world.units.iter().all(|unit| unit.kind != UnitKind::Villager), "the sold house's villagers stayed");
@@ -1093,15 +1122,65 @@ fn selling_a_building_going_up_cancels_it() {
     let (id, built) = (hall.id, hall.built);
     assert!(built > 0, "the pawn didn't start building");
     run_turns(&mut world, orders(vec![Command::SellBuilding { building: id }]), 1);
-    assert_eq!(world.units[0].builds, None, "the pawn still builds a sold hall");
-    // even with its pawn sent back to it, standing in reach
-    world.units[0].builds = Some(id);
+    let built = world.buildings.iter().find(|building| building.id == id).unwrap().built;
+    // its pawn stays its builder, standing in reach, but doesn't build
     run_turns(&mut world, BTreeMap::new(), 10);
     let hall = world.buildings.iter().find(|building| building.id == id).unwrap();
     assert_eq!(hall.built, built, "a sold hall kept going up");
+    assert!(!world.units[0].working, "the pawn works on a sold hall");
     run_turns(&mut world, BTreeMap::new(), HALL_BUILD_TICKS / 2 / TICKS_PER_TURN);
     assert!(world.buildings.iter().all(|building| building.id != id), "the sold hall didn't come down");
     assert_eq!(world.gold[0], START_GOLD, "the sold hall's cost didn't come back");
+    assert_eq!(world.units[0].builds, None, "the pawn still builds the hall that came down");
+}
+
+// cancelling a sale: a hall going up stands again, and its pawn (still its
+// builder) goes back to building it; only the owner can cancel
+#[test]
+fn a_cancelled_sale_goes_back_to_building() {
+    let mut world = new_world(1, 7);
+    let p0 = world.units[0].pos;
+    run_turns(&mut world, orders(vec![place(inward(p0.x, 300.0), p0.y as i32, &[0])]), 40);
+    let id = world.buildings.iter().find(|building| building.owner == 0).unwrap().id;
+    let at = world.buildings.iter().position(|building| building.id == id).unwrap();
+    run_turns(&mut world, orders(vec![Command::SellBuilding { building: id }]), 10);
+    let built = world.buildings[at].built;
+    let mut theirs = BTreeMap::new();
+    theirs.insert(0, [vec![], vec![Command::CancelSell { building: id }]]);
+    run_turns(&mut world, theirs, 1);
+    assert!(world.buildings[at].selling > 0, "the other player cancelled the sale");
+    run_turns(&mut world, orders(vec![Command::CancelSell { building: id }]), 1);
+    assert_eq!(world.buildings[at].selling, 0, "the sale wasn't cancelled");
+    run_turns(&mut world, BTreeMap::new(), 10);
+    assert!(world.buildings[at].built > built, "the hall didn't go back to going up");
+    assert_eq!(world.gold[0], START_GOLD - HALL_COST, "cancelling paid something back");
+    // and it can be sold again, from the start
+    run_turns(&mut world, orders(vec![Command::SellBuilding { building: id }]), 1);
+    assert_eq!(world.buildings[at].selling, HALL_BUILD_TICKS / 2 - TICKS_PER_TURN, "selling again didn't start over");
+}
+
+// cancelling a house's sale partway: the villager already gone stays gone
+// (and paid back), the rest stay home and go on working, and the house
+// stands, back to normal (it can buy villagers again)
+#[test]
+fn a_cancelled_house_sale_keeps_what_hasnt_left() {
+    let (mut world, house) = village(7);
+    let first_i = buy_villager(&mut world, house);
+    let first = world.units[first_i].id;
+    let second_i = buy_villager(&mut world, house);
+    let second = world.units[second_i].id;
+    world.units.iter_mut().for_each(|unit| unit.tribute = 1_000_000);
+    let gold = world.gold[0];
+    run_turns(&mut world, orders(vec![Command::SellBuilding { building: house }]), VILLAGER_SELL_TICKS / TICKS_PER_TURN + 1);
+    assert!(world.units.iter().all(|unit| unit.id != second), "the last villager didn't leave");
+    assert_eq!(world.gold[0], gold + VILLAGER_COST, "the villager who left wasn't paid back");
+    run_turns(&mut world, orders(vec![Command::CancelSell { building: house }]), 1);
+    run_turns(&mut world, BTreeMap::new(), 2 * HOUSE_BUILD_TICKS / TICKS_PER_TURN);
+    let at = world.buildings.iter().position(|building| building.id == house).expect("the house came down anyway");
+    assert_eq!(world.buildings[at].selling, 0);
+    assert!(world.units.iter().any(|unit| unit.id == first && unit.home == Some(house)), "the first villager left too");
+    assert_eq!(world.gold[0], gold + VILLAGER_COST, "cancelling paid back more");
+    buy_villager(&mut world, house);
 }
 
 // ---- terrain and pathfinding ----

@@ -17,10 +17,12 @@ cat << EOF
     //   trains steps out just in front of it: a hall's pawn, or a house's
     //   villager, who lives there and gets a random tool (from Rng), one
     //   nobody in the house has yet.
-    // - Selling: a building coming down counts down its selling, and when
+    // - Selling: a building coming down counts down its selling. A house's
+    //   villagers leave first, one every VILLAGER_SELL_TICKS (the last one
+    //   in Units first), each paying back VILLAGER_COST as it goes. When
     //   it's down it's gone, with its yard's props (their ground freed, and
-    //   its own) and the villagers who lived there. Its owner gets back what
-    //   it cost, and what they cost.
+    //   its own), and its owner gets back what it cost. Its builders are
+    //   free again.
     // (A villager's working is its chore's, from update-villagers.sh.)
     for ${v}unit in ${!units}.iter_mut() {
         if ${v}unit.kind == UnitKind::Pawn {
@@ -31,6 +33,16 @@ cat << EOF
     for ${v}building in ${!buildings}.iter_mut() {
         if ${v}building.selling > 0 {
             ${v}building.selling -= 1;
+            // a villager's turn to leave: each VILLAGER_SELL_TICKS step down
+            // to the building's own sell_ticks
+            let ${v}base = BUILDING_INFO[${v}building.kind as usize].sell_ticks;
+            let ${v}leaves = ${v}building.selling >= ${v}base
+                && (${v}building.selling - ${v}base) % VILLAGER_SELL_TICKS == 0;
+            let ${v}leaving = ${!units}.iter().rposition(|unit| unit.home == Some(${v}building.id));
+            if let (true, Some(${v}i)) = (${v}leaves, ${v}leaving) {
+                ${!units}.remove(${v}i);
+                ${!gold}[${v}building.owner] += VILLAGER_COST;
+            }
             if ${v}building.selling == 0 {
                 ${v}down.push(${v}building.id);
             }
@@ -39,9 +51,14 @@ cat << EOF
     for ${v}id in ${v}down {
         if let Some(${v}i) = ${!buildings}.iter().position(|building| building.id == ${v}id) {
             let ${v}gone = ${!buildings}.remove(${v}i);
-            let ${v}residents = ${!units}.iter().filter(|unit| unit.home == Some(${v}id)).count() as u32;
-            ${!gold}[${v}gone.owner] += BUILDING_INFO[${v}gone.kind as usize].cost + ${v}residents * VILLAGER_COST;
-            ${!units}.retain(|unit| unit.home != Some(${v}id));
+            // (its villagers have all left by now, and it couldn't train
+            // more while coming down)
+            ${!gold}[${v}gone.owner] += BUILDING_INFO[${v}gone.kind as usize].cost;
+            for ${v}unit in ${!units}.iter_mut() {
+                if ${v}unit.builds == Some(${v}id) {
+                    ${v}unit.builds = None;
+                }
+            }
             // free its ground, and its yard's trees' and gold stones'
             let mut ${v}freed: Vec<Rect> = vec![Rect::new(
                 ${v}gone.pos.x + ${v}gone.hitbox.x,

@@ -1458,9 +1458,13 @@ fn a_progress_bar_shows_while_building_or_training() {
     assert!(!bars(&frame(&mut world, hover((0.0, 0.0)))).is_empty(), "no bar while training");
 
     world.buildings[0].training = 0;
-    world.buildings[0].selling = HALL_BUILD_TICKS / 4;
+    // a quarter of the way down a take-down longer than its sell_ticks (as a
+    // house with villagers has): the bar is over the whole take-down
+    world.buildings[0].selling = HALL_BUILD_TICKS * 3 / 4;
+    world.buildings[0].sell_total = HALL_BUILD_TICKS;
     let draws = frame(&mut world, hover((0.0, 0.0)));
-    assert!(!bars(&draws).is_empty(), "no bar while coming down");
+    let fill = bars(&draws).into_iter().find(|draw| draw.texture == "bar_fill").expect("no bar while coming down");
+    assert!((fill.rect.w - quarter).abs() < 1.0, "the take-down fill is {} wide, not a quarter ({quarter})", fill.rect.w);
     let hall = in_phase(&draws, "world").into_iter().find(|draw| draw.texture == "hall").expect("no hall");
     assert!(hall.color.a < 1.0, "a hall coming down isn't drawn see-through");
     world.buildings[0].selling = 0;

@@ -381,8 +381,9 @@ fn a_house_sells_villagers_until_its_full() {
     world.buildings[0].built = 0;
     assert!(!has_button(&look(&mut world), "Buy Villager"), "Buy Villager shows on a house still going up");
 }
-// a selected building offers Sell, greyed out while it trains or is coming
-// down; while it's coming down the HUD says so and it trains nothing
+// a selected building offers Sell, greyed out while it trains; while it's
+// coming down it offers Cancel Sell instead, the HUD says so and it trains
+// nothing
 #[test]
 fn a_building_can_be_sold() {
     let mut world = new_world();
@@ -398,7 +399,11 @@ fn a_building_can_be_sold() {
     world.buildings[0].training = 0;
     world.buildings[0].selling = 5;
     let draws = look(&mut world);
-    assert!(!enabled(&draws, "Sell"), "Sell isn't greyed out while coming down");
+    assert!(!has_button(&draws, "Sell"), "Sell shows while coming down");
+    assert!(enabled(&draws, "Cancel Sell"), "no Cancel Sell while coming down");
+    click(&mut world, button(&draws, "Cancel Sell"));
+    assert_eq!(world.outbox, vec![Command::CancelSell { building: 3 }], "Cancel Sell didn't order the sale cancelled");
+    world.outbox.clear();
     assert!(!enabled(&draws, "Train Pawn"), "Train Pawn isn't greyed out while coming down");
     assert!(texts(&draws).iter().any(|text| text == "Main Hall (taking down)"), "the HUD doesn't say it's coming down: {:?}", texts(&draws));
 

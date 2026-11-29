@@ -26,11 +26,13 @@ cat << EOF
             ${v}order.push((${v}b.pos.y, ${v}building, ${v}i));
         }
     }
-    // a yard's props, with their house: this player's, or a rival's once seen
+    // a yard's props, with their house: this player's, or a rival's once
+    // seen; a slaughtered sheep isn't there until it's back
     for (${v}i, ${v}p) in ${!props}.iter().enumerate() {
-        let ${v}shown = ${!buildings}
-            .iter()
-            .any(|building| building.id == ${v}p.house && (building.owner == ${!me} || building.seen));
+        let ${v}shown = ${v}p.away == 0
+            && ${!buildings}
+                .iter()
+                .any(|building| building.id == ${v}p.house && (building.owner == ${!me} || building.seen));
         if ${v}shown {
             ${v}order.push((${v}p.pos.y, ${v}prop, ${v}i));
         }
@@ -137,8 +139,8 @@ cat << EOF
             }
         } else {
             let ${v}building = &${!buildings}[*${v}i];
-            // see-through while it's still going up
-            let ${v}tint = if ${v}building.finished() { WHITE } else { Color::new(1.0, 1.0, 1.0, 0.5) };
+            // see-through while it's still going up, or coming down
+            let ${v}tint = if ${v}building.finished() && ${v}building.selling == 0 { WHITE } else { Color::new(1.0, 1.0, 1.0, 0.5) };
             draw_texture(
                 &${!building_textures}[${v}building.owner.min(1)][${v}building.kind.texture_index(${v}building.variant)],
                 ${v}building.pos.x + ${v}building.kind.texture_offset().x - ${!view}.x,
@@ -172,11 +174,13 @@ cat << EOF
     }
 
     // a progress bar over each of this player's buildings while it's going
-    // up or training, centered over its footprint. The bar's base is three
+    // up, coming down or training, centered over its footprint. The bar's base is three
     // pieces (end caps 16 px wide, a middle that stretches) and its fill a
     // 3 px strip, stretched to how far along it is.
     for ${v}building in ${!buildings}.iter().filter(|building| building.owner == ${!me}) {
-        let ${v}done = if !${v}building.finished() {
+        let ${v}done = if ${v}building.selling > 0 {
+            Some(1.0 - ${v}building.selling as f32 / ${v}building.kind.sell_ticks() as f32)
+        } else if !${v}building.finished() {
             Some(${v}building.built as f32 / ${v}building.kind.build_ticks() as f32)
         } else if ${v}building.training > 0 {
             Some(1.0 - ${v}building.training as f32 / ${v}building.kind.train_ticks() as f32)

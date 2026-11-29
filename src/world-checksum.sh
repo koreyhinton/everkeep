@@ -58,6 +58,7 @@ cat << EOF
             ${v}prop.pos.y.to_bits(),
             ${v}prop.house,
             ${v}prop.variant as u32,
+            ${v}prop.away,
         ]);
     }
     for ${v}word in ${v}words {

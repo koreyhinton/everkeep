@@ -32,6 +32,9 @@ export ${v}hud_Outbox=world.outbox
 export ${v}place_Placing=world.placing
 export ${v}place_Outbox=world.outbox
 export ${v}place_View=world.view
+export ${v}place_Buildings=world.buildings
+export ${v}place_Grid=world.grid
+export ${v}place_PlacingOk=world.placing_ok
 export ${v}place_Units=world.units
 export ${v}place_Me=world.me
 export ${v}select_DragStart=world.drag_start
@@ -76,6 +79,8 @@ export ${v}bld_Units=world.units
 export ${v}bld_Buildings=world.buildings
 export ${v}bld_Grid=world.grid
 export ${v}bld_NextId=world.next_id
+export ${v}bld_Props=world.props
+export ${v}bld_Gold=world.gold
 export ${v}bld_Rng=world.rng
 export ${v}obj_Units=world.units
 export ${v}obj_Buildings=world.buildings
@@ -139,6 +144,7 @@ export ${v}fogdraw_View=world.view
 export ${v}fogdraw_FogImage=fog_image
 export ${v}fogdraw_FogTexture=fog_texture
 export ${v}ghost_Placing=world.placing
+export ${v}ghost_PlacingOk=world.placing_ok
 export ${v}ghost_BuildingTextures=resources.building_textures[world.me]
 export ${v}dragbox_DragStart=world.drag_start
 export ${v}minimap_Units=world.units
@@ -245,6 +251,7 @@ cat << EOF
             gold: [START_GOLD; 2],
             me: 0,
             placing: None,
+            placing_ok: false,
             drag_start: None,
             view: Vec2::ZERO,
             next_id: 0,
@@ -287,8 +294,8 @@ cat << EOF
             .map(|(sheet, frames)| Animation { id: sheet.to_string(), row: 0, frames: *frames, fps: 10.0 })
             .collect();
 
-        // one sprite per unit, in step with world.units (units are never removed)
-        let mut pawn_sprites: Vec<AnimatedSprite> = vec![];
+        // one sprite per unit, by the unit's id (units come and go)
+        let mut pawn_sprites: BTreeMap<u32, AnimatedSprite> = BTreeMap::new();
 
         // the fog of war's picture: one black pixel per fog cell, whose alpha
         // draw-fog.sh sets each frame; linear filtering softens its edges
@@ -546,8 +553,9 @@ cat << EOF
 
                 // animate each unit's sprite, on the sheet pawn_sheet picks
                 // (working, carrying, running or idle, with its tool)
-                while pawn_sprites.len() < world.units.len() {
-                    pawn_sprites.push(AnimatedSprite {
+                pawn_sprites.retain(|id, _| world.units.iter().any(|unit| unit.id == *id));
+                for unit in world.units.iter_mut() {
+                    let pawn_sprite = pawn_sprites.entry(unit.id).or_insert_with(|| AnimatedSprite {
                         w: 192.0,
                         h: 192.0,
                         frame: 0,
@@ -556,8 +564,6 @@ cat << EOF
                         last_animation_id: String::new(),
                         paint_frame: None,
                     });
-                }
-                for (unit, pawn_sprite) in world.units.iter_mut().zip(pawn_sprites.iter_mut()) {
                     pawn_sprite.animation = &pawn_animations[pawn_sheet(unit)];
                     pawn_sprite.frame_time += t;
                     ` ${ORC_ANIMATE}/snippets/macroquad/animate-sprite.sh ${v}anim_ `

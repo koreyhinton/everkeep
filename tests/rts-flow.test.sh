@@ -118,6 +118,9 @@ export ${v}hud_Outbox=world.outbox
 export ${v}place_Placing=world.placing
 export ${v}place_Outbox=world.outbox
 export ${v}place_View=world.view
+export ${v}place_Buildings=world.buildings
+export ${v}place_Grid=world.grid
+export ${v}place_PlacingOk=world.placing_ok
 export ${v}place_Units=world.units
 export ${v}place_Me=world.me
 export ${v}select_DragStart=world.drag_start
@@ -159,6 +162,8 @@ export ${v}bld_Units=world.units
 export ${v}bld_Buildings=world.buildings
 export ${v}bld_Grid=world.grid
 export ${v}bld_NextId=world.next_id
+export ${v}bld_Props=world.props
+export ${v}bld_Gold=world.gold
 export ${v}bld_Rng=world.rng
 export ${v}units_Units=world.units
 export ${v}units_DeltaT=t
@@ -188,6 +193,7 @@ export ${v}fogdraw_View=world.view
 export ${v}fogdraw_FogImage=fog_image
 export ${v}fogdraw_FogTexture=fog_texture
 export ${v}ghost_Placing=world.placing
+export ${v}ghost_PlacingOk=world.placing_ok
 export ${v}ghost_BuildingTextures=hall_texture
 export ${v}minimap_Units=world.units
 export ${v}minimap_Buildings=world.buildings
@@ -247,6 +253,7 @@ impl World {
             gold: [START_GOLD; 2],
             me: 0,
             placing: None,
+            placing_ok: false,
             drag_start: None,
             view: Vec2::ZERO,
             next_id: 1,
@@ -642,6 +649,11 @@ fn gold(draws: &[Draw]) -> u32 {
 }
 
 // the semi-transparent hall texture the placement snippet drew, if any
+// the ghost's draw call, with its tint
+fn ghost_draw(draws: &[Draw]) -> Option<Draw> {
+    in_phase(draws, "placement").into_iter().find(|draw| draw.kind == "texture" && draw.texture == "hall")
+}
+
 fn ghost(draws: &[Draw]) -> Option<Rect> {
     in_phase(draws, "placement")
         .into_iter()
@@ -1224,6 +1236,34 @@ fn the_ghost_hall_follows_the_mouse_and_lands_in_world_space() {
     assert_eq!(world.buildings[0].pos, vec2(440.0, 270.0) + world.view, "the hall isn't under the mouse in world space");
 }
 
+// the ghost turns red where the building can't go (here, over a hall), and
+// a click there places nothing and keeps placing; off the hall it's clear
+// again, and a click places it
+#[test]
+fn the_ghost_is_red_where_the_building_cant_go() {
+    let mid = (SCREEN_W / 2.0, SCREEN_H / 2.0);
+    let mut world = World::new();
+    world.units[0].selected = true;
+    world.buildings.push(rival_hall(9, vec2(500.0, 300.0)));
+    // its cells, blocked, as apply-commands.sh does for a placed building
+    for cy in (188.0 / CELL) as usize..(300.0 / CELL).ceil() as usize {
+        for cx in (372.0 / CELL) as usize..(628.0 / CELL).ceil() as usize {
+            world.grid.blocked[cy * world.grid.w + cx] = true;
+        }
+    }
+    let build = button(&frame(&mut world, hover(mid)), "Build Main Hall");
+    play(&mut world, left_click(build));
+    let blocked = ghost_draw(&frame(&mut world, hover((520.0, 320.0)))).expect("no ghost over the hall");
+    assert!(blocked.color.g < 0.5 && blocked.color.r > 0.9, "the ghost over a hall isn't red: {:?}", blocked.color);
+    play(&mut world, left_click((520.0, 320.0)));
+    assert_eq!(world.buildings.len(), 1, "a click where the hall can't go placed it");
+    assert!(world.placing.is_some(), "a click where the hall can't go stopped placing");
+    let clear = ghost_draw(&frame(&mut world, hover((500.0, 450.0)))).expect("no ghost off the hall");
+    assert_eq!((clear.color.r, clear.color.g, clear.color.b), (1.0, 1.0, 1.0), "the ghost where it can go is tinted");
+    play(&mut world, left_click((500.0, 450.0)));
+    assert_eq!(world.buildings.len(), 2, "a click where the hall can go didn't place it");
+}
+
 #[test]
 fn looking_away_doesnt_snap_back_to_walking_units() {
     let mid = (SCREEN_W / 2.0, SCREEN_H / 2.0);
@@ -1384,8 +1424,17 @@ fn a_progress_bar_shows_while_building_or_training() {
     world.buildings[0].training = PAWN_TRAIN_TICKS / 2;
     assert!(!bars(&frame(&mut world, hover((0.0, 0.0)))).is_empty(), "no bar while training");
 
+    world.buildings[0].training = 0;
+    world.buildings[0].selling = HALL_BUILD_TICKS / 4;
+    let draws = frame(&mut world, hover((0.0, 0.0)));
+    assert!(!bars(&draws).is_empty(), "no bar while coming down");
+    let hall = in_phase(&draws, "world").into_iter().find(|draw| draw.texture == "hall").expect("no hall");
+    assert!(hall.color.a < 1.0, "a hall coming down isn't drawn see-through");
+    world.buildings[0].selling = 0;
+
     world.buildings[0].owner = 1;
     world.buildings[0].seen = true;
+    world.buildings[0].training = PAWN_TRAIN_TICKS / 2;
     assert!(bars(&frame(&mut world, hover((0.0, 0.0)))).is_empty(), "a bar over the rival's hall");
 }
 
@@ -1399,9 +1448,9 @@ fn a_house_is_drawn_with_its_yard() {
         house.variant = 1;
         world.buildings.push(house);
         world.props = vec![
-            Prop { kind: PropKind::Tree, pos: at + YARD_SLOTS[0], house: 5, variant: 3 },
-            Prop { kind: PropKind::Gold, pos: at + YARD_SLOTS[1], house: 5, variant: 4 },
-            Prop { kind: PropKind::Sheep, pos: at + YARD_SLOTS[2], house: 5, variant: 0 },
+            Prop { kind: PropKind::Tree, pos: at + YARD_SLOTS[0], house: 5, variant: 3, away: 0 },
+            Prop { kind: PropKind::Gold, pos: at + YARD_SLOTS[1], house: 5, variant: 4, away: 0 },
+            Prop { kind: PropKind::Sheep, pos: at + YARD_SLOTS[2], house: 5, variant: 0, away: 0 },
         ];
     };
     let mut world = World::new();
@@ -1412,6 +1461,11 @@ fn a_house_is_drawn_with_its_yard() {
     }
     let at = |name: &str| drawn.iter().position(|texture| texture == name).unwrap();
     assert!(at("house2") < at("sheep"), "the sheep in front of the house was drawn behind it");
+
+    // a slaughtered sheep isn't there until it's back
+    world.props[2].away = 50;
+    let drawn = textures_in(&frame(&mut world, hover((0.0, 0.0))), "world");
+    assert!(!drawn.contains(&"sheep".to_string()), "a slaughtered sheep was drawn");
 
     let mut world = World::new();
     yard(&mut world, 1, vec2(2000.0, 1500.0));

@@ -14,8 +14,13 @@ cat << EOF
     //   (WORK_TURNS), carry the load home, and again. A pickaxe works its
     //   yard's gold stone, an axe its tree, a knife its sheep, and a hammer
     //   the house itself (and carries nothing home).
+    // - The sheep: a knife slaughters it, so it's away (and not to be worked)
+    //   for SHEEP_AWAY_TURNS, then back in its yard.
     // - Tribute: every TRIBUTE_TURNS turns it pays its owner TRIBUTE gold.
     // A villager whose house is gone stands still and pays nothing.
+    for ${v}prop in ${!props}.iter_mut() {
+        ${v}prop.away = ${v}prop.away.saturating_sub(1);
+    }
     for ${v}unit in ${!units}.iter_mut() {
         if ${v}unit.kind != UnitKind::Villager {
             continue;
@@ -41,7 +46,7 @@ cat << EOF
                 };
                 ${!props}
                     .iter()
-                    .find(|prop| prop.house == ${v}house.id && prop.kind == ${v}wants)
+                    .find(|prop| prop.house == ${v}house.id && prop.kind == ${v}wants && prop.away == 0)
                     .map(|prop| (prop.pos + vec2(-48.0, 0.0), prop.pos))
             }
         };
@@ -77,6 +82,13 @@ cat << EOF
                 if ${v}unit.timer == 0 {
                     ${v}unit.working = false;
                     ${v}unit.carrying = ${v}unit.tool != Tool::Hammer;
+                    if ${v}unit.tool == Tool::Knife {
+                        for ${v}prop in ${!props}.iter_mut() {
+                            if ${v}prop.house == ${v}house.id && ${v}prop.kind == PropKind::Sheep {
+                                ${v}prop.away = SHEEP_AWAY_TURNS;
+                            }
+                        }
+                    }
                     ${v}unit.target = ${v}home_at;
                     ${v}unit.path.clear();
                     ${v}unit.repath = true;

@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Placing BuildingTextures
+. ${NSMAP}/bind ${v} Placing BuildingTextures PlacingOk
 
 cat << EOF
 
@@ -16,7 +16,8 @@ cat << EOF
             &${!building_textures}[${v}kind.texture_index(0)],
             ${v}mouse_x + ${v}kind.texture_offset().x,
             ${v}mouse_y + ${v}kind.texture_offset().y,
-            Color::new(1.0, 1.0, 1.0, 0.5),
+            // red where it can't go (update-placement.sh's PlacingOk)
+            if ${!placing_ok} { Color::new(1.0, 1.0, 1.0, 0.5) } else { Color::new(1.0, 0.3, 0.3, 0.6) },
         );
     }
 

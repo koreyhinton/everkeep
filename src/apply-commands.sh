@@ -30,55 +30,11 @@ cat << EOF
                     ${v}hitbox.w,
                     ${v}hitbox.h,
                 );
-                // the ground it needs clear: its footprint, and a house's
-                // yard around it
-                let ${v}clearance = ${v}kind.clearance();
-                let ${v}area = Rect::new(
-                    ${v}pos.x + ${v}clearance.x,
-                    ${v}pos.y + ${v}clearance.y,
-                    ${v}clearance.w,
-                    ${v}clearance.h,
-                );
-                let ${v}on_building = ${!buildings}.iter().any(|building| {
-                    Rect::new(
-                        building.pos.x + building.hitbox.x,
-                        building.pos.y + building.hitbox.y,
-                        building.hitbox.w,
-                        building.hitbox.h,
-                    )
-                    .overlaps(&${v}area)
-                });
-                // that ground's cells: all in the world, none blocked (by a
-                // tree, a building or a yard's props), and no unit standing
-                // in the footprint's
-                let ${v}in_world = ${v}area.x >= 0.0
-                    && ${v}area.y >= 0.0
-                    && ${v}area.right() <= WORLD_W
-                    && ${v}area.bottom() <= WORLD_H;
+                // the footprint's cells, blocked once it's placed
                 let ${v}x0 = (${v}rect.x / CELL).floor().max(0.0) as usize;
                 let ${v}y0 = (${v}rect.y / CELL).floor().max(0.0) as usize;
                 let ${v}x1 = ((${v}rect.right() / CELL).ceil().max(0.0) as usize).min(${!grid}.w);
                 let ${v}y1 = ((${v}rect.bottom() / CELL).ceil().max(0.0) as usize).min(${!grid}.h);
-                let mut ${v}on_trees = false;
-                let ${v}ax1 = ((${v}area.right() / CELL).ceil().max(0.0) as usize).min(${!grid}.w);
-                let ${v}ay1 = ((${v}area.bottom() / CELL).ceil().max(0.0) as usize).min(${!grid}.h);
-                for ${v}cy in (${v}area.y / CELL).floor().max(0.0) as usize..${v}ay1 {
-                    for ${v}cx in (${v}area.x / CELL).floor().max(0.0) as usize..${v}ax1 {
-                        ${v}on_trees = ${v}on_trees || ${!grid}.blocked[${v}cy * ${!grid}.w + ${v}cx];
-                    }
-                }
-                // what it needs first: a finished building of this player's
-                let ${v}needs_met = match ${v}kind.needs() {
-                    None => true,
-                    Some(${v}need) => ${!buildings}.iter().any(|building| {
-                        building.kind == ${v}need && building.owner == ${!player} && building.finished()
-                    }),
-                };
-                let ${v}on_unit = ${!units}.iter().any(|unit| {
-                    let cx = (unit.pos.x / CELL).floor();
-                    let cy = (unit.pos.y / CELL).floor();
-                    cx >= ${v}x0 as f32 && cx < ${v}x1 as f32 && cy >= ${v}y0 as f32 && cy < ${v}y1 as f32
-                });
                 // the builders: this player's own pawns, each named once
                 let mut ${v}builders: Vec<u32> = vec![];
                 for ${v}id in ${v}pawns.iter() {
@@ -89,8 +45,10 @@ cat << EOF
                         ${v}builders.push(*${v}id);
                     }
                 }
-                let ${v}blocked = ${v}on_building || !${v}in_world || ${v}on_trees || ${v}on_unit;
-                if !${v}blocked && ${v}needs_met && !${v}builders.is_empty() && ${!gold}[${!player}] >= ${v}kind.cost() {
+                // the ground clear and what it needs built (can_place, as the
+                // ghost shows it), a pawn to build it, and the gold
+                let ${v}placeable = can_place(*${v}kind, ${v}pos, ${!player}, &${!units}, &${!buildings}, &${!grid});
+                if ${v}placeable && !${v}builders.is_empty() && ${!gold}[${!player}] >= ${v}kind.cost() {
                     ${!gold}[${!player}] -= ${v}kind.cost();
                     let ${v}id = ${!next_id};
                     let mut ${v}building = Building::new(${v}id, ${!player}, *${v}kind, ${v}pos);
@@ -117,7 +75,7 @@ cat << EOF
                                 PropKind::Gold => (next_random(&mut ${!rng}) % 6) as u8,
                                 PropKind::Sheep => 0,
                             };
-                            let ${v}prop = Prop { kind: ${v}prop_kind, pos: ${v}pos + ${v}slot, house: ${v}id, variant: ${v}variant };
+                            let ${v}prop = Prop { kind: ${v}prop_kind, pos: ${v}pos + ${v}slot, house: ${v}id, variant: ${v}variant, away: 0 };
                             if ${v}prop.blocks() {
                                 let ${v}block = Rect::new(
                                     ${v}prop.pos.x + PROP_BLOCK.x,
@@ -166,7 +124,8 @@ cat << EOF
                         && ${v}building.owner == ${!player}
                         && ${v}building.kind == BuildingKind::MainHall
                         && ${v}building.finished()
-                        && ${v}building.training == 0;
+                        && ${v}building.training == 0
+                        && ${v}building.selling == 0;
                     if ${v}ready && ${!gold}[${!player}] >= PAWN_COST {
                         ${!gold}[${!player}] -= PAWN_COST;
                         ${v}building.training = PAWN_TRAIN_TICKS;
@@ -184,10 +143,34 @@ cat << EOF
                         && ${v}building.kind == BuildingKind::House
                         && ${v}building.finished()
                         && ${v}building.training == 0
+                        && ${v}building.selling == 0
                         && ${v}living < HOUSE_VILLAGERS;
                     if ${v}ready && ${!gold}[${!player}] >= VILLAGER_COST {
                         ${!gold}[${!player}] -= VILLAGER_COST;
                         ${v}building.training = VILLAGER_TRAIN_TICKS;
+                    }
+                }
+            }
+            Command::SellBuilding { building: ${v}sold } => {
+                // a building of this player's, not training or already
+                // coming down, starts coming down (update-buildings.sh takes
+                // it away and pays back); its builders stop building it
+                let mut ${v}selling = false;
+                for ${v}building in ${!buildings}.iter_mut() {
+                    let ${v}sellable = ${v}building.id == *${v}sold
+                        && ${v}building.owner == ${!player}
+                        && ${v}building.training == 0
+                        && ${v}building.selling == 0;
+                    if ${v}sellable {
+                        ${v}building.selling = ${v}building.kind.sell_ticks().max(1);
+                        ${v}selling = true;
+                    }
+                }
+                if ${v}selling {
+                    for ${v}unit in ${!units}.iter_mut() {
+                        if ${v}unit.builds == Some(*${v}sold) {
+                            ${v}unit.builds = None;
+                        }
                     }
                 }
             }
@@ -203,6 +186,7 @@ cat << EOF
                     .find(|building| {
                         building.owner == ${!player}
                             && !building.finished()
+                            && building.selling == 0
                             && Rect::new(
                                 building.pos.x + building.hitbox.x,
                                 building.pos.y + building.hitbox.y,

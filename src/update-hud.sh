@@ -16,6 +16,7 @@ cat << EOF
                     HudAction::Build(${v}kind) => ${!placing} = Some(${v}kind),
                     HudAction::TrainPawn(${v}hall) => ${!outbox}.push(Command::TrainPawn { hall: ${v}hall }),
                     HudAction::BuyVillager(${v}house) => ${!outbox}.push(Command::BuyVillager { house: ${v}house }),
+                    HudAction::Sell(${v}sold) => ${!outbox}.push(Command::SellBuilding { building: ${v}sold }),
                 }
             }
         }

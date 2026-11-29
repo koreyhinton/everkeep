@@ -141,8 +141,10 @@ cat << 'EOF'
     // each villager pays its lord TRIBUTE gold every TRIBUTE_TURNS turns (10 s)
     const TRIBUTE: u32 = 10;
     const TRIBUTE_TURNS: u32 = 100;
-    // a house holds this many villagers
-    const HOUSE_VILLAGERS: usize = 3;
+    // a house holds this many villagers, one with each tool
+    const HOUSE_VILLAGERS: usize = 4;
+    // a slaughtered sheep comes back to its yard after this many turns (10 s)
+    const SHEEP_AWAY_TURNS: u32 = 100;
     // a villager works its chore this many turns (3 s), then rests at home
     // this many (1 s)
     const WORK_TURNS: u32 = 30;
@@ -257,6 +259,10 @@ cat << 'EOF'
                 BuildingKind::House => UnitKind::Villager,
             }
         }
+        // taking it down (selling it) takes half as long as building it
+        fn sell_ticks(self) -> u32 {
+            self.build_ticks() / 2
+        }
         fn train_ticks(self) -> u32 {
             match self {
                 BuildingKind::MainHall => PAWN_TRAIN_TICKS,
@@ -308,8 +314,9 @@ cat << 'EOF'
     }
 
     // a villager's tool, and so its chore: a pickaxe mines its yard's gold
-    // stone, an axe chops its tree, a knife tends its sheep (they carry gold,
-    // wood or meat home), and a hammer mends the house
+    // stone, an axe chops its tree, a knife slaughters its sheep (they carry
+    // gold, wood or meat home), and a hammer mends the house. A house's
+    // villagers each have a different tool.
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum Tool {
         None,
@@ -344,6 +351,7 @@ cat << 'EOF'
         pos: Vec2,   // its base, world space
         house: u32,  // the house whose yard it's in
         variant: u8, // which tree or gold stone picture
+        away: u32,   // a slaughtered sheep: turns until it's back (0 when it's here)
     }
 
     impl Prop {
@@ -351,6 +359,52 @@ cat << 'EOF'
         fn blocks(&self) -> bool {
             self.kind != PropKind::Sheep
         }
+    }
+
+    // whether player can put a building of this kind at pos (its
+    // bottom-center): the ground it needs clear (its footprint, and a
+    // house's yard) is in the world, with no tree, building or yard prop on
+    // it and no unit standing in the footprint, and the player has the
+    // finished building it needs. apply-commands.sh checks every order with
+    // it, and update-placement.sh colors the ghost by it, so they agree.
+    fn can_place(
+        kind: BuildingKind,
+        pos: Vec2,
+        player: usize,
+        units: &[Unit],
+        buildings: &[Building],
+        grid: &PathGrid,
+    ) -> bool {
+        let hitbox = kind.hitbox();
+        let rect = Rect::new(pos.x + hitbox.x, pos.y + hitbox.y, hitbox.w, hitbox.h);
+        let clearance = kind.clearance();
+        let area = Rect::new(pos.x + clearance.x, pos.y + clearance.y, clearance.w, clearance.h);
+        let in_world = area.x >= 0.0 && area.y >= 0.0 && area.right() <= WORLD_W && area.bottom() <= WORLD_H;
+        // the area's cells, none blocked (trees, buildings, yard props: a
+        // building blocks every cell its footprint touches)
+        let mut on_trees = false;
+        let ax1 = ((area.right() / CELL).ceil().max(0.0) as usize).min(grid.w);
+        let ay1 = ((area.bottom() / CELL).ceil().max(0.0) as usize).min(grid.h);
+        for cy in (area.y / CELL).floor().max(0.0) as usize..ay1 {
+            for cx in (area.x / CELL).floor().max(0.0) as usize..ax1 {
+                on_trees = on_trees || grid.blocked[cy * grid.w + cx];
+            }
+        }
+        // no unit standing in the footprint's cells
+        let x0 = (rect.x / CELL).floor().max(0.0);
+        let y0 = (rect.y / CELL).floor().max(0.0);
+        let x1 = (rect.right() / CELL).ceil().max(0.0);
+        let y1 = (rect.bottom() / CELL).ceil().max(0.0);
+        let on_unit = units.iter().any(|unit| {
+            let cx = (unit.pos.x / CELL).floor();
+            let cy = (unit.pos.y / CELL).floor();
+            cx >= x0 && cx < x1 && cy >= y0 && cy < y1
+        });
+        let needs_met = match kind.needs() {
+            None => true,
+            Some(need) => buildings.iter().any(|building| building.kind == need && building.owner == player && building.finished()),
+        };
+        in_world && !on_trees && !on_unit && needs_met
     }
 
     // the sim's random numbers: SplitMix64, the same on every platform and
@@ -421,6 +475,7 @@ cat << 'EOF'
         Build(BuildingKind), // start placing it (a pawn is selected)
         TrainPawn(u32),      // at this hall
         BuyVillager(u32),    // at this house
+        Sell(u32),           // this building
     }
 
     // a HUD button, from hud-buttons.sh: update-hud.sh clicks it and
@@ -507,6 +562,9 @@ cat << 'EOF'
         built: u32,    // construction ticks done; finished at kind.build_ticks()
         training: u32, // ticks left on the unit it's training, 0 when idle
         variant: u8,   // which picture, for a kind that has several (a house)
+        // ticks left taking it down, once sold (0 when it isn't); when it's
+        // down, it's gone and its owner gets back what it cost
+        selling: u32,
     }
 
     impl Building {
@@ -523,6 +581,7 @@ cat << 'EOF'
                 built: 0,
                 training: 0,
                 variant: 0,
+                selling: 0,
             }
         }
         fn finished(&self) -> bool {
@@ -542,6 +601,7 @@ cat << 'EOF'
         gold: [u32; 2], // per player
         me: usize,      // this player's index
         placing: Option<BuildingKind>,
+        placing_ok: bool, // the building being placed can go under the mouse (else the ghost is red)
         drag_start: Option<Vec2>, // screen space
         view: Vec2,               // world position of the screen's top-left
         next_id: u32,             // the id of the next unit or building
@@ -562,6 +622,10 @@ cat << 'EOF'
         PlaceBuilding { kind: BuildingKind, x: i32, y: i32, pawns: Vec<u32> },
         TrainPawn { hall: u32 },
         BuyVillager { house: u32 },
+        // take a building down (it's gone, and its cost back, after
+        // kind.sell_ticks()); a house's villagers leave with it, their cost
+        // back too
+        SellBuilding { building: u32 },
         Move { units: Vec<u32>, x: i32, y: i32 },
     }
 

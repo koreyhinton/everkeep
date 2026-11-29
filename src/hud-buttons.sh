@@ -13,8 +13,10 @@ cat << EOF
     // - a finished hall of theirs (and no units): Train Pawn
     // - a finished house of theirs: Buy Villager, greyed out once it holds
     //   HOUSE_VILLAGERS
+    // - any building of theirs (and no units): Sell, greyed out while it's
+    //   training (or already coming down)
     // A button is also greyed out without the gold, while placing, or while
-    // its building is busy. They stack up from the HUD's bottom-right corner, two
+    // its building is busy (or coming down). They stack up from the HUD's bottom-right corner, two
     // to a column, then into more columns to the left.
     let ${v}pawns = ${!units}.iter().any(|unit| unit.selected && unit.owner == ${!me});
     let ${v}hall = ${!buildings}.iter().find(|building| {
@@ -38,19 +40,25 @@ cat << EOF
                 ${!gold} >= ${v}kind.cost() && ${!placing}.is_none() && ${v}needs_met,
             ));
         }
-    } else if let Some(${v}hall) = ${v}hall {
-        ${v}wanted.push((
-            "Train Pawn",
-            HudAction::TrainPawn(${v}hall.id),
-            ${!gold} >= PAWN_COST && ${v}hall.training == 0,
-        ));
-    } else if let Some(${v}house) = ${v}house {
-        let ${v}living = ${!units}.iter().filter(|unit| unit.home == Some(${v}house.id)).count();
-        ${v}wanted.push((
-            "Buy Villager",
-            HudAction::BuyVillager(${v}house.id),
-            ${!gold} >= VILLAGER_COST && ${v}house.training == 0 && ${v}living < HOUSE_VILLAGERS,
-        ));
+    } else {
+        if let Some(${v}hall) = ${v}hall {
+            ${v}wanted.push((
+                "Train Pawn",
+                HudAction::TrainPawn(${v}hall.id),
+                ${!gold} >= PAWN_COST && ${v}hall.training == 0 && ${v}hall.selling == 0,
+            ));
+        }
+        if let Some(${v}house) = ${v}house {
+            let ${v}living = ${!units}.iter().filter(|unit| unit.home == Some(${v}house.id)).count();
+            ${v}wanted.push((
+                "Buy Villager",
+                HudAction::BuyVillager(${v}house.id),
+                ${!gold} >= VILLAGER_COST && ${v}house.training == 0 && ${v}house.selling == 0 && ${v}living < HOUSE_VILLAGERS,
+            ));
+        }
+        if let Some(${v}sold) = ${!buildings}.iter().find(|building| building.selected && building.owner == ${!me}) {
+            ${v}wanted.push(("Sell", HudAction::Sell(${v}sold.id), ${v}sold.training == 0 && ${v}sold.selling == 0));
+        }
     }
     let ${!hud_buttons}: Vec<HudButton> = ${v}wanted
         .into_iter()

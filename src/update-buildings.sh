@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units Buildings Grid NextId Rng
+. ${NSMAP}/bind ${v} Units Buildings Props Grid NextId Rng Gold
 
 cat << EOF
 
@@ -15,15 +15,60 @@ cat << EOF
     //   once it's finished, they're free again.
     // - Training: a building's training counts down, and at 0 what it
     //   trains steps out just in front of it: a hall's pawn, or a house's
-    //   villager, who lives there and gets a random tool (from Rng).
+    //   villager, who lives there and gets a random tool (from Rng), one
+    //   nobody in the house has yet.
+    // - Selling: a building coming down counts down its selling, and when
+    //   it's down it's gone, with its yard's props (their ground freed, and
+    //   its own) and the villagers who lived there. Its owner gets back what
+    //   it cost, and what they cost.
     // (A villager's working is its chore's, from update-villagers.sh.)
     for ${v}unit in ${!units}.iter_mut() {
         if ${v}unit.kind == UnitKind::Pawn {
             ${v}unit.working = false;
         }
     }
+    let mut ${v}down: Vec<u32> = vec![];
     for ${v}building in ${!buildings}.iter_mut() {
-        if !${v}building.finished() {
+        if ${v}building.selling > 0 {
+            ${v}building.selling -= 1;
+            if ${v}building.selling == 0 {
+                ${v}down.push(${v}building.id);
+            }
+        }
+    }
+    for ${v}id in ${v}down {
+        if let Some(${v}i) = ${!buildings}.iter().position(|building| building.id == ${v}id) {
+            let ${v}gone = ${!buildings}.remove(${v}i);
+            let ${v}residents = ${!units}.iter().filter(|unit| unit.home == Some(${v}id)).count() as u32;
+            ${!gold}[${v}gone.owner] += ${v}gone.kind.cost() + ${v}residents * VILLAGER_COST;
+            ${!units}.retain(|unit| unit.home != Some(${v}id));
+            // free its ground, and its yard's trees' and gold stones'
+            let mut ${v}freed: Vec<Rect> = vec![Rect::new(
+                ${v}gone.pos.x + ${v}gone.hitbox.x,
+                ${v}gone.pos.y + ${v}gone.hitbox.y,
+                ${v}gone.hitbox.w,
+                ${v}gone.hitbox.h,
+            )];
+            for ${v}prop in ${!props}.iter().filter(|prop| prop.house == ${v}id && prop.blocks()) {
+                ${v}freed.push(Rect::new(
+                    ${v}prop.pos.x + PROP_BLOCK.x,
+                    ${v}prop.pos.y + PROP_BLOCK.y,
+                    PROP_BLOCK.w,
+                    PROP_BLOCK.h,
+                ));
+            }
+            for ${v}rect in ${v}freed {
+                for ${v}cy in (${v}rect.y / CELL).floor().max(0.0) as usize..((${v}rect.bottom() / CELL).ceil().max(0.0) as usize).min(${!grid}.h) {
+                    for ${v}cx in (${v}rect.x / CELL).floor().max(0.0) as usize..((${v}rect.right() / CELL).ceil().max(0.0) as usize).min(${!grid}.w) {
+                        ${!grid}.blocked[${v}cy * ${!grid}.w + ${v}cx] = false;
+                    }
+                }
+            }
+            ${!props}.retain(|prop| prop.house != ${v}id);
+        }
+    }
+    for ${v}building in ${!buildings}.iter_mut() {
+        if !${v}building.finished() && ${v}building.selling == 0 {
             let ${v}rect = Rect::new(
                 ${v}building.pos.x + ${v}building.hitbox.x,
                 ${v}building.pos.y + ${v}building.hitbox.y,
@@ -102,7 +147,12 @@ cat << EOF
             let mut ${v}unit = Unit::new(${!next_id}, ${v}owner, ${v}pos);
             if ${v}kind == UnitKind::Villager {
                 ${v}unit.kind = UnitKind::Villager;
-                ${v}unit.tool = TOOLS[(next_random(&mut ${!rng}) % TOOLS.len() as u64) as usize];
+                let ${v}free: Vec<Tool> = TOOLS
+                    .into_iter()
+                    .filter(|tool| !${!units}.iter().any(|unit| unit.home == Some(${v}from) && unit.tool == *tool))
+                    .collect();
+                let ${v}choices = if ${v}free.is_empty() { TOOLS.to_vec() } else { ${v}free };
+                ${v}unit.tool = ${v}choices[(next_random(&mut ${!rng}) % ${v}choices.len() as u64) as usize];
                 ${v}unit.home = Some(${v}from);
                 ${v}unit.chore = Chore::Resting;
                 ${v}unit.timer = REST_TURNS;

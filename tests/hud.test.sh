@@ -73,6 +73,7 @@ fn new_world() -> World {
         gold: [START_GOLD; 2],
         me: 0,
         placing: None,
+        placing_ok: false,
         drag_start: None,
         view: Vec2::ZERO,
         next_id: 1,
@@ -356,7 +357,7 @@ fn a_house_sells_villagers_until_its_full() {
     let mut world = new_world();
     world.buildings.push(my_house(5));
     let draws = look(&mut world);
-    assert!(texts(&draws).iter().any(|text| text == "Village House (0/3 villagers)"), "the HUD doesn't count the villagers: {:?}", texts(&draws));
+    assert!(texts(&draws).iter().any(|text| text == "Village House (0/4 villagers)"), "the HUD doesn't count the villagers: {:?}", texts(&draws));
     assert!(enabled(&draws, "Buy Villager"));
     click(&mut world, button(&draws, "Buy Villager"));
     assert_eq!(world.outbox, vec![Command::BuyVillager { house: 5 }], "Buy Villager didn't order a villager");
@@ -368,16 +369,40 @@ fn a_house_sells_villagers_until_its_full() {
     world.gold[0] = VILLAGER_COST - 1;
     assert!(!enabled(&look(&mut world), "Buy Villager"), "Buy Villager isn't greyed out without the gold");
     world.gold[0] = START_GOLD;
-    for id in 10..13 {
+    for id in 10..14 {
         world.units.push(villager(id, 5));
     }
     let draws = look(&mut world);
-    assert!(texts(&draws).iter().any(|text| text == "Village House (3/3 villagers)"), "the HUD doesn't count three villagers");
+    assert!(texts(&draws).iter().any(|text| text == "Village House (4/4 villagers)"), "the HUD doesn't count four villagers");
     assert!(!enabled(&draws, "Buy Villager"), "Buy Villager isn't greyed out in a full house");
     world.units.pop();
     assert!(enabled(&look(&mut world), "Buy Villager"), "a house with room is greyed out");
 
     world.buildings[0].built = 0;
     assert!(!has_button(&look(&mut world), "Buy Villager"), "Buy Villager shows on a house still going up");
+}
+// a selected building offers Sell, greyed out while it trains or is coming
+// down; while it's coming down the HUD says so and it trains nothing
+#[test]
+fn a_building_can_be_sold() {
+    let mut world = new_world();
+    world.buildings.push(my_hall(3));
+    let draws = look(&mut world);
+    assert!(enabled(&draws, "Sell"), "no Sell for a selected hall");
+    click(&mut world, button(&draws, "Sell"));
+    assert_eq!(world.outbox, vec![Command::SellBuilding { building: 3 }], "Sell didn't order the hall sold");
+    world.outbox.clear();
+
+    world.buildings[0].training = 5;
+    assert!(!enabled(&look(&mut world), "Sell"), "Sell isn't greyed out while training");
+    world.buildings[0].training = 0;
+    world.buildings[0].selling = 5;
+    let draws = look(&mut world);
+    assert!(!enabled(&draws, "Sell"), "Sell isn't greyed out while coming down");
+    assert!(!enabled(&draws, "Train Pawn"), "Train Pawn isn't greyed out while coming down");
+    assert!(texts(&draws).iter().any(|text| text == "Main Hall (taking down)"), "the HUD doesn't say it's coming down: {:?}", texts(&draws));
+
+    world.buildings[0].selected = false;
+    assert!(!has_button(&look(&mut world), "Sell"), "Sell shows with nothing selected");
 }
 EOF

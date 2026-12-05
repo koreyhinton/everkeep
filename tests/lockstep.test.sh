@@ -23,7 +23,6 @@ v=mn_
 # maps
 export ${v}reset_World=world
 export ${v}reset_Map=DEFAULT_MAP
-export ${v}reset_Players=players
 export ${v}reset_Seed=seed
 export ${v}canapply_Kind=*site_kind
 export ${v}canapply_Pos=site_pos
@@ -43,6 +42,13 @@ export ${v}apply_NextId=world.next_id
 export ${v}apply_Grid=world.grid
 export ${v}apply_Props=world.props
 export ${v}apply_Rng=world.rng
+export ${v}rival_Script=script
+export ${v}rival_Turn=turn
+export ${v}rival_Player=1
+export ${v}rival_Start=world.start[1]
+export ${v}rival_Units=world.units
+export ${v}rival_Buildings=world.buildings
+export ${v}rival_Orders=rival_cmds
 export ${v}vill_Units=world.units
 export ${v}vill_Buildings=world.buildings
 export ${v}vill_Props=world.props
@@ -103,26 +109,35 @@ fn screen_height() -> f32 {
     600.0
 }
 
-fn new_world(players: u32, seed: u64) -> World {
-    let mut world = World {
-        units: vec![],
-        buildings: vec![],
-        props: vec![],
-        gold: [START_GOLD; 2],
-        me: 0,
-        placing: None,
-        placing_ok: false,
-        drag_start: None,
-        view: Vec2::ZERO,
-        next_id: 0,
-        outbox: vec![],
-        objectives: [0; 2],
-        grid: PathGrid { w: 0, h: 0, blocked: vec![] },
-        explored: vec![],
-        objectives_open: false,
-        rng: 0,
-    };
+fn new_world(seed: u64) -> World {
+    let mut world = NEW_WORLD;
     ` ./world-reset.sh ${v}reset_ `
+    world
+}
+
+// new_world, but the rival (player 1) has no pawn: an idle, finished hall
+// stands where it started, with its cells blocked (it takes the pawn's id).
+// For tests about something else, with a rival hall to find or walk around.
+fn rival_hall_world(seed: u64) -> World {
+    let mut world = new_world(seed);
+    let at = world.units.iter().position(|unit| unit.owner == 1).unwrap();
+    let pawn = world.units.remove(at);
+    let mut hall = Building {
+        id: pawn.id,
+        owner: 1,
+        kind: BuildingKind::MainHall,
+        pos: pawn.pos,
+        hitbox: HALL_HITBOX,
+        ..NEW_BUILDING
+    };
+    hall.built = HALL_BUILD_TICKS;
+    let rect = Rect::new(pawn.pos.x + HALL_HITBOX.x, pawn.pos.y + HALL_HITBOX.y, HALL_HITBOX.w, HALL_HITBOX.h);
+    for cy in (rect.y / CELL).floor() as usize..((rect.bottom() / CELL).ceil() as usize).min(GRID_H) {
+        for cx in (rect.x / CELL).floor() as usize..((rect.right() / CELL).ceil() as usize).min(GRID_W) {
+            world.grid.blocked[cy * GRID_W + cx] = true;
+        }
+    }
+    world.buildings.push(hall);
     world
 }
 
@@ -136,13 +151,31 @@ fn run_turns(world: &mut World, confirmed: BTreeMap<u32, [Vec<Command>; 2]>, tur
 // run_turns, calling watch after every tick
 fn run_turns_watching(
     world: &mut World,
+    confirmed: BTreeMap<u32, [Vec<Command>; 2]>,
+    turns: u32,
+    watch: impl FnMut(&World),
+) {
+    run_turns_with_rival(world, confirmed, turns, &[], 0, watch);
+}
+
+// run_turns_watching, with player 1 as the offline rival following script
+// (rival-orders.sh, as main.sh's offline loopback does), its turns counted
+// from first_turn
+fn run_turns_with_rival(
+    world: &mut World,
     mut confirmed: BTreeMap<u32, [Vec<Command>; 2]>,
     turns: u32,
+    script: &[RivalStep],
+    first_turn: u32,
     mut watch: impl FnMut(&World),
 ) {
     for tick in 0..turns * TICKS_PER_TURN {
         if tick % TICKS_PER_TURN == 0 {
-            let turn_cmds = confirmed.remove(&(tick / TICKS_PER_TURN)).unwrap_or_default();
+            let mut turn_cmds = confirmed.remove(&(tick / TICKS_PER_TURN)).unwrap_or_default();
+            let turn = first_turn + tick / TICKS_PER_TURN;
+            let mut rival_cmds: Vec<Command> = vec![];
+            ` ./rival-orders.sh ${v}rival_ `
+            turn_cmds[1].extend(rival_cmds);
             for player in 0..2usize {
                 for cmd in turn_cmds[player].iter() {
                     let mut site_pos = Vec2::ZERO;
@@ -235,8 +268,8 @@ fn a_match(world: &World) -> BTreeMap<u32, [Vec<Command>; 2]> {
 
 #[test]
 fn the_same_seed_and_commands_give_the_same_world() {
-    let mut a = new_world(2, 42);
-    let mut b = new_world(2, 42);
+    let mut a = new_world(42);
+    let mut b = new_world(42);
     assert_eq!(checksum_of(&a), checksum_of(&b), "the same seed spawned different worlds");
 
     let (match_a, match_b) = (a_match(&a), a_match(&b));
@@ -255,12 +288,12 @@ fn the_same_seed_and_commands_give_the_same_world() {
 
 #[test]
 fn a_different_seed_spawns_a_different_world() {
-    assert_ne!(checksum_of(&new_world(2, 1)), checksum_of(&new_world(2, 2)));
+    assert_ne!(checksum_of(&new_world(1)), checksum_of(&new_world(2)));
 }
 
 #[test]
 fn a_player_cant_move_the_other_players_units() {
-    let mut world = new_world(2, 7);
+    let mut world = new_world(7);
     let theirs = world.units.iter().find(|unit| unit.owner == 1).unwrap().pos;
     let mut confirmed = BTreeMap::new();
     // player 0 orders player 1's pawn (id 1)
@@ -272,7 +305,7 @@ fn a_player_cant_move_the_other_players_units() {
 
 #[test]
 fn a_player_cant_train_at_the_other_players_hall() {
-    let mut world = new_world(2, 7);
+    let mut world = new_world(7);
     let theirs = finished_hall(&mut world, 1, vec2(1600.0, 1200.0));
     let mut confirmed = BTreeMap::new();
     // player 0 trains at player 1's hall
@@ -285,7 +318,7 @@ fn a_player_cant_train_at_the_other_players_hall() {
 
 #[test]
 fn nothing_is_built_or_trained_without_the_gold() {
-    let mut world = new_world(1, 7);
+    let mut world = rival_hall_world(7);
     let mut confirmed = BTreeMap::new();
     // two halls use 400 of the 500 gold; the third can't be paid for
     confirmed.insert(0, [vec![
@@ -298,7 +331,7 @@ fn nothing_is_built_or_trained_without_the_gold() {
     assert_eq!(world.gold[0], START_GOLD - 2 * HALL_COST);
 
     // 60 gold and two finished halls: one pawn, not two
-    let mut world = new_world(1, 7);
+    let mut world = rival_hall_world(7);
     world.gold[0] = PAWN_COST + 10;
     let first = finished_hall(&mut world, 0, vec2(1000.0, 1200.0));
     let second = finished_hall(&mut world, 0, vec2(2000.0, 1200.0));
@@ -311,7 +344,7 @@ fn nothing_is_built_or_trained_without_the_gold() {
 
 #[test]
 fn halls_cant_overlap() {
-    let mut world = new_world(1, 7);
+    let mut world = rival_hall_world(7);
     let mut confirmed = BTreeMap::new();
     confirmed.insert(0, [vec![
         place(800, 800, &[0]),
@@ -324,7 +357,7 @@ fn halls_cant_overlap() {
 
 #[test]
 fn extreme_values_are_clamped_to_the_world() {
-    let mut world = new_world(1, 7);
+    let mut world = rival_hall_world(7);
     let mut confirmed = BTreeMap::new();
     confirmed.insert(0, [vec![
         Command::Move { units: vec![0; 100_000], x: i32::MAX, y: i32::MIN },
@@ -358,18 +391,16 @@ fn spot_of(pos: Vec2) -> usize {
 }
 
 #[test]
-fn offline_has_an_idle_rival_hall() {
+fn both_players_start_with_a_pawn_where_they_start() {
     for seed in 0..16 {
-        let world = new_world(1, seed);
-        assert_eq!(world.buildings.len(), 1, "offline should start with one rival hall");
-        let hall = &world.buildings[0];
-        assert_eq!(hall.owner, 1);
-        assert_eq!(hall.kind, BuildingKind::MainHall);
-        assert!(hall.built >= BUILDING_INFO[hall.kind as usize].build_ticks, "the rival hall should already be standing");
-        assert_ne!(spot_of(hall.pos), spot_of(world.units[0].pos), "the rival hall shares the player's spot");
-        let rect = footprint(hall);
-        assert!(rect.x >= 0.0 && rect.y >= 0.0 && rect.right() <= WORLD_W && rect.bottom() <= WORLD_H);
-        assert_eq!(hall.pos, hall.pos.round(), "the rival hall should sit on whole pixels");
+        let world = new_world(seed);
+        assert!(world.buildings.is_empty(), "a game should start with no buildings");
+        for owner in 0..2 {
+            let pawns: Vec<&Unit> = world.units.iter().filter(|unit| unit.owner == owner).collect();
+            assert_eq!(pawns.len(), 1, "seed {seed}: player {owner} should start with one pawn");
+            assert_eq!(pawns[0].pos, world.start[owner], "seed {seed}: World::start isn't where player {owner}'s pawn started");
+            assert_eq!(pawns[0].pos, pawns[0].pos.round(), "a pawn should start on whole pixels");
+        }
         assert_eq!(world.objectives, [0, 0]);
     }
 }
@@ -377,7 +408,7 @@ fn offline_has_an_idle_rival_hall() {
 #[test]
 fn players_start_at_different_spawn_spots() {
     for seed in 0..32 {
-        let world = new_world(2, seed);
+        let world = new_world(seed);
         let spots: Vec<usize> = world.units.iter().map(|unit| spot_of(unit.pos)).collect();
         assert_eq!(spots.len(), 2);
         assert_ne!(spots[0], spots[1], "seed {seed}: both players start at the same spot");
@@ -388,12 +419,10 @@ fn players_start_at_different_spawn_spots() {
 fn every_spawn_spot_gets_used() {
     let mut used = [[false; 4]; 2];
     for seed in 0..64 {
-        let world = new_world(2, seed);
+        let world = new_world(seed);
         for unit in world.units.iter() {
             used[unit.owner][spot_of(unit.pos)] = true;
         }
-        let offline = new_world(1, seed);
-        used[1][spot_of(offline.buildings[0].pos)] = true;
     }
     assert_eq!(used, [[true; 4]; 2], "some player never starts at some spot");
 }
@@ -401,21 +430,16 @@ fn every_spawn_spot_gets_used() {
 #[test]
 fn the_same_seed_picks_the_same_spots() {
     for seed in [3, 9, 27] {
-        let a = new_world(2, seed);
-        let b = new_world(2, seed);
+        let a = new_world(seed);
+        let b = new_world(seed);
         let spots = |world: &World| world.units.iter().map(|unit| unit.pos).collect::<Vec<Vec2>>();
         assert_eq!(spots(&a), spots(&b));
     }
 }
 
 #[test]
-fn online_starts_without_halls() {
-    assert!(new_world(2, 7).buildings.is_empty());
-}
-
-#[test]
 fn walking_to_the_rival_hall_completes_the_objective() {
-    let mut world = new_world(1, 7);
+    let mut world = rival_hall_world(7);
     let hall = world.buildings[0].pos;
     let mut confirmed = BTreeMap::new();
     confirmed.insert(0, [vec![Command::Move { units: vec![0], x: hall.x as i32, y: hall.y as i32 + 100 }], vec![]]);
@@ -430,7 +454,7 @@ fn walking_to_the_rival_hall_completes_the_objective() {
 
 #[test]
 fn far_away_doesnt_complete() {
-    let mut world = new_world(1, 7);
+    let mut world = rival_hall_world(7);
     run_turns(&mut world, BTreeMap::new(), 20);
     assert_eq!(world.objectives, [0, OBJ_BUILD_HALL]);
 }
@@ -448,7 +472,7 @@ fn the_objective_needs_a_unit_within_sight_range() {
     // every seed's rival corner: walk out level with the hall, on the side
     // facing the middle of the world, then sideways toward it
     for seed in 0..16 {
-        let mut world = new_world(1, seed);
+        let mut world = rival_hall_world(seed);
         let rect = footprint(&world.buildings[0]);
         let side = if rect.center().x < WORLD_W / 2.0 { 1.0 } else { -1.0 };
         let edge = if side > 0.0 { rect.right() } else { rect.x };
@@ -470,7 +494,7 @@ fn the_objective_needs_a_unit_within_sight_range() {
 
 #[test]
 fn own_hall_doesnt_count() {
-    let mut world = new_world(2, 7);
+    let mut world = new_world(7);
     let p0 = world.units.iter().find(|unit| unit.owner == 0).unwrap().pos;
     let mut confirmed = BTreeMap::new();
     // player 0 builds right next to their own pawn
@@ -482,8 +506,8 @@ fn own_hall_doesnt_count() {
 
 #[test]
 fn the_objective_is_lockstep() {
-    let mut a = new_world(2, 42);
-    let mut b = new_world(2, 42);
+    let mut a = new_world(42);
+    let mut b = new_world(42);
     let p0 = a.units.iter().find(|unit| unit.owner == 0).unwrap().pos;
     let hall = (inward(p0.x, 300.0), p0.y as i32);
     let mut confirmed = BTreeMap::new();
@@ -504,8 +528,8 @@ fn the_objective_is_lockstep() {
 // other, with every unit far away
 #[test]
 fn a_hall_finds_the_rival_hall_in_its_sight() {
-    let mut a = new_world(2, 42);
-    let mut b = new_world(2, 42);
+    let mut a = new_world(42);
+    let mut b = new_world(42);
     // footprints 1472..1728 and 1928..2184: a 200 px gap
     for world in [&mut a, &mut b] {
         finished_hall(world, 0, vec2(1600.0, 1200.0));
@@ -523,8 +547,8 @@ fn a_hall_finds_the_rival_hall_in_its_sight() {
 
 #[test]
 fn building_a_hall_completes_the_objective_for_its_owner_only() {
-    let mut a = new_world(2, 42);
-    let mut b = new_world(2, 42);
+    let mut a = new_world(42);
+    let mut b = new_world(42);
     run_turns(&mut a, BTreeMap::new(), 5);
     assert_eq!(a.objectives, [0, 0], "built a hall without building one");
     let p1 = a.units.iter().find(|unit| unit.owner == 1).unwrap().pos;
@@ -541,9 +565,9 @@ fn building_a_hall_completes_the_objective_for_its_owner_only() {
 
 #[test]
 fn the_checksum_covers_objectives() {
-    let world = new_world(2, 42);
+    let world = new_world(42);
     let before = checksum_of(&world);
-    let mut found = new_world(2, 42);
+    let mut found = new_world(42);
     found.objectives[1] = OBJ_FIND_RIVAL_HALL;
     assert_ne!(checksum_of(&found), before, "objectives aren't in the checksum");
 }
@@ -555,7 +579,7 @@ fn the_checksum_covers_objectives() {
 // is free, and the objective is done. It can't train until it's finished.
 #[test]
 fn a_pawn_walks_over_and_builds_the_hall() {
-    let mut world = new_world(1, 7);
+    let mut world = rival_hall_world(7);
     let p0 = world.units[0].pos;
     let at = (inward(p0.x, 400.0), p0.y as i32);
     let mut confirmed = BTreeMap::new();
@@ -596,7 +620,7 @@ fn a_pawn_walks_over_and_builds_the_hall() {
 // the building takes exactly HALL_BUILD_TICKS ticks of work
 #[test]
 fn building_takes_the_halls_build_time() {
-    let mut world = new_world(1, 7);
+    let mut world = rival_hall_world(7);
     let p0 = world.units[0].pos;
     let mut confirmed = BTreeMap::new();
     confirmed.insert(0, [vec![place(inward(p0.x, 300.0), p0.y as i32, &[0])], vec![]]);
@@ -616,7 +640,7 @@ fn building_takes_the_halls_build_time() {
 // finishes the job
 #[test]
 fn building_stops_when_the_pawn_leaves_and_resumes_when_sent_back() {
-    let mut world = new_world(1, 7);
+    let mut world = rival_hall_world(7);
     let p0 = world.units[0].pos;
     let at = vec2(inward(p0.x, 300.0) as f32, p0.y);
     let mut confirmed = BTreeMap::new();
@@ -650,7 +674,7 @@ fn building_stops_when_the_pawn_leaves_and_resumes_when_sent_back() {
 // the rival's, and nothing is placed or paid for
 #[test]
 fn a_building_needs_a_pawn_of_its_own() {
-    let mut world = new_world(2, 7);
+    let mut world = new_world(7);
     let theirs = world.units[1].target;
     let mut confirmed = BTreeMap::new();
     confirmed.insert(0, [vec![place(1600, 1200, &[]), place(1600, 1200, &[1]), place(1600, 1200, &[99])], vec![]]);
@@ -665,7 +689,7 @@ fn a_building_needs_a_pawn_of_its_own() {
 // it's training does nothing, and the hall can train again after
 #[test]
 fn training_takes_time_one_pawn_at_a_time() {
-    let mut world = new_world(1, 7);
+    let mut world = rival_hall_world(7);
     let hall = finished_hall(&mut world, 0, vec2(1600.0, 1200.0));
     let mut confirmed = BTreeMap::new();
     confirmed.insert(0, [vec![Command::TrainPawn { hall }, Command::TrainPawn { hall }], vec![]]);
@@ -692,23 +716,36 @@ fn training_takes_time_one_pawn_at_a_time() {
 
 #[test]
 fn the_checksum_covers_building_and_training() {
-    let world = new_world(1, 7);
+    let world = rival_hall_world(7);
     let before = checksum_of(&world);
-    let mut changed = new_world(1, 7);
+    let mut changed = rival_hall_world(7);
     changed.buildings[0].built -= 1;
     assert_ne!(checksum_of(&changed), before, "a building's progress isn't in the checksum");
-    let mut changed = new_world(1, 7);
+    let mut changed = rival_hall_world(7);
     changed.buildings[0].training = 3;
     assert_ne!(checksum_of(&changed), before, "a building's training isn't in the checksum");
-    let mut changed = new_world(1, 7);
+    let mut changed = rival_hall_world(7);
     changed.units[0].builds = Some(1);
     assert_ne!(checksum_of(&changed), before, "a unit's building isn't in the checksum");
-    let mut changed = new_world(1, 7);
+    let mut changed = rival_hall_world(7);
     changed.buildings[0].selling = 3;
     assert_ne!(checksum_of(&changed), before, "a building coming down isn't in the checksum");
-    let mut changed = new_world(1, 7);
+    let mut changed = rival_hall_world(7);
     changed.buildings[0].sell_total = 3;
     assert_ne!(checksum_of(&changed), before, "a building's take-down time isn't in the checksum");
+}
+
+// the sim's other per-player state: where each started (the rival builds
+// around it) and the monsters each has killed
+#[test]
+fn the_checksum_covers_starts_and_monsters_killed() {
+    let before = checksum_of(&new_world(7));
+    let mut changed = new_world(7);
+    changed.start[1].x += 1.0;
+    assert_ne!(checksum_of(&changed), before, "where a player started isn't in the checksum");
+    let mut changed = new_world(7);
+    changed.monsters_killed[0] = 1;
+    assert_ne!(checksum_of(&changed), before, "monsters killed aren't in the checksum");
 }
 
 // ---- the village ----
@@ -730,7 +767,7 @@ const HOUSE_AT: Vec2 = Vec2::new(1600.0, 1200.0);
 // offline, with player 0's finished hall at (1000, 1200) and a house (with
 // its yard) placed at HOUSE_AT by pawn 0, then finished; the house's id
 fn village(seed: u64) -> (World, u32) {
-    let mut world = new_world(1, seed);
+    let mut world = rival_hall_world(seed);
     finished_hall(&mut world, 0, vec2(1000.0, 1200.0));
     run_turns(&mut world, orders(vec![place_house(HOUSE_AT.x as i32, HOUSE_AT.y as i32, &[0])]), 1);
     let house = world.buildings.iter_mut().find(|building| building.kind == BuildingKind::House).expect("the house wasn't placed");
@@ -750,7 +787,7 @@ fn buy_villager(world: &mut World, house: u32) -> usize {
 // a village house needs a finished main hall of the player's own
 #[test]
 fn a_house_needs_a_finished_main_hall() {
-    let mut world = new_world(2, 7);
+    let mut world = new_world(7);
     let at = (1600, 1200);
     run_turns(&mut world, orders(vec![place_house(at.0, at.1, &[0])]), 1);
     assert!(world.buildings.is_empty(), "a house went up without a hall");
@@ -798,7 +835,7 @@ fn a_house_gets_a_yard_with_a_tree_gold_and_a_sheep() {
 // edge, where a hall would fit, it doesn't go up
 #[test]
 fn a_house_needs_a_clear_yard() {
-    let mut world = new_world(1, 7);
+    let mut world = rival_hall_world(7);
     finished_hall(&mut world, 0, vec2(2000.0, 1200.0));
     // there the edge's trees reach x = 128; the house's footprint starts at
     // 236, but its yard at 108
@@ -1090,7 +1127,7 @@ fn a_sold_house_comes_down_and_pays_back_it_and_its_villagers() {
 // training; a hall coming down trains no pawns
 #[test]
 fn selling_rules() {
-    let mut world = new_world(2, 7);
+    let mut world = new_world(7);
     let theirs = finished_hall(&mut world, 1, vec2(2400.0, 1800.0));
     run_turns(&mut world, orders(vec![Command::SellBuilding { building: theirs }]), 2);
     assert_eq!(world.buildings[0].selling, 0, "player 0 sold player 1's hall");
@@ -1115,7 +1152,7 @@ fn selling_rules() {
 // and pays its whole cost back once it's down
 #[test]
 fn selling_a_building_going_up_cancels_it() {
-    let mut world = new_world(1, 7);
+    let mut world = rival_hall_world(7);
     let p0 = world.units[0].pos;
     run_turns(&mut world, orders(vec![place(inward(p0.x, 300.0), p0.y as i32, &[0])]), 40);
     let hall = world.buildings.iter().find(|building| building.owner == 0).unwrap();
@@ -1138,7 +1175,7 @@ fn selling_a_building_going_up_cancels_it() {
 // builder) goes back to building it; only the owner can cancel
 #[test]
 fn a_cancelled_sale_goes_back_to_building() {
-    let mut world = new_world(1, 7);
+    let mut world = rival_hall_world(7);
     let p0 = world.units[0].pos;
     run_turns(&mut world, orders(vec![place(inward(p0.x, 300.0), p0.y as i32, &[0])]), 40);
     let id = world.buildings.iter().find(|building| building.owner == 0).unwrap().id;
@@ -1183,6 +1220,174 @@ fn a_cancelled_house_sale_keeps_what_hasnt_left() {
     buy_villager(&mut world, house);
 }
 
+// ---- the offline rival ----
+
+// the rival (player 1) follows script from from_turn, for turns
+fn run_rival(world: &mut World, script: &[RivalStep], from_turn: u32, turns: u32) {
+    run_turns_with_rival(world, BTreeMap::new(), turns, script, from_turn, |_| {});
+}
+
+// where a rival's step offset lands, from where it started: toward the middle
+fn rival_spot(world: &World, offset: Vec2) -> Vec2 {
+    let start = world.start[1];
+    let flip = vec2(
+        if start.x > WORLD_W / 2.0 { -1.0 } else { 1.0 },
+        if start.y > WORLD_H / 2.0 { -1.0 } else { 1.0 },
+    );
+    (start + offset * flip).round()
+}
+
+// the map's script starts with a keep beside where the rival started, toward
+// the middle of the world, from any corner; its pawn goes to build it, and
+// it pays for it
+#[test]
+fn the_rival_puts_its_keep_beside_its_start_toward_the_middle() {
+    let mut corners = [false; 4];
+    for seed in 0..16 {
+        let mut world = new_world(seed);
+        run_rival(&mut world, DEFAULT_MAP.rival_script, 0, 1);
+        let hall = world.buildings.iter().find(|building| building.owner == 1).expect("the rival placed no keep");
+        assert_eq!(hall.kind, BuildingKind::MainHall);
+        assert_eq!(hall.pos, rival_spot(&world, vec2(250.0, 0.0)), "seed {seed}: the keep isn't toward the middle");
+        assert_eq!(world.gold[1], START_GOLD - HALL_COST, "the rival's keep wasn't paid for");
+        let pawn = world.units.iter().find(|unit| unit.owner == 1).unwrap();
+        assert_eq!(pawn.builds, Some(hall.id), "the rival's pawn wasn't sent to build its keep");
+        assert!(world.buildings.iter().all(|building| building.owner == 1), "the rival built for player 0");
+        corners[spot_of(world.start[1])] = true;
+    }
+    assert_eq!(corners, [true; 4], "some corner was never tried");
+}
+
+const LATE_KEEP: &[RivalStep] = &[RivalStep { turn: 20, order: RivalOrder::Build(BuildingKind::MainHall, Vec2::new(250.0, 0.0)) }];
+
+// a step waits for its turn
+#[test]
+fn the_rival_waits_for_a_steps_turn() {
+    let mut world = new_world(3);
+    run_rival(&mut world, LATE_KEEP, 0, 20);
+    assert!(world.buildings.is_empty(), "the rival built before its step's turn");
+    run_rival(&mut world, LATE_KEEP, 20, 1);
+    assert_eq!(world.buildings.len(), 1, "the rival didn't build on its step's turn");
+}
+
+const KEEP_THEN_HOUSE: &[RivalStep] = &[
+    RivalStep { turn: 0, order: RivalOrder::Build(BuildingKind::MainHall, Vec2::new(250.0, 0.0)) },
+    RivalStep { turn: 0, order: RivalOrder::Build(BuildingKind::House, Vec2::new(250.0, 330.0)) },
+];
+
+// a house waits for its keep to be finished and its pawn to be free: the
+// pawn isn't pulled off the keep, and once the keep is up it builds the house
+#[test]
+fn the_rival_waits_on_what_a_step_needs() {
+    let mut world = new_world(5);
+    run_rival(&mut world, KEEP_THEN_HOUSE, 0, 100);
+    assert_eq!(world.buildings.len(), 1, "the rival placed its house before its keep was up");
+    let keep = world.buildings[0].id;
+    assert!(world.buildings[0].built > 0, "the rival's keep isn't going up");
+    let pawn = world.units.iter().find(|unit| unit.owner == 1).unwrap();
+    assert_eq!(pawn.builds, Some(keep), "the rival's pawn was pulled off its keep");
+    run_rival(&mut world, KEEP_THEN_HOUSE, 100, 250);
+    assert!(world.buildings[0].built >= HALL_BUILD_TICKS, "the rival's keep didn't finish");
+    let house = world.buildings.iter().find(|building| building.kind == BuildingKind::House).expect("the rival didn't build its house");
+    assert_eq!(house.owner, 1);
+    assert_eq!(house.pos, rival_spot(&world, vec2(250.0, 330.0)));
+    assert_eq!(world.gold[1], START_GOLD - HALL_COST - HOUSE_COST);
+}
+
+const TWO_PAWNS: &[RivalStep] = &[
+    RivalStep { turn: 0, order: RivalOrder::Train(UnitKind::Pawn) },
+    RivalStep { turn: 0, order: RivalOrder::Train(UnitKind::Pawn) },
+];
+
+// training steps count the pawn it started with: two steps train two more,
+// one at a time, and then it stops
+#[test]
+fn the_rival_trains_until_each_step_is_done() {
+    let mut world = new_world(5);
+    let at = rival_spot(&world, vec2(250.0, 0.0));
+    finished_hall(&mut world, 1, at);
+    run_rival(&mut world, TWO_PAWNS, 0, 1);
+    assert_eq!(world.gold[1], START_GOLD - PAWN_COST, "the rival didn't pay for one pawn");
+    run_rival(&mut world, TWO_PAWNS, 1, 3 * PAWN_TRAIN_TICKS / TICKS_PER_TURN);
+    let pawns = world.units.iter().filter(|unit| unit.owner == 1 && unit.kind == UnitKind::Pawn).count();
+    assert_eq!(pawns, 3, "the rival should have its pawn and two trained");
+    assert_eq!(world.gold[1], START_GOLD - 2 * PAWN_COST);
+    assert_eq!(world.buildings[0].training, 0, "the rival trained past its script");
+}
+
+const TWO_HOUSES: &[RivalStep] = &[
+    RivalStep { turn: 0, order: RivalOrder::Build(BuildingKind::House, Vec2::new(250.0, 330.0)) },
+    RivalStep { turn: 0, order: RivalOrder::Build(BuildingKind::House, Vec2::new(650.0, 330.0)) },
+];
+
+// with its keep already up, a second house still waits for the pawn
+// building the first: it isn't pulled off it
+#[test]
+fn the_rival_doesnt_pull_a_busy_pawn() {
+    let mut world = new_world(5);
+    let at = rival_spot(&world, vec2(250.0, 0.0));
+    finished_hall(&mut world, 1, at);
+    run_rival(&mut world, TWO_HOUSES, 0, 60);
+    let houses: Vec<&Building> = world.buildings.iter().filter(|building| building.kind == BuildingKind::House).collect();
+    assert_eq!(houses.len(), 1, "the rival placed its second house while its pawn built the first");
+    let pawn = world.units.iter().find(|unit| unit.owner == 1).unwrap();
+    assert_eq!(pawn.builds, Some(houses[0].id), "the rival's pawn was pulled off its first house");
+    run_rival(&mut world, TWO_HOUSES, 60, 2 * HOUSE_BUILD_TICKS / TICKS_PER_TURN);
+    assert_eq!(world.buildings.iter().filter(|building| building.kind == BuildingKind::House).count(), 2, "the second house never came");
+}
+
+const ONE_VILLAGER: &[RivalStep] = &[RivalStep { turn: 0, order: RivalOrder::Train(UnitKind::Villager) }];
+
+// a villager in training counts toward its step: one step buys one
+// villager, even with another house free
+#[test]
+fn the_rival_counts_what_its_training() {
+    let mut world = new_world(5);
+    let hall = rival_spot(&world, vec2(250.0, 0.0));
+    finished_hall(&mut world, 1, hall);
+    for offset in [vec2(250.0, 330.0), vec2(650.0, 330.0)] {
+        let at = rival_spot(&world, offset);
+        finished(&mut world, 1, BuildingKind::House, at);
+    }
+    run_rival(&mut world, ONE_VILLAGER, 0, 2 * VILLAGER_TRAIN_TICKS / TICKS_PER_TURN);
+    let villagers = world.units.iter().filter(|unit| unit.owner == 1 && unit.kind == UnitKind::Villager).count();
+    assert_eq!(villagers, 1, "one step bought more than one villager");
+    assert_eq!(world.gold[1], START_GOLD - VILLAGER_COST);
+}
+
+// the map's whole script plays out: a keep, two houses with six villagers
+// between them (no more than HOUSE_VILLAGERS a house), and a second pawn,
+// paid for (in time) by the villagers' tribute. It's deterministic.
+#[test]
+fn the_maps_rival_script_plays_out() {
+    let play = |seed: u64| {
+        let mut world = new_world(seed);
+        let mut turn = 0;
+        let done = |world: &World| {
+            let count = |kind: BuildingKind| world.buildings.iter().filter(|building| {
+                building.owner == 1 && building.kind == kind && building.built >= BUILDING_INFO[kind as usize].build_ticks
+            }).count();
+            let units = |kind: UnitKind| world.units.iter().filter(|unit| unit.owner == 1 && unit.kind == kind).count();
+            count(BuildingKind::MainHall) == 1 && count(BuildingKind::House) == 2 && units(UnitKind::Pawn) == 2 && units(UnitKind::Villager) == 6
+        };
+        while !done(&world) && turn < 6000 {
+            run_rival(&mut world, DEFAULT_MAP.rival_script, turn, 100);
+            turn += 100;
+        }
+        assert!(done(&world), "seed {seed}: the rival's script didn't play out in 10 minutes");
+        for house in world.buildings.iter().filter(|building| building.kind == BuildingKind::House) {
+            let living = world.units.iter().filter(|unit| unit.home == Some(house.id)).count();
+            assert!(living <= HOUSE_VILLAGERS, "a rival house holds {living} villagers");
+        }
+        let second = rival_spot(&world, vec2(650.0, 330.0));
+        assert!(world.buildings.iter().any(|building| building.pos == second), "the second house isn't where the script puts it");
+        assert_ne!(world.objectives[1] & OBJ_BUY_VILLAGER, 0, "the rival's villagers don't count for its objectives");
+        assert!(world.units.iter().filter(|unit| unit.owner == 0).count() == 1, "the rival's script touched player 0");
+        (turn, checksum_of(&world))
+    };
+    assert_eq!(play(2), play(2), "the rival's script isn't deterministic");
+}
+
 // ---- terrain and pathfinding ----
 
 // whether the cell under a world point is blocked (off the grid counts)
@@ -1201,7 +1406,7 @@ fn move_unit(id: u32, to: Vec2) -> BTreeMap<u32, [Vec<Command>; 2]> {
 
 #[test]
 fn the_grid_has_the_maps_trees() {
-    let world = new_world(2, 3);
+    let world = new_world(3);
     assert_eq!((world.grid.w, world.grid.h), (GRID_W, GRID_H));
     for (row, line) in DEFAULT_MAP.tiles.iter().enumerate() {
         for (col, tile) in line.chars().enumerate() {
@@ -1214,19 +1419,8 @@ fn the_grid_has_the_maps_trees() {
 }
 
 #[test]
-fn the_offline_hall_blocks_its_cells() {
-    for seed in 0..8 {
-        let world = new_world(1, seed);
-        let hall = footprint(&world.buildings[0]);
-        for (x, y) in [(hall.x + 1.0, hall.y + 1.0), (hall.center().x, hall.center().y), (hall.right() - 1.0, hall.bottom() - 1.0)] {
-            assert!(blocked_at(&world, vec2(x, y)), "seed {seed}: ({x}, {y}) under the rival hall isn't blocked");
-        }
-    }
-}
-
-#[test]
 fn a_hall_isnt_built_off_the_worlds_edge() {
-    let mut world = new_world(1, 5);
+    let mut world = rival_hall_world(5);
     // no trees, so only the world's edge is in the way
     world.grid.blocked.iter_mut().for_each(|cell| *cell = false);
     let mut confirmed = BTreeMap::new();
@@ -1238,7 +1432,7 @@ fn a_hall_isnt_built_off_the_worlds_edge() {
 #[test]
 fn a_pawn_sent_into_the_trees_stops_at_their_edge() {
     for seed in 0..8 {
-        let mut world = new_world(1, seed);
+        let mut world = rival_hall_world(seed);
         // the world's top-left corner is deep in the trees
         run_turns_watching(&mut world, move_unit(0, vec2(10.0, 10.0)), 200, |world| {
             assert!(!blocked_at(world, world.units[0].pos), "seed {seed}: the pawn walked into the trees at {:?}", world.units[0].pos);
@@ -1251,7 +1445,7 @@ fn a_pawn_sent_into_the_trees_stops_at_their_edge() {
 
 #[test]
 fn a_pawn_walks_around_a_hall_never_under_it() {
-    let mut world = new_world(1, 5);
+    let mut world = rival_hall_world(5);
     // a hall in the middle, and the pawn sent from one side of it to the other
     let mut confirmed = BTreeMap::new();
     confirmed.insert(0, [vec![place(1600, 1250, &[0])], vec![]]);
@@ -1267,7 +1461,7 @@ fn a_pawn_walks_around_a_hall_never_under_it() {
 
 #[test]
 fn a_path_across_open_ground_is_a_straight_line() {
-    let mut world = new_world(1, 5);
+    let mut world = rival_hall_world(5);
     run_turns(&mut world, move_unit(0, vec2(1600.0, 1200.0)), 200);
     run_turns(&mut world, move_unit(0, vec2(2100.0, 1500.0)), 1);
     assert!(world.units[0].path.is_empty(), "waypoints across open ground: {:?}", world.units[0].path);
@@ -1275,7 +1469,7 @@ fn a_path_across_open_ground_is_a_straight_line() {
 
 #[test]
 fn a_new_hall_in_the_way_reroutes_walking_units() {
-    let mut world = new_world(2, 5);
+    let mut world = new_world(5);
     run_turns(&mut world, move_unit(0, vec2(1200.0, 1200.0)), 200);
     // the pawn sets off east, then player 1 puts a hall up in its way
     let mut confirmed = move_unit(0, vec2(2000.0, 1200.0));
@@ -1291,7 +1485,7 @@ fn a_new_hall_in_the_way_reroutes_walking_units() {
 
 #[test]
 fn a_hall_isnt_built_on_trees_or_on_a_unit() {
-    let mut world = new_world(1, 5);
+    let mut world = rival_hall_world(5);
     let pawn = world.units[0].pos;
     let mut confirmed = BTreeMap::new();
     confirmed.insert(0, [vec![
@@ -1307,7 +1501,7 @@ fn a_hall_isnt_built_on_trees_or_on_a_unit() {
 
 #[test]
 fn a_new_pawn_never_appears_under_a_hall() {
-    let mut world = new_world(1, 5);
+    let mut world = rival_hall_world(5);
     // a finished hall, then another going up just below it, where the first
     // one's pawns would step out
     let first = finished_hall(&mut world, 0, vec2(1200.0, 1000.0));
@@ -1325,8 +1519,8 @@ fn a_new_pawn_never_appears_under_a_hall() {
 
 #[test]
 fn paths_are_the_same_on_every_machine() {
-    let mut a = new_world(2, 11);
-    let mut b = new_world(2, 11);
+    let mut a = new_world(11);
+    let mut b = new_world(11);
     let mut confirmed = a_match(&a);
     // and orders into the trees, and across the map
     confirmed.insert(20, [
@@ -1344,18 +1538,18 @@ fn paths_are_the_same_on_every_machine() {
 
 #[test]
 fn the_checksum_covers_unit_positions() {
-    let before = checksum_of(&new_world(1, 5));
-    let mut moved = new_world(1, 5);
+    let before = checksum_of(&rival_hall_world(5));
+    let mut moved = rival_hall_world(5);
     moved.units[0].pos.x += 1.0;
     assert_ne!(checksum_of(&moved), before, "a unit's position isn't in the checksum");
-    let mut sent = new_world(1, 5);
+    let mut sent = rival_hall_world(5);
     sent.units[0].target.y += 1.0;
     assert_ne!(checksum_of(&sent), before, "a unit's target isn't in the checksum");
 }
 
 #[test]
 fn the_checksum_covers_paths() {
-    let mut world = new_world(1, 5);
+    let mut world = rival_hall_world(5);
     run_turns(&mut world, move_unit(0, vec2(10.0, 10.0)), 1);
     let before = checksum_of(&world);
     world.units[0].path.push(vec2(1.0, 2.0));

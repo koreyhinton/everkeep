@@ -25,21 +25,25 @@ export ${v}hbtn_Units=world.units
 export ${v}hbtn_Buildings=world.buildings
 export ${v}hbtn_Gold=world.gold[world.me]
 export ${v}hbtn_Placing=world.placing
+export ${v}hbtn_Moving=world.moving
 export ${v}hbtn_Me=world.me
 export ${v}hbtn_HudButtons=hud_buttons
 export ${v}hud_HudButtons=hud_buttons
 export ${v}hud_Placing=world.placing
+export ${v}hud_Moving=world.moving
 export ${v}hud_Outbox=world.outbox
 export ${v}hbtndraw_Units=world.units
 export ${v}hbtndraw_Buildings=world.buildings
 export ${v}hbtndraw_Gold=world.gold[world.me]
 export ${v}hbtndraw_Placing=world.placing
+export ${v}hbtndraw_Moving=world.moving
 export ${v}hbtndraw_Me=world.me
 export ${v}hbtndraw_HudButtons=hud_buttons
 export ${v}drawhud_Units=world.units
 export ${v}drawhud_Buildings=world.buildings
 export ${v}drawhud_Gold=world.gold[world.me]
 export ${v}drawhud_Placing=world.placing
+export ${v}drawhud_Moving=world.moving
 export ${v}drawhud_Me=world.me
 export ${v}drawhud_HudButtons=hud_buttons
 
@@ -68,21 +72,8 @@ fn new_world() -> World {
     let pos = vec2(150.0, 450.0);
     World {
         units: vec![Unit { id: 0, owner: 0, pos, target: pos, ..NEW_PAWN }],
-        buildings: vec![],
-        props: vec![],
-        gold: [START_GOLD; 2],
-        me: 0,
-        placing: None,
-        placing_ok: false,
-        drag_start: None,
-        view: Vec2::ZERO,
         next_id: 1,
-        outbox: vec![],
-        objectives: [0; 2],
-        grid: PathGrid { w: 0, h: 0, blocked: vec![] },
-        explored: vec![],
-        objectives_open: false,
-        rng: 0,
+        ..NEW_WORLD
     }
 }
 
@@ -251,8 +242,31 @@ fn build_main_hall_starts_placing() {
     let draws = look(&mut world);
     let draws = click(&mut world, button(&draws, "Build Main Hall"));
     assert_eq!(world.placing, Some(BuildingKind::MainHall), "clicking Build Main Hall didn't start placing");
-    assert!(!enabled(&draws, "Build Main Hall"), "Build Main Hall isn't greyed out while placing");
+    assert!(!has_button(&draws, "Build Main Hall"), "Build Main Hall still shows while placing it");
+    assert!(!enabled(&draws, "Build Village House"), "the other Build buttons aren't greyed out while placing");
+    assert!(!enabled(&draws, "Move"), "Move isn't greyed out while placing");
     assert!(world.outbox.is_empty(), "Build Main Hall ordered something before the hall was placed");
+    // with no right-click on a phone, its button cancels placing instead
+    let draws = click(&mut world, button(&draws, "Cancel Placing"));
+    assert_eq!(world.placing, None, "Cancel Placing didn't stop placing");
+    assert!(enabled(&draws, "Build Main Hall"), "Build Main Hall didn't come back after cancelling");
+}
+
+// Move, for a phone: it shows with this player's pawns selected, and turns
+// into Cancel Move once pressed (the next left click on the map orders the
+// move, in update-orders.sh); pressing it again turns it off
+#[test]
+fn move_waits_for_a_click_on_the_map() {
+    let mut world = new_world();
+    assert!(!has_button(&look(&mut world), "Move"), "Move shows with nothing selected");
+    world.units[0].selected = true;
+    let draws = look(&mut world);
+    let draws = click(&mut world, button(&draws, "Move"));
+    assert!(world.moving, "Move didn't wait for a click on the map");
+    assert!(world.outbox.is_empty(), "Move ordered something before a click on the map");
+    assert!(texts(&draws).iter().any(|text| text == "Click where to move"), "no hint while moving: {:?}", texts(&draws));
+    click(&mut world, button(&draws, "Cancel Move"));
+    assert!(!world.moving, "Cancel Move didn't stop waiting");
 }
 
 // Train Pawn orders a pawn at the selected hall; while the hall trains, it's

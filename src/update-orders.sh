@@ -2,14 +2,17 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units View Outbox Me Minimap QuestsToggle
+. ${NSMAP}/bind ${v} Units View Outbox Me Minimap QuestsToggle Moving
 
 cat << EOF
 
     // a right press on the map, or on the minimap, orders this player's
     // selected units there (on the minimap, to the world point it shows).
-    // A press on the quest bubble's toggle doesn't.
-    if is_mouse_button_pressed(MouseButton::Right) {
+    // So does a left press, after the HUD's Move button (Moving, which the
+    // order ends). A press on the quest bubble's toggle doesn't, nor one
+    // elsewhere on the HUD (Move stays on).
+    let ${v}left = ${!moving} && is_mouse_button_pressed(MouseButton::Left);
+    if is_mouse_button_pressed(MouseButton::Right) || ${v}left {
         let (${v}mouse_x, ${v}mouse_y) = mouse_position();
         let ${v}mouse = vec2(${v}mouse_x, ${v}mouse_y);
         let ${v}on_map = ${v}mouse_y < screen_height() - HUD_H && !${!quests_toggle}.contains(${v}mouse);
@@ -30,6 +33,9 @@ cat << EOF
                 x: ${v}at.x.round() as i32,
                 y: ${v}at.y.round() as i32,
             });
+        }
+        if ${v}on_map || ${v}on_minimap {
+            ${!moving} = false;
         }
     }
 

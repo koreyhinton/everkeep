@@ -92,7 +92,7 @@ there are enemies.
 | Pawn | 50 (today) | 5 s |
 | Keep | 200 (today) | 20 s |
 | Village house | 100 | 10 s |
-| Villager (up to 3 per house) | 75, pays 10 every 10 s | 5 s |
+| Villager (up to 4 per house) | 75, pays 10 every 10 s | 5 s |
 | Training fieldhouse | 250 | 15 s |
 | Upgrade fieldhouse | 200 | 10 s |
 | Barracks | 300 | 20 s |
@@ -149,9 +149,8 @@ stats screen you can open (or at the end of an offline test).
   - `ManTower { tower, from }`
 - All costs, prerequisite checks and spawning happen in `apply-command.sh`.
 - Random picks (house sprite, villager tool, the resources scattered around a
-  house) need an RNG stored in `World` and included in the checksum.
-  `world-reset.sh`'s `rng` is local today. `HashMap` order and the frame clock
-  must not be used.
+  house) come from the RNG stored in `World` (`World::rng`), which is in the
+  checksum. `HashMap` order and the frame clock must not be used.
 - Villager wandering and tribute run in fixed ticks in the sim, like
   `update-units.sh`.
 - Sheep, gold stones and trees scattered around a house block the pathfinding
@@ -175,7 +174,7 @@ The PR checklist at the bottom splits the work into PRs, in order.
   `Map` field. It runs as `Command`s through the same sim, at given ticks, so it
   pays, waits on prerequisites and gets scored like a player. For example, on
   Winter's Edge: keep, house, villager, ...
-- **A house holds 3 villagers.**
+- **A house holds 4 villagers,** one with each tool.
 - **City value** is the gold spent on everything still standing, plus a value
   per villager (see End-game statistics).
 - **Left out for now:** the Monastery, Monk and Lancer.
@@ -191,10 +190,10 @@ for each new rule (`tests/mutate.sh`), and README updates.
 | --- | --- | --- |
 | [x] | 1. Objectives | <ul><li>All 8 objectives listed in order, in a bubble that starts closed (only the next objective) and opens with its +/- toggle.</li><li>"Build a main hall" is checked off when you own one.</li><li>Each map's final objective text (`Map::final_objective`).</li><li>This plan.</li></ul> |
 | [x] | 2. Building over time | <ul><li>A general `BuildingKind`, and the HUD's buttons depend on what's selected: a pawn shows the Build buttons, a building shows its own. A button is greyed out while its prerequisite is missing or the building is busy.</li><li>A `PlaceBuilding` command: the site is reserved and paid for, and the selected pawn walks there and builds it over sim ticks.</li><li>Training takes ticks, starting with pawns, one at a time per building.</li><li>The progress bar (`SmallBar_Base`/`SmallBar_Fill`) over anything in progress.</li><li>The checksum covers construction and training.</li><li>The map's preamble, read before a game.</li><li>Faster mutation tests: <code>--changed</code>/<code>--name</code>/<code>--list</code>, and each mutant runs only the tests for its files.</li></ul> |
-| [ ] | 3. The village | <ul><li>Cleanups from the macroquad review of PR 2 (below, done).</li><li>An RNG kept in `World` (in the checksum) for random picks.</li><li>Village house: a random `House1`–`3`, with sheep, gold stones and trees scattered around it that block the grid, and a placement check that leaves room for them.</li><li>Villagers: up to 3 a house, each with a random tool (pickaxe, axe, knife or hammer). They wander and work in the sim, can't be selected, and carry gold, wood or meat.</li><li>Tribute income per villager.</li><li>Objectives 3 and 4.</li></ul> |
+| [x] | 3. The village | <ul><li>Cleanups from the macroquad review of PR 2 (below, done).</li><li>An RNG kept in `World` (in the checksum) for random picks.</li><li>Village house: a random `House1`–`3`, with sheep, gold stones and trees scattered around it that block the grid, and a placement check that leaves room for them.</li><li>Villagers: up to 4 a house, each with a different tool (pickaxe, axe, knife or hammer). They work in the sim, can't be selected, and carry gold, wood or meat.</li><li>Tribute income per villager.</li><li>Objectives 3 and 4.</li><li>Also done: selling a building (a house's villagers leave first, one at a time, each paying back), with Cancel Sell; and the orc review's restructure (models hold only types and data, and snippets run straight through).</li></ul> |
 | [ ] | 4. The military | <ul><li>Training fieldhouse and its upgrade (an archer drawn inside it).</li><li>Barracks, and warriors: controllable, with run and idle animations and no attacks yet.</li><li>Tower, and manning it with an archer to make a guard tower.</li><li>Keep levels 2 and 3, with 1 and 2 archers drawn on top.</li><li>All prerequisite checks and costs.</li><li>Objectives 5–7.</li></ul> |
-| [ ] | 5. Rival and score | <ul><li>Each map's scripted build order for the offline rival, run as commands at set ticks (Winter's Edge first).</li><li>End-game stats counted in the sim: villagers protected, houses protected, monsters killed (0 for now) and city value.</li><li>A stats screen comparing both players.</li></ul> |
-| [ ] | 6. Phone play | <ul><li>Keep it simple, with no special touch gestures.</li><li>A single HUD button gives the selected units a move order: <b>Move</b> for pawns, <b>Move/Attack</b> once warriors can fight. Tap it, then tap the map or the minimap to send them there. It stands in for right-click.</li><li>Tapping to select, and the minimap to look around, already work as left clicks.</li><li>Check that the HUD and the bubble fit a phone-sized screen.</li></ul> |
+| [x] | 5. Rival and score | <ul><li>Each map's scripted build order for the offline rival, run as commands at set ticks (Winter's Edge first).</li><li>End-game stats counted in the sim: villagers protected, houses protected, monsters killed (0 for now) and city value.</li><li>A stats screen comparing both players.</li><li>Done together with PR 6. The offline rival now starts with a pawn, like a player, instead of an idle hall, and builds its keep first. Its build order uses the village for now; the military's buildings and units join it with PR 4.</li></ul> |
+| [x] | 6. Phone play | <ul><li>Keep it simple, with no special touch gestures.</li><li>A single HUD button gives the selected units a move order: <b>Move</b> for pawns, <b>Move/Attack</b> once warriors can fight. Tap it, then tap the map or the minimap to send them there. It stands in for right-click.</li><li>Tapping to select, and the minimap to look around, already work as left clicks.</li><li>Check that the HUD and the bubble fit a phone-sized screen.</li><li>Done together with PR 5. Also: while placing, its Build button becomes <b>Cancel Placing</b> (the other right-click), and the HUD's buttons and text, the bubble and the stats panel shrink to fit a small screen (checked at 844x390 and 667x375). Move/Attack waits for warriors.</li></ul> |
 
 ### Cleanups from the macroquad review of PR 2
 

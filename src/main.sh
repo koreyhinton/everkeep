@@ -6,28 +6,30 @@ export ${v}res_Resources=resources
 
 export ${v}reset_World=world
 export ${v}reset_Map=DEFAULT_MAP
-export ${v}reset_Players=1
 export ${v}reset_Seed=miniquad::date::now\(\).to_bits\(\)
 export ${v}mpreset_World=world
 export ${v}mpreset_Map=DEFAULT_MAP
-export ${v}mpreset_Players=2
 export ${v}mpreset_Seed=seed
 
 export ${v}layout_Minimap=minimap
+export ${v}layout_StatsToggle=stats_toggle
 export ${v}hbtn_Units=world.units
 export ${v}hbtn_Buildings=world.buildings
 export ${v}hbtn_Gold=world.gold[world.me]
 export ${v}hbtn_Placing=world.placing
+export ${v}hbtn_Moving=world.moving
 export ${v}hbtn_Me=world.me
 export ${v}hbtn_HudButtons=hud_buttons
 export ${v}hbtndraw_Units=world.units
 export ${v}hbtndraw_Buildings=world.buildings
 export ${v}hbtndraw_Gold=world.gold[world.me]
 export ${v}hbtndraw_Placing=world.placing
+export ${v}hbtndraw_Moving=world.moving
 export ${v}hbtndraw_Me=world.me
 export ${v}hbtndraw_HudButtons=hud_buttons
 export ${v}hud_HudButtons=hud_buttons
 export ${v}hud_Placing=world.placing
+export ${v}hud_Moving=world.moving
 export ${v}hud_Outbox=world.outbox
 export ${v}canghost_Kind=ghost_kind
 export ${v}canghost_Pos=ghost_pos
@@ -51,6 +53,7 @@ export ${v}orders_Units=world.units
 export ${v}orders_View=world.view
 export ${v}orders_Outbox=world.outbox
 export ${v}orders_Me=world.me
+export ${v}orders_Moving=world.moving
 export ${v}orders_Minimap=minimap
 export ${v}mmview_Minimap=minimap
 export ${v}mmview_View=world.view
@@ -74,6 +77,13 @@ export ${v}apply_NextId=world.next_id
 export ${v}apply_Grid=world.grid
 export ${v}apply_Props=world.props
 export ${v}apply_Rng=world.rng
+export ${v}rival_Script=DEFAULT_MAP.rival_script
+export ${v}rival_Turn=turn_now
+export ${v}rival_Player=rival
+export ${v}rival_Start=world.start[rival]
+export ${v}rival_Units=world.units
+export ${v}rival_Buildings=world.buildings
+export ${v}rival_Orders=rival_cmds
 export ${v}vill_Units=world.units
 export ${v}vill_Buildings=world.buildings
 export ${v}vill_Props=world.props
@@ -174,6 +184,7 @@ export ${v}drawhud_Units=world.units
 export ${v}drawhud_Buildings=world.buildings
 export ${v}drawhud_Gold=world.gold[world.me]
 export ${v}drawhud_Placing=world.placing
+export ${v}drawhud_Moving=world.moving
 export ${v}drawhud_Me=world.me
 export ${v}drawhud_HudButtons=hud_buttons
 export ${v}quests_Objectives=world.objectives[world.me]
@@ -188,6 +199,17 @@ export ${v}select_QuestsToggle=quests_toggle
 export ${v}place_QuestsToggle=quests_toggle
 export ${v}orders_QuestsToggle=quests_toggle
 
+export ${v}statsui_StatsToggle=stats_toggle
+export ${v}statsui_StatsOpen=world.stats_open
+export ${v}statsui_Took=stats_took
+export ${v}stats_Units=world.units
+export ${v}stats_Buildings=world.buildings
+export ${v}stats_MonstersKilled=world.monsters_killed
+export ${v}stats_Stats=stats
+export ${v}statsdraw_Stats=stats
+export ${v}statsdraw_Me=world.me
+export ${v}statsdraw_StatsOpen=world.stats_open
+export ${v}statsdraw_StatsToggle=stats_toggle
 export ${v}uipress_Ui=ui
 export ${v}uipress_GameState=game_state
 export ${v}uipress_Server=server
@@ -259,24 +281,7 @@ cat << EOF
         // after the briefing: join a match (true) or start an offline game
         let mut briefing_online = false;
 
-        let mut world = World {
-            units: vec![],
-            buildings: vec![],
-            props: vec![],
-            gold: [START_GOLD; 2],
-            me: 0,
-            placing: None,
-            placing_ok: false,
-            drag_start: None,
-            view: Vec2::ZERO,
-            next_id: 0,
-            outbox: vec![],
-            objectives: [0; 2],
-            grid: PathGrid { w: 0, h: 0, blocked: vec![] },
-            explored: vec![],
-            objectives_open: false,
-            rng: 0,
-        };
+        let mut world = NEW_WORLD;
 
         // lockstep: offline games run the same turns, confirmed locally
         let mut online = false;
@@ -423,21 +428,31 @@ cat << EOF
                         ` ./hud-buttons.sh ${v}hbtn_ `
                         ` ./update-hud.sh ${v}hud_ `
                         ` ./update-quests.sh ${v}questsui_ `
-                        // the click that places a hall doesn't select (selection
-                        // runs first, while not placing; placing ends on the press)
-                        if world.placing.is_none() {
-                            ` ./update-select.sh ${v}select_ `
+                        let mut stats_took: bool;
+                        ` ./update-stats.sh ${v}statsui_ `
+                        // the map's input, unless the stats panel has it
+                        if !stats_took && !world.stats_open {
+                            // the click that places a hall, or orders a move after
+                            // Move, doesn't select (selection runs first, while not
+                            // placing or moving; those end on the press)
+                            if world.placing.is_none() && !world.moving {
+                                ` ./update-select.sh ${v}select_ `
+                            }
+                            // the ghost under the mouse: can it go there (the
+                            // sim's own check, so a green ghost's order is applied)
+                            if let Some(ghost_kind) = world.placing {
+                                let (mouse_x, mouse_y) = mouse_position();
+                                let ghost_pos = (vec2(mouse_x, mouse_y) + world.view).round();
+                                ` ./can-place.sh ${v}canghost_ `
+                            }
+                            ` ./update-placement.sh ${v}place_ `
+                            // a Move click on the minimap orders, it doesn't look
+                            let was_moving = world.moving;
+                            ` ./update-orders.sh ${v}orders_ `
+                            if !was_moving {
+                                ` ./update-minimap-view.sh ${v}mmview_ `
+                            }
                         }
-                        // the ghost under the mouse: can it go there (the sim's
-                        // own check, so a green ghost's order is applied)
-                        if let Some(ghost_kind) = world.placing {
-                            let (mouse_x, mouse_y) = mouse_position();
-                            let ghost_pos = (vec2(mouse_x, mouse_y) + world.view).round();
-                            ` ./can-place.sh ${v}canghost_ `
-                        }
-                        ` ./update-placement.sh ${v}place_ `
-                        ` ./update-orders.sh ${v}orders_ `
-                        ` ./update-minimap-view.sh ${v}mmview_ `
                     }
                 }
                 GameState::Paused => {
@@ -522,8 +537,14 @@ cat << EOF
                         ` ${ORC_WS}/snippets/send.sh ${v}send_ `
                     }
                     if at_turn && !online {
-                        // offline loopback: this player's orders are confirmed at once
-                        confirmed.insert(turn_now, [std::mem::take(&mut world.outbox), vec![]]);
+                        // offline loopback: this player's orders are confirmed at
+                        // once, along with the rival's, from the map's script
+                        let rival = 1 - world.me;
+                        let mut rival_cmds: Vec<Command> = vec![];
+                        ` ./rival-orders.sh ${v}rival_ `
+                        let mut turn_cmds = [std::mem::take(&mut world.outbox), rival_cmds];
+                        turn_cmds.swap(0, world.me);
+                        confirmed.insert(turn_now, turn_cmds);
                     }
                     if at_turn {
                         match confirmed.remove(&turn_now) {
@@ -614,6 +635,12 @@ cat << EOF
                 ` ./update-fog.sh ${v}fog_ `
             }
 
+            // Local: both players' end-game statistics, for the stats panel
+            let mut stats = [Stats::default(); 2];
+            if world.stats_open && matches!(game_state, GameState::Playing | GameState::Paused) {
+                ` ./count-stats.sh ${v}stats_ `
+            }
+
             // Local: the sim's checksum, for draw-net-status.sh to show online
             let mut checksum: u32 = 0;
             if online && matches!(game_state, GameState::Playing | GameState::Paused) {
@@ -645,6 +672,7 @@ cat << EOF
                     ` ./draw-hud.sh ${v}drawhud_ `
                     ` ./draw-minimap.sh ${v}minimap_ `
                     ` ./draw-objectives.sh ${v}quests_ `
+                    ` ./draw-stats.sh ${v}statsdraw_ `
                     if online {
                         ` ./draw-net-status.sh ${v}status_ `
                     }

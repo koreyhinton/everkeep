@@ -33,6 +33,27 @@ cat << 'EOF'
         // 'T' is a tree (blocks walking and building), anything else grass.
         // Tiles past the world's edge are ignored.
         tiles: &'static [&'static str],
+        // the offline rival's build order, in order (rival-orders.sh)
+        rival_script: &'static [RivalStep],
+    }
+
+    // a step of the offline rival's build order: from turn on, rival-orders.sh
+    // gives the order each turn until it's done (it waits on gold, on what
+    // it needs built, and on a free pawn), then moves on to the next step
+    struct RivalStep {
+        turn: u32,
+        order: RivalOrder,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum RivalOrder {
+        // put up a building, at this offset from where the rival started,
+        // mirrored toward the middle of the world (x and y each flip when
+        // the start is past the middle), by a pawn that isn't building
+        Build(BuildingKind, Vec2),
+        // a pawn at a finished hall, or a villager at a finished house with
+        // room (the rival starts with one pawn)
+        Train(UnitKind),
     }
 
     // the default map: one spawn spot near each corner of the world, inset
@@ -96,6 +117,21 @@ cat << 'EOF'
             "TT................T..T.T...T..T.T...............TT",
             "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
             "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+        ],
+        // a keep beside its start, a house below it with two villagers, a
+        // second pawn, then (after a minute) a second house and four more
+        // villagers. Turns are 100 ms.
+        rival_script: &[
+            RivalStep { turn: 0, order: RivalOrder::Build(BuildingKind::MainHall, Vec2::new(250.0, 0.0)) },
+            RivalStep { turn: 0, order: RivalOrder::Build(BuildingKind::House, Vec2::new(250.0, 330.0)) },
+            RivalStep { turn: 0, order: RivalOrder::Train(UnitKind::Villager) },
+            RivalStep { turn: 0, order: RivalOrder::Train(UnitKind::Villager) },
+            RivalStep { turn: 0, order: RivalOrder::Train(UnitKind::Pawn) },
+            RivalStep { turn: 600, order: RivalOrder::Build(BuildingKind::House, Vec2::new(650.0, 330.0)) },
+            RivalStep { turn: 600, order: RivalOrder::Train(UnitKind::Villager) },
+            RivalStep { turn: 600, order: RivalOrder::Train(UnitKind::Villager) },
+            RivalStep { turn: 600, order: RivalOrder::Train(UnitKind::Villager) },
+            RivalStep { turn: 600, order: RivalOrder::Train(UnitKind::Villager) },
         ],
     };
 
@@ -166,6 +202,10 @@ cat << 'EOF'
     // the HUD is a strip along the bottom of the screen; the minimap sits in
     // its bottom-left
     const HUD_H: f32 = 120.0;
+    // the HUD's text (gold, what's selected) starts right of the minimap, and
+    // keeps at least HUD_TEXT_W of room left of the buttons
+    const HUD_TEXT_LEFT: f32 = 8.0 + (HUD_H - 16.0) * WORLD_W / WORLD_H + 20.0;
+    const HUD_TEXT_W: f32 = 170.0;
     // the view scrolls to keep a walking unit this far inside its edges
     const SCROLL_MARGIN: f32 = 120.0;
 
@@ -383,7 +423,23 @@ cat << 'EOF'
         BuyVillager(u32),    // at this house
         Sell(u32),           // this building
         CancelSell(u32),     // stop taking this building down
+        CancelPlacing,       // stop placing a building (there's no right-click on a phone)
+        Move,                // the next left click on the map or minimap moves the selection there
     }
+
+    // the end-game statistics, per player, from count-stats.sh
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    struct Stats {
+        villagers: u32,       // villagers protected: living
+        houses: u32,          // houses protected: standing, finished
+        monsters_killed: u32, // 0 until there are monsters
+        // city value, by the king's town appraiser: what everything still
+        // standing cost (buildings, finished or not, and units), plus
+        // VILLAGER_APPRAISAL a villager
+        city_value: u32,
+    }
+
+    const VILLAGER_APPRAISAL: u32 = 100;
 
     // a HUD button, from hud-buttons.sh: update-hud.sh clicks it and
     // draw-hud.sh draws it
@@ -491,10 +547,11 @@ cat << 'EOF'
     };
 
     // Everything the sim changes (units, buildings, props, gold, next_id,
-    // objectives, grid, rng) changes only in the sim snippets, the same way on every player's
-    // machine. The rest is this player's own: selection, placing, the drag,
-    // the view, the fog (explored, and each building's seen), and whether
-    // the quest bubble is open.
+    // objectives, grid, rng, start, monsters_killed) changes only in the sim
+    // snippets, the same way on every player's machine. The rest is this
+    // player's own: selection, placing, moving, the drag, the view, the fog
+    // (explored, and each building's seen), and whether the quest bubble and
+    // the stats panel are open.
     struct World {
         units: Vec<Unit>,
         buildings: Vec<Building>,
@@ -512,7 +569,35 @@ cat << 'EOF'
         explored: Vec<bool>,      // FOG_W x FOG_H fog cells this player has seen
         objectives_open: bool,    // the quest bubble lists every objective, not just the next
         rng: u64,                 // the sim's random numbers (RNG_GAMMA), from the seed
+        start: [Vec2; 2],         // per player: where their pawn started (the rival builds around it)
+        monsters_killed: [u32; 2], // per player (no monsters yet)
+        moving: bool,             // local: Move was pressed, so the next left click orders a move
+        stats_open: bool,         // local: the stats panel is showing
     }
+
+    // an empty world, before world-reset.sh
+    const NEW_WORLD: World = World {
+        units: Vec::new(),
+        buildings: Vec::new(),
+        props: Vec::new(),
+        gold: [START_GOLD; 2],
+        me: 0,
+        placing: None,
+        placing_ok: false,
+        drag_start: None,
+        view: Vec2::ZERO,
+        next_id: 0,
+        outbox: Vec::new(),
+        objectives: [0; 2],
+        grid: PathGrid { w: 0, h: 0, blocked: Vec::new() },
+        explored: Vec::new(),
+        objectives_open: false,
+        rng: 0,
+        start: [Vec2::ZERO; 2],
+        monsters_killed: [0; 2],
+        moving: false,
+        stats_open: false,
+    };
 
     // An order. On the wire: {"op":"move","units":[0,1],"x":740,"y":300}.
     // Positions are whole world pixels, so both players apply the same values.

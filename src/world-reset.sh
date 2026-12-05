@@ -2,20 +2,17 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} World Map Players Seed
+. ${NSMAP}/bind ${v} World Map Seed
 
 cat << EOF
 
-    // a new game: START_GOLD each, and one pawn for each of the first
-    // Players players (1 offline, 2 online). Seed (shared by the server
-    // online) shuffles the Map's spawn spots, so every player sees the same
-    // layout: player 0 starts at the first spot, player 1 at the second,
-    // each spread up to 100 px. The random numbers (models.sh's SplitMix64
-    // steps) carry on in World::rng, for the sim's later picks. Offline there's no rival, so an
-    // idle red hall stands at player 1's spot, for the first objective (find
-    // the rival's main hall).
-    // The pathfinding grid starts from the Map's trees, and halls block the
-    // cells under their footprint.
+    // a new game: START_GOLD and one pawn each, for both players (offline,
+    // player 1 is the rival, which follows the Map's rival_script). Seed
+    // (shared by the server online) shuffles the Map's spawn spots, so every
+    // player sees the same layout: player 0 starts at the first spot, player
+    // 1 at the second, each spread up to 100 px (World::start). The random
+    // numbers (models.sh's SplitMix64 steps) carry on in World::rng, for the
+    // sim's later picks. The pathfinding grid starts from the Map's trees.
     ${!world}.units.clear();
     ${!world}.buildings.clear();
     ${!world}.props.clear();
@@ -25,6 +22,9 @@ cat << EOF
     ${!world}.outbox.clear();
     ${!world}.next_id = 0;
     ${!world}.objectives = [0; 2];
+    ${!world}.monsters_killed = [0; 2];
+    ${!world}.moving = false;
+    ${!world}.stats_open = false;
     ${!world}.explored = vec![false; FOG_W * FOG_H];
 
     // the grid: each tree tile blocks its cells
@@ -68,31 +68,8 @@ cat << EOF
             ${v}offset[${v}axis] = (${v}z % 200) as f32 - 100.0;
         }
         let ${v}pos = ${!map}.spawns[${v}spots[${v}owner]] + vec2(${v}offset[0], ${v}offset[1]);
-        let ${v}playing = ${v}owner < ${!players} as usize;
-        if ${v}playing {
-            ${!world}.units.push(Unit { id: ${!world}.next_id, owner: ${v}owner, pos: ${v}pos, target: ${v}pos, ..NEW_PAWN });
-        } else {
-            let mut ${v}hall = Building {
-                id: ${!world}.next_id,
-                owner: ${v}owner,
-                kind: BuildingKind::MainHall,
-                pos: ${v}pos,
-                hitbox: HALL_HITBOX,
-                ..NEW_BUILDING
-            };
-            ${v}hall.built = HALL_BUILD_TICKS; // already standing
-            ${!world}.buildings.push(${v}hall);
-            // its footprint's cells
-            let ${v}x0 = ((${v}pos.x + HALL_HITBOX.x) / CELL).floor().max(0.0) as usize;
-            let ${v}y0 = ((${v}pos.y + HALL_HITBOX.y) / CELL).floor().max(0.0) as usize;
-            let ${v}x1 = (((${v}pos.x + HALL_HITBOX.right()) / CELL).ceil().max(0.0) as usize).min(GRID_W);
-            let ${v}y1 = (((${v}pos.y + HALL_HITBOX.bottom()) / CELL).ceil().max(0.0) as usize).min(GRID_H);
-            for ${v}cy in ${v}y0..${v}y1 {
-                for ${v}cx in ${v}x0..${v}x1 {
-                    ${!world}.grid.blocked[${v}cy * GRID_W + ${v}cx] = true;
-                }
-            }
-        }
+        ${!world}.start[${v}owner] = ${v}pos;
+        ${!world}.units.push(Unit { id: ${!world}.next_id, owner: ${v}owner, pos: ${v}pos, target: ${v}pos, ..NEW_PAWN });
         ${!world}.next_id += 1;
     }
 

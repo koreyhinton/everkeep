@@ -108,16 +108,19 @@ export ${v}hbtn_Units=world.units
 export ${v}hbtn_Buildings=world.buildings
 export ${v}hbtn_Gold=world.gold[world.me]
 export ${v}hbtn_Placing=world.placing
+export ${v}hbtn_Moving=world.moving
 export ${v}hbtn_Me=world.me
 export ${v}hbtn_HudButtons=hud_buttons
 export ${v}hbtndraw_Units=world.units
 export ${v}hbtndraw_Buildings=world.buildings
 export ${v}hbtndraw_Gold=world.gold[world.me]
 export ${v}hbtndraw_Placing=world.placing
+export ${v}hbtndraw_Moving=world.moving
 export ${v}hbtndraw_Me=world.me
 export ${v}hbtndraw_HudButtons=hud_buttons
 export ${v}hud_HudButtons=hud_buttons
 export ${v}hud_Placing=world.placing
+export ${v}hud_Moving=world.moving
 export ${v}hud_Outbox=world.outbox
 export ${v}canghost_Kind=ghost_kind
 export ${v}canghost_Pos=ghost_pos
@@ -141,6 +144,7 @@ export ${v}orders_Units=world.units
 export ${v}orders_View=world.view
 export ${v}orders_Outbox=world.outbox
 export ${v}orders_Me=world.me
+export ${v}orders_Moving=world.moving
 export ${v}orders_Minimap=minimap
 export ${v}mmview_Minimap=minimap
 export ${v}mmview_View=world.view
@@ -225,6 +229,7 @@ export ${v}drawhud_Units=world.units
 export ${v}drawhud_Buildings=world.buildings
 export ${v}drawhud_Gold=world.gold[world.me]
 export ${v}drawhud_Placing=world.placing
+export ${v}drawhud_Moving=world.moving
 export ${v}drawhud_Me=world.me
 export ${v}drawhud_HudButtons=hud_buttons
 export ${v}dragbox_DragStart=world.drag_start
@@ -236,6 +241,18 @@ export ${v}quests_QuestsToggle=quests_toggle
 export ${v}questsui_QuestsToggle=quests_toggle
 export ${v}questsui_ObjectivesOpen=world.objectives_open
 export ${v}layout_QuestsToggle=quests_toggle
+export ${v}layout_StatsToggle=stats_toggle
+export ${v}statsui_StatsToggle=stats_toggle
+export ${v}statsui_StatsOpen=world.stats_open
+export ${v}statsui_Took=stats_took
+export ${v}stats_Units=world.units
+export ${v}stats_Buildings=world.buildings
+export ${v}stats_MonstersKilled=world.monsters_killed
+export ${v}stats_Stats=stats
+export ${v}statsdraw_Stats=stats
+export ${v}statsdraw_Me=world.me
+export ${v}statsdraw_StatsOpen=world.stats_open
+export ${v}statsdraw_StatsToggle=stats_toggle
 export ${v}select_QuestsToggle=quests_toggle
 export ${v}place_QuestsToggle=quests_toggle
 export ${v}orders_QuestsToggle=quests_toggle
@@ -266,22 +283,11 @@ impl World {
         let pos = vec2(150.0, 450.0);
         World {
             units: vec![Unit { id: 0, owner: 0, pos, target: pos, ..NEW_PAWN }],
-            buildings: vec![],
-            props: vec![],
-            gold: [START_GOLD; 2],
-            me: 0,
-            placing: None,
-            placing_ok: false,
-            drag_start: None,
-            view: Vec2::ZERO,
             next_id: 1,
-            outbox: vec![],
-            objectives: [0; 2],
             // open ground: no trees (TILES draws a map's, for the tree tests)
             grid: PathGrid { w: GRID_W, h: GRID_H, blocked: vec![false; GRID_W * GRID_H] },
             explored: vec![false; FOG_W * FOG_H],
-            objectives_open: false,
-            rng: 0,
+            ..NEW_WORLD
         }
     }
 }
@@ -510,19 +516,27 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     ` ./hud-buttons.sh ${v}hbtn_ `
     ` ./update-hud.sh ${v}hud_ `
     ` ./update-quests.sh ${v}questsui_ `
-    // as main.sh: the click that places a hall doesn't select
-    if world.placing.is_none() {
-        ` ./update-select.sh ${v}select_ `
+    let mut stats_took: bool;
+    ` ./update-stats.sh ${v}statsui_ `
+    // as main.sh: the map's input, unless the stats panel has it
+    if !stats_took && !world.stats_open {
+        // the click that places a hall, or orders a move, doesn't select
+        if world.placing.is_none() && !world.moving {
+            ` ./update-select.sh ${v}select_ `
+        }
+        // whether the ghost can go under the mouse
+        if let Some(ghost_kind) = world.placing {
+            let (mouse_x, mouse_y) = mouse_position();
+            let ghost_pos = (vec2(mouse_x, mouse_y) + world.view).round();
+            ` ./can-place.sh ${v}canghost_ `
+        }
+        ` ./update-placement.sh ${v}place_ `
+        let was_moving = world.moving;
+        ` ./update-orders.sh ${v}orders_ `
+        if !was_moving {
+            ` ./update-minimap-view.sh ${v}mmview_ `
+        }
     }
-    // as main.sh: whether the ghost can go under the mouse
-    if let Some(ghost_kind) = world.placing {
-        let (mouse_x, mouse_y) = mouse_position();
-        let ghost_pos = (vec2(mouse_x, mouse_y) + world.view).round();
-        ` ./can-place.sh ${v}canghost_ `
-    }
-    ` ./update-placement.sh ${v}place_ `
-    ` ./update-orders.sh ${v}orders_ `
-    ` ./update-minimap-view.sh ${v}mmview_ `
     // offline, this frame's orders apply at once (the game's loopback), each
     // building order checked first, as main.sh does
     let cmds = std::mem::take(&mut world.outbox);
@@ -554,6 +568,11 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     // as main.sh: this player's fog, after the sim, before the draw
     let mut light: Vec<f32> = vec![];
     ` ./update-fog.sh ${v}fog_ `
+    // as main.sh: the stats, while the panel is open
+    let mut stats = [Stats::default(); 2];
+    if world.stats_open {
+        ` ./count-stats.sh ${v}stats_ `
+    }
     // as main.sh: the HUD's buttons after this frame's input, for the draw
     ` ./hud-buttons.sh ${v}hbtndraw_ `
 
@@ -572,6 +591,8 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     ` ./draw-hud.sh ${v}drawhud_ `
     PHASE.with(|phase| *phase.borrow_mut() = "objectives");
     ` ./draw-objectives.sh ${v}quests_ `
+    PHASE.with(|phase| *phase.borrow_mut() = "stats");
+    ` ./draw-stats.sh ${v}statsdraw_ `
     PHASE.with(|phase| *phase.borrow_mut() = "");
 
     DRAWS.with(|draws| draws.borrow_mut().drain(..).collect())
@@ -1161,6 +1182,62 @@ fn right_click_on_the_minimap_orders_units_there() {
         target.distance(expected) <= minimap_pixel(minimap),
         "the unit is headed to {target:?}, not near {expected:?}"
     );
+}
+
+// on a phone, with no right-click: Move, then a left click on the map,
+// orders the selected units there; the click neither selects nor
+// deselects, and Move is done
+#[test]
+fn move_then_a_left_click_on_the_map_orders_the_move() {
+    let mut world = World::new();
+    world.units[0].selected = true;
+    world.view = vec2(400.0, 200.0);
+    let draws = frame(&mut world, hover((0.0, 0.0)));
+    play(&mut world, left_click(button(&draws, "Move")));
+    assert!(world.moving, "Move didn't wait for a click");
+    assert_eq!(world.units[0].target, world.units[0].pos, "Move ordered before a click on the map");
+    let draws = play(&mut world, left_click((600.0, 300.0)));
+    let expected = vec2(600.0, 300.0) + world.view - vec2(MOVE_SPACING, 0.0);
+    assert_eq!(world.units[0].target, expected, "the left click after Move didn't order the move, in world space");
+    assert!(world.units[0].selected, "the click after Move changed the selection");
+    assert!(!world.moving, "Move is still on after its order");
+    assert!(has_button(&draws, "Move"), "Move didn't come back");
+}
+
+// Move, then a left click on the minimap orders the units to the world
+// point it shows, without looking there
+#[test]
+fn move_then_a_left_click_on_the_minimap_orders_the_move_there() {
+    let mut world = World::new();
+    world.units[0].selected = true;
+    let minimap = minimap_rect(&mut world);
+    let draws = frame(&mut world, hover((0.0, 0.0)));
+    play(&mut world, left_click(button(&draws, "Move")));
+    let goal = vec2(2600.0, 1900.0);
+    play(&mut world, left_click(on_minimap(minimap, goal)));
+    let expected = goal - vec2(MOVE_SPACING, 0.0);
+    let target = world.units[0].target;
+    assert!(target.distance(expected) <= minimap_pixel(minimap), "the unit is headed to {target:?}, not near {expected:?}");
+    // (the view only follows the walking unit, from where it was)
+    assert!(world.view.distance(view_centered_on(goal)) > 1000.0, "the Move click on the minimap looked there");
+}
+
+// the Stats toggle opens the stats panel, and the next click closes it;
+// neither click reaches the map (selecting, or ordering)
+#[test]
+fn the_stats_panel_keeps_clicks_off_the_map() {
+    let mut world = World::new();
+    world.units[0].selected = true;
+    let draws = frame(&mut world, hover((0.0, 0.0)));
+    let toggle = in_phase(&draws, "stats").into_iter().find(|draw| draw.kind == "text" && draw.text == "Stats").expect("no Stats toggle");
+    let draws = play(&mut world, left_click(toggle.rect.center().into()));
+    assert!(in_phase(&draws, "stats").iter().any(|draw| draw.text == "City value"), "the Stats toggle didn't open the panel");
+    assert!(world.units[0].selected, "opening the panel changed the selection");
+    play(&mut world, right_click((600.0, 300.0)));
+    assert_eq!(world.units[0].target, world.units[0].pos, "a right-click under the panel ordered a move");
+    let draws = play(&mut world, left_click((600.0, 100.0)));
+    assert!(!in_phase(&draws, "stats").iter().any(|draw| draw.text == "City value"), "a click didn't close the panel");
+    assert!(world.units[0].selected, "the click that closed the panel changed the selection");
 }
 
 #[test]

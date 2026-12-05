@@ -18,6 +18,12 @@ cat << EOF
         ${!world}.objectives[1],
         ${!world}.rng as u32,
         (${!world}.rng >> 32) as u32,
+        ${!world}.start[0].x.to_bits(),
+        ${!world}.start[0].y.to_bits(),
+        ${!world}.start[1].x.to_bits(),
+        ${!world}.start[1].y.to_bits(),
+        ${!world}.monsters_killed[0],
+        ${!world}.monsters_killed[1],
     ];
     for ${v}unit in ${!world}.units.iter() {
         ${v}words.extend([

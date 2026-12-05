@@ -96,11 +96,15 @@ tests_for() {
         src/apply-command.sh | src/update-units.sh | src/update-buildings.sh | src/world-reset.sh | \
             src/world-checksum.sh | src/apply-path.sh | src/update-objectives.sh | src/net-recv.sh | \
             src/net-turn-msg.sh | src/update-villagers.sh) echo lockstep ;;
-        src/can-place.sh) echo lockstep ;;
+        src/can-place.sh | src/rival-orders.sh) echo lockstep ;;
+        src/count-stats.sh | src/update-stats.sh) echo stats ;;
+        src/draw-stats.sh) echo stats phone ;;
+        src/draw-objectives.sh | src/hud-layout.sh) echo rts_flow phone ;;
         src/update-unit-frame.sh | src/pawn-sheet.sh) echo draw_unit ;;
         src/draw-world.sh) echo draw_unit drag_select rts_flow ;;
         src/update-select.sh) echo drag_select rts_flow ;;
-        src/hud-buttons.sh | src/update-hud.sh | src/draw-hud.sh) echo hud ;;
+        src/update-hud.sh) echo hud ;;
+        src/hud-buttons.sh | src/draw-hud.sh) echo hud phone ;;
         src/draw-preamble.sh) echo preamble ;;
         orc-env.sh | build-web.sh | src/main.sh) echo multiplayer ;;
         *) echo rts_flow ;;
@@ -113,7 +117,7 @@ for snippet in hud-layout update-hud update-placement update-select update-order
     draw-hud update-unit-frame world-reset world-checksum net-recv net-turn-msg \
     update-objectives draw-objectives draw-drag-box update-minimap-view apply-path \
     update-fog draw-fog update-quests update-buildings hud-buttons draw-preamble update-villagers \
-    can-place pawn-sheet; do
+    can-place pawn-sheet rival-orders count-stats update-stats draw-stats; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
 mutant missing "orc websockets not wired in" "orc-env.sh build-web.sh src/main.sh" '/ORC_WS/d'
@@ -232,8 +236,6 @@ mutant bug "the view doesn't scroll right" src/update-scroll.sh \
     '/\${!view}\.x = \${v}unit\.pos\.x - (\${v}map_w - SCROLL_MARGIN);/d' all
 mutant bug "the spawn spots change from game to game on the same seed" src/world-reset.sh \
     's/let mut \${v}rng: u64 = \${!seed} as u64;/let mut ${v}rng: u64 = ${!seed} as u64 ^ (Box::into_raw(Box::new(0u8)) as u64);/'
-mutant bug "online, player 1 starts with a hall" src/world-reset.sh \
-    's/let \${v}playing = \${v}owner < \${!players} as usize;/let ${v}playing = ${v}owner == 0;/'
 mutant bug "spawn spots aren't shuffled" src/world-reset.sh \
     '/\${v}spots\.swap(/d'
 mutant bug "both players start at the same spawn spot" src/world-reset.sh \
@@ -266,8 +268,6 @@ mutant bug "a Move keeps a pawn building" src/apply-command.sh \
     's/\${v}unit\.builds = \${v}site;/if ${v}site.is_some() { ${v}unit.builds = ${v}site; }/'
 mutant bug "a Move onto the site doesn't send pawns back to build" src/apply-command.sh \
     's/\${v}unit\.builds = \${v}site;/${v}unit.builds = None;/'
-mutant bug "the offline rival's hall starts unfinished" src/world-reset.sh \
-    's/\${v}hall\.built = HALL_BUILD_TICKS; \/\/ already standing/let _ = ();/'
 mutant bug "an unfinished hall counts as built" src/update-objectives.sh \
     's/ \&\& building\.owner == \${v}player \&\& building\.built >= BUILDING_INFO\[building\.kind as usize\]\.build_ticks)/ \&\& building.owner == ${v}player)/'
 mutant bug "the checksum ignores building and training" src/world-checksum.sh \
@@ -469,8 +469,6 @@ mutant bug "sight range is ignored" src/update-objectives.sh \
     's/<= SIGHT_RANGE/<= 1e9/'
 mutant bug "the other player's units find the hall" src/update-objectives.sh \
     's/if \${v}unit\.owner == \${v}player {/if true {/'
-mutant bug "offline has no rival hall" src/world-reset.sh \
-    's/let \${v}playing = .*;/let ${v}playing = true;/'
 mutant bug "the checksum ignores objectives" src/world-checksum.sh \
     '/\${!world}\.objectives\[[01]\],/d'
 mutant bug "building a hall doesn't complete the objective" src/update-objectives.sh \
@@ -501,8 +499,6 @@ mutant bug "a done objective isn't greyed" src/draw-objectives.sh \
 # ---- terrain and pathfinding ----
 mutant bug "trees don't block the grid" src/world-reset.sh \
     "s/if \${v}tile == 'T' \&\& /if false \&\& /"
-mutant bug "the offline hall doesn't block its cells" src/world-reset.sh \
-    's/for \${v}cy in \${v}y0\.\.\${v}y1 {/for ${v}cy in 0..0 {/'
 mutant bug "a new hall doesn't block its cells" src/apply-command.sh \
     's/\${!grid}\.blocked\[\${v}cy \* \${!grid}\.w + \${v}cx\] = true;/let _ = ();/'
 mutant bug "a hall can go on trees" src/can-place.sh \
@@ -589,6 +585,92 @@ mutant bug "the start message is ignored" src/net-recv.sh \
     '/\${!started} = Some/d'
 mutant bug "the end message is ignored" src/net-recv.sh \
     '/\${!end_reason} = Some/d'
+
+# ---- the offline rival ----
+mutant bug "the rival ignores its steps' turns" src/rival-orders.sh \
+    's/\.filter(|step| \${!turn} >= step\.turn)//'
+mutant bug "the rival builds away from the middle, left to right" src/rival-orders.sh \
+    's/if \${v}start\.x > WORLD_W \/ 2\.0 { -1\.0 } else { 1\.0 }/1.0/'
+mutant bug "the rival builds away from the middle, top to bottom" src/rival-orders.sh \
+    's/if \${v}start\.y > WORLD_H \/ 2\.0 { -1\.0 } else { 1\.0 }/1.0/'
+mutant bug "the rival pulls a busy pawn off its building" src/rival-orders.sh \
+    's/ \&\& unit\.builds\.is_none());/);/'
+mutant bug "the rival forgets the pawn it started with" src/rival-orders.sh \
+    's/if \${v}kind == UnitKind::Pawn { 1 } else { 0 }/0/'
+mutant bug "the rival doesn't count what's training" src/rival-orders.sh \
+    's/(\${v}units + \${v}training)/${v}units/'
+mutant bug "the rival counts every step as the same" src/rival-orders.sh \
+    's/=> \${v}a == \${v}b,/=> true,/'
+mutant bug "the rival works on its last step not done" src/rival-orders.sh \
+    's/if \${v}step\.is_none() \&\& /if /'
+mutant bug "the rival overfills a house" src/rival-orders.sh \
+    's/ || \${v}living < HOUSE_VILLAGERS)/ || true)/'
+mutant bug "the rival buys no villagers" src/rival-orders.sh \
+    's/(UnitKind::Villager, Some(\${v}house)) => .*$/_ => {}/'
+mutant bug "a player's start isn't kept" src/world-reset.sh \
+    '/\${!world}\.start\[\${v}owner\] = \${v}pos;/d'
+mutant bug "the checksum ignores where players started" src/world-checksum.sh \
+    '/\.start\[1\]\.x\.to_bits(),/d'
+mutant bug "the checksum ignores monsters killed" src/world-checksum.sh \
+    '/\.monsters_killed\[0\],/d'
+
+# ---- the end-game stats ----
+mutant bug "villagers aren't appraised" src/count-stats.sh \
+    's/VILLAGER_COST + VILLAGER_APPRAISAL/VILLAGER_COST/'
+mutant bug "an unfinished house counts as protected" src/count-stats.sh \
+    's/ \&\& \${v}building\.built >= \${v}info\.build_ticks {/ {/'
+mutant bug "the stats ignore monsters killed" src/count-stats.sh \
+    '/monsters_killed = \${!monsters_killed}/d'
+mutant bug "buildings aren't in the city value" src/count-stats.sh \
+    '/\.city_value += \${v}info\.cost;/d'
+mutant bug "pawns aren't in the city value" src/count-stats.sh \
+    '/\.city_value += PAWN_COST;/d'
+mutant bug "the stats give every unit to player 0" src/count-stats.sh \
+    's/let \${v}owner = \${v}unit\.owner\.min(1);/let ${v}owner = 0;/'
+mutant bug "the stats panel never closes" src/update-stats.sh \
+    's/\${!stats_open} = \${v}on_toggle \&\& !\${!stats_open};/${!stats_open} = ${v}on_toggle || ${!stats_open};/'
+mutant bug "a click on the open stats panel reaches the map" src/update-stats.sh \
+    's/\${!took} = \${v}on_toggle || \${!stats_open};/${!took} = ${v}on_toggle;/' "stats rts_flow"
+mutant bug "the stats panel shows player 0's as yours" src/draw-stats.sh \
+    's/let \${v}mine = \${!stats}\[\${!me}\.min(1)\];/let ${v}mine = ${!stats}[0];/'
+mutant bug "the stats panel shows while closed" src/draw-stats.sh \
+    's/if \${!stats_open} {/if true {/'
+mutant bug "the stats panel doesn't shrink on a phone" src/draw-stats.sh \
+    's/let \${v}scale = .*;/let ${v}scale = 1.0;/'
+
+# ---- phone play ----
+mutant bug "no Move button" src/hud-buttons.sh \
+    '/\${v}wanted\.push((\${v}move_label, HudAction::Move/d'
+mutant bug "Move isn't greyed out while placing" src/hud-buttons.sh \
+    's/HudAction::Move, \${!placing}\.is_none()/HudAction::Move, true/'
+mutant bug "Move doesn't turn into Cancel Move" src/hud-buttons.sh \
+    's/if \${!moving} { "Cancel Move" } else { "Move" }/"Move"/'
+mutant bug "no Cancel Placing while placing" src/hud-buttons.sh \
+    's/if \${!placing} == Some(\${v}kind) {/if false {/'
+mutant bug "the HUD's buttons don't shrink on a phone" src/hud-buttons.sh \
+    's/\.clamp(80\.0, 220\.0)/.max(220.0)/'
+mutant bug "Cancel Placing does nothing" src/update-hud.sh \
+    's/HudAction::CancelPlacing => \${!placing} = None,/HudAction::CancelPlacing => {}/'
+mutant bug "Move does nothing" src/update-hud.sh \
+    's/HudAction::Move => \${!moving} = !\${!moving},/HudAction::Move => {}/'
+mutant bug "Move can't be turned off" src/update-hud.sh \
+    's/HudAction::Move => \${!moving} = !\${!moving},/HudAction::Move => ${!moving} = true,/'
+mutant bug "the HUD's summary doesn't shrink on a phone" src/draw-hud.sh \
+    's/let \${v}summary_size = .*/let ${v}summary_size = 26.0;/'
+mutant bug "the HUD's hint doesn't shrink on a phone" src/draw-hud.sh \
+    's/let \${v}hint_size = .*/let ${v}hint_size = 20.0;/'
+mutant bug "a button's label doesn't shrink to fit it" src/draw-hud.sh \
+    's/let \${v}label_size = .*/let ${v}label_size = 26.0;/'
+mutant bug "no hint while moving" src/draw-hud.sh \
+    's/} else if \${!moving} {/} else if false {/'
+mutant bug "the quest bubble doesn't shrink on a phone" src/draw-objectives.sh \
+    's/let \${v}scale = .*;/let ${v}scale = 1.0;/'
+mutant bug "Move's left click orders nothing" src/update-orders.sh \
+    's/let \${v}left = \${!moving} \&\& is_mouse_button_pressed(MouseButton::Left);/let ${v}left = false;/'
+mutant bug "a left click orders a move without Move" src/update-orders.sh \
+    's/let \${v}left = \${!moving} \&\& /let ${v}left = /'
+mutant bug "Move stays on after its order" src/update-orders.sh \
+    '/^ *\${!moving} = false;$/d'
 
 # copy <from> <to>: the repo's scripts and crate files the tests need
 copy_repo() {

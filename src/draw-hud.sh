@@ -2,23 +2,22 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units Buildings Gold Placing Me HudButtons
+. ${NSMAP}/bind ${v} Units Buildings Gold Placing Moving Me HudButtons
 
 cat << EOF
 
     // the HUD strip: gold, what's selected, and the buttons (a button's
-    // label sits inside its rect, so clicking the label clicks the button)
+    // label sits inside its rect, so clicking the label clicks the button).
+    // The text sits right of the minimap and shrinks to fit left of the
+    // buttons, and a label shrinks to fit its button, for a small screen.
     let ${v}top = screen_height() - HUD_H;
     draw_rectangle(0.0, ${v}top, screen_width(), HUD_H, Color::from_rgba(40, 34, 28, 235));
-    // right of the minimap
-    let ${v}left = 8.0 + (HUD_H - 16.0) * WORLD_W / WORLD_H + 20.0;
-    draw_text(
-        format!("Gold: {}", ${!gold}).as_str(),
-        ${v}left,
-        ${v}top + 34.0,
-        30.0,
-        Color::from_rgba(255, 210, 80, 255),
-    );
+    let ${v}left = HUD_TEXT_LEFT;
+    let ${v}right = ${!hud_buttons}.iter().map(|button| button.rect.x - 10.0).fold(screen_width() - 8.0, f32::min);
+    let ${v}room = ${v}right - ${v}left;
+    let ${v}gold_text = format!("Gold: {}", ${!gold});
+    let ${v}gold_size = (30.0 * ${v}room / measure_text(&${v}gold_text, None, 30, 1.0).width).min(30.0);
+    draw_text(${v}gold_text.as_str(), ${v}left, ${v}top + 34.0, ${v}gold_size, Color::from_rgba(255, 210, 80, 255));
 
     let ${v}pawns = ${!units}.iter().filter(|unit| unit.selected && unit.owner == ${!me}).count();
     let ${v}building = ${!buildings}.iter().find(|building| building.selected && building.owner == ${!me});
@@ -42,9 +41,18 @@ cat << EOF
     } else {
         "Nothing selected".to_string()
     };
-    draw_text(${v}summary.as_str(), ${v}left, ${v}top + 66.0, 26.0, WHITE);
-    if ${!placing}.is_some() {
-        draw_text("Click to place it, right-click to cancel", ${v}left, ${v}top + 96.0, 20.0, LIGHTGRAY);
+    let ${v}summary_size = (26.0 * ${v}room / measure_text(&${v}summary, None, 26, 1.0).width).min(26.0);
+    draw_text(${v}summary.as_str(), ${v}left, ${v}top + 66.0, ${v}summary_size, WHITE);
+    let ${v}hint = if ${!placing}.is_some() {
+        "Click the map to place it"
+    } else if ${!moving} {
+        "Click where to move"
+    } else {
+        ""
+    };
+    if !${v}hint.is_empty() {
+        let ${v}hint_size = (20.0 * ${v}room / measure_text(${v}hint, None, 20, 1.0).width).min(20.0);
+        draw_text(${v}hint, ${v}left, ${v}top + 96.0, ${v}hint_size, LIGHTGRAY);
     }
 
     // the buttons, from hud-buttons.sh; greyed out when disabled
@@ -56,12 +64,13 @@ cat << EOF
             Color::from_rgba(90, 90, 90, 255)
         };
         draw_rectangle(${v}rect.x, ${v}rect.y, ${v}rect.w, ${v}rect.h, ${v}color);
-        let ${v}dims = measure_text(${v}button.label, None, 26, 1.0);
+        let ${v}label_size = (26.0 * (${v}rect.w - 12.0) / measure_text(${v}button.label, None, 26, 1.0).width).min(26.0);
+        let ${v}dims = measure_text(${v}button.label, None, ${v}label_size as u16, 1.0);
         draw_text(
             ${v}button.label,
             ${v}rect.x + (${v}rect.w - ${v}dims.width) / 2.0,
             ${v}rect.y + (${v}rect.h - ${v}dims.height) / 2.0 + ${v}dims.offset_y,
-            26.0,
+            ${v}label_size,
             WHITE,
         );
     }

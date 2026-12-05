@@ -51,8 +51,9 @@ cat << 'EOF'
         // mirrored toward the middle of the world (x and y each flip when
         // the start is past the middle), by a pawn that isn't building
         Build(BuildingKind, Vec2),
-        // a pawn at a finished hall, or a villager at a finished house with
-        // room (the rival starts with one pawn)
+        // a pawn at a finished hall, a villager at a finished house with
+        // room, or a warrior at a finished barracks (the rival starts with
+        // one pawn)
         Train(UnitKind),
     }
 
@@ -118,9 +119,11 @@ cat << 'EOF'
             "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
             "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
         ],
-        // a keep beside its start, a house below it with two villagers, a
-        // second pawn, then (after a minute) a second house and four more
-        // villagers. Turns are 100 ms.
+        // a keep beside its start, a house below it with two villagers (the
+        // first free with the house), a second pawn, then (after a minute) a
+        // second house and four more villagers (one free), and then a
+        // training fieldhouse, a barracks and a warrior. Train steps count
+        // villagers had, free or bought. Turns are 100 ms.
         rival_script: &[
             RivalStep { turn: 0, order: RivalOrder::Build(BuildingKind::MainHall, Vec2::new(250.0, 0.0)) },
             RivalStep { turn: 0, order: RivalOrder::Build(BuildingKind::House, Vec2::new(250.0, 330.0)) },
@@ -132,6 +135,9 @@ cat << 'EOF'
             RivalStep { turn: 600, order: RivalOrder::Train(UnitKind::Villager) },
             RivalStep { turn: 600, order: RivalOrder::Train(UnitKind::Villager) },
             RivalStep { turn: 600, order: RivalOrder::Train(UnitKind::Villager) },
+            RivalStep { turn: 600, order: RivalOrder::Build(BuildingKind::Fieldhouse, Vec2::new(650.0, 0.0)) },
+            RivalStep { turn: 600, order: RivalOrder::Build(BuildingKind::Barracks, Vec2::new(950.0, 0.0)) },
+            RivalStep { turn: 600, order: RivalOrder::Train(UnitKind::Warrior) },
         ],
     };
 
@@ -154,6 +160,14 @@ cat << 'EOF'
     // a house's yard, relative to its bottom-center: room for its tree, gold
     // stone and sheep, in YARD_SLOTS. It must be clear (in the world, and no
     // trees or buildings) for the house to go up.
+    // a training fieldhouse's and a barracks' footprint, and their 192x256
+    // textures (Archery, Barracks)
+    const FIELDHOUSE_HITBOX: Rect = Rect::new(-80.0, -112.0, 160.0, 112.0);
+    const FIELDHOUSE_TEXTURE_OFFSET: Vec2 = Vec2::new(-96.0, -256.0);
+    const FIELDHOUSE_TEXTURE_SIZE: Vec2 = Vec2::new(192.0, 256.0);
+    const BARRACKS_HITBOX: Rect = Rect::new(-80.0, -112.0, 160.0, 112.0);
+    const BARRACKS_TEXTURE_OFFSET: Vec2 = Vec2::new(-96.0, -256.0);
+    const BARRACKS_TEXTURE_SIZE: Vec2 = Vec2::new(192.0, 256.0);
     const HOUSE_YARD: Rect = Rect::new(-192.0, -96.0, 384.0, 192.0);
     const YARD_SLOTS: [Vec2; 4] = [
         Vec2::new(-128.0, 0.0),
@@ -174,14 +188,21 @@ cat << 'EOF'
     const PAWN_COST: u32 = 50;
     const HOUSE_COST: u32 = 100;
     const VILLAGER_COST: u32 = 75;
+    const FIELDHOUSE_COST: u32 = 250;
+    const BARRACKS_COST: u32 = 300;
+    const WARRIOR_COST: u32 = 250;
     // each villager pays its lord TRIBUTE gold every TRIBUTE_TURNS turns (10 s)
     const TRIBUTE: u32 = 10;
     const TRIBUTE_TURNS: u32 = 100;
-    // a house holds this many villagers, one with each tool
+    // a house holds this many villagers, one with each tool. The first
+    // comes free when the house is finished (so a house always means an
+    // income); the rest are bought. Selling the house sends the bought ones
+    // away first, each paying back VILLAGER_COST; the free one stays until
+    // the house is down, and goes with it.
     const HOUSE_VILLAGERS: usize = 4;
     // a slaughtered sheep comes back to its yard after this many turns (10 s)
     const SHEEP_AWAY_TURNS: u32 = 100;
-    // taking down a house takes this many more ticks (2 s) for each
+    // taking down a house takes this many more ticks (2 s) for each bought
     // villager living there: they leave one at a time, each paying back
     // VILLAGER_COST as it goes, and then the house comes down
     const VILLAGER_SELL_TICKS: u32 = 2 * 60;
@@ -195,6 +216,9 @@ cat << 'EOF'
     const PAWN_TRAIN_TICKS: u32 = 5 * 60;
     const HOUSE_BUILD_TICKS: u32 = 10 * 60;
     const VILLAGER_TRAIN_TICKS: u32 = 5 * 60;
+    const FIELDHOUSE_BUILD_TICKS: u32 = 15 * 60;
+    const BARRACKS_BUILD_TICKS: u32 = 20 * 60;
+    const WARRIOR_TRAIN_TICKS: u32 = 15 * 60;
     // a builder works on a building while its feet are this close to the
     // building's footprint
     const BUILD_REACH: f32 = 48.0;
@@ -227,8 +251,7 @@ cat << 'EOF'
     const OBJ_BUILD_HALL: u32 = 1 << 1;
     const OBJ_BUILD_HOUSE: u32 = 1 << 2;
     const OBJ_BUY_VILLAGER: u32 = 1 << 3;
-    // the rest of the "get to a warrior" flow: listed, but nothing completes
-    // these yet
+    // the rest of the "get to a warrior" flow
     const OBJ_BUILD_FIELDHOUSE: u32 = 1 << 4;
     const OBJ_BUILD_BARRACKS: u32 = 1 << 5;
     const OBJ_TRAIN_WARRIOR: u32 = 1 << 6;
@@ -258,32 +281,37 @@ cat << 'EOF'
     // its index into BUILDING_INFO (kind as usize)
     enum BuildingKind {
         MainHall = 0,
-        House = 1, // a village house
+        House = 1,      // a village house
+        Fieldhouse = 2, // a training fieldhouse
+        Barracks = 3,
     }
 
     // every kind, in the order the HUD's Build buttons list them
-    const BUILDING_KINDS: [BuildingKind; 2] = [BuildingKind::MainHall, BuildingKind::House];
+    const BUILDING_KINDS: [BuildingKind; 4] =
+        [BuildingKind::MainHall, BuildingKind::House, BuildingKind::Fieldhouse, BuildingKind::Barracks];
 
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum UnitKind {
         Pawn,     // the player's builder: selectable, takes orders
         Villager, // works around its house on its own and pays tribute
+        Warrior,  // selectable and takes orders like a pawn, but doesn't build
     }
 
     // what each building kind is: one entry per BuildingKind, indexed by
-    // kind as usize (MainHall 0, House 1), so keep it in the enum's order
+    // kind as usize (MainHall 0, House 1, Fieldhouse 2, Barracks 3), so keep
+    // it in the enum's order
     struct BuildingInfo {
         label: &'static str,
         build_label: &'static str, // its HUD button, for a selected pawn
         cost: u32,
         build_ticks: u32,
         // taking it down (selling it) takes half as long as building it, plus
-        // VILLAGER_SELL_TICKS for each villager living in it
+        // VILLAGER_SELL_TICKS for each bought villager living in it
         sell_ticks: u32,
         // the kind of building its owner needs, finished, before building it
         needs: Option<BuildingKind>,
-        // what it trains, and how long one takes
-        trains: UnitKind,
+        // what it trains (if anything), and how long one takes
+        trains: Option<UnitKind>,
         train_ticks: u32,
         // its footprint, relative to its bottom-center position
         hitbox: Rect,
@@ -294,13 +322,13 @@ cat << 'EOF'
         texture_offset: Vec2,
         texture_size: Vec2,
         // its pictures in the building textures, per owner: [Castle, House1,
-        // House2, House3]. The first one, and how many it has; a building's
+        // House2, House3, Archery, Barracks]. The first one, and how many it has; a building's
         // variant picks one of them.
         texture: usize,
         textures: usize,
     }
 
-    const BUILDING_INFO: [BuildingInfo; 2] = [
+    const BUILDING_INFO: [BuildingInfo; 4] = [
         BuildingInfo {
             label: "Main Hall",
             build_label: "Build Main Hall",
@@ -308,7 +336,7 @@ cat << 'EOF'
             build_ticks: HALL_BUILD_TICKS,
             sell_ticks: HALL_BUILD_TICKS / 2,
             needs: None,
-            trains: UnitKind::Pawn,
+            trains: Some(UnitKind::Pawn),
             train_ticks: PAWN_TRAIN_TICKS,
             hitbox: HALL_HITBOX,
             clearance: HALL_HITBOX,
@@ -324,7 +352,7 @@ cat << 'EOF'
             build_ticks: HOUSE_BUILD_TICKS,
             sell_ticks: HOUSE_BUILD_TICKS / 2,
             needs: Some(BuildingKind::MainHall),
-            trains: UnitKind::Villager,
+            trains: Some(UnitKind::Villager),
             train_ticks: VILLAGER_TRAIN_TICKS,
             hitbox: HOUSE_HITBOX,
             clearance: HOUSE_YARD,
@@ -332,6 +360,41 @@ cat << 'EOF'
             texture_size: HOUSE_TEXTURE_SIZE,
             texture: 1,
             textures: 3,
+        },
+        BuildingInfo {
+            label: "Training Fieldhouse",
+            build_label: "Build Fieldhouse",
+            cost: FIELDHOUSE_COST,
+            build_ticks: FIELDHOUSE_BUILD_TICKS,
+            sell_ticks: FIELDHOUSE_BUILD_TICKS / 2,
+            // a village first, so a player always has an income before the
+            // military's costs (a house brings a villager)
+            needs: Some(BuildingKind::House),
+            // nothing until its upgrade (an archer)
+            trains: None,
+            train_ticks: 0,
+            hitbox: FIELDHOUSE_HITBOX,
+            clearance: FIELDHOUSE_HITBOX,
+            texture_offset: FIELDHOUSE_TEXTURE_OFFSET,
+            texture_size: FIELDHOUSE_TEXTURE_SIZE,
+            texture: 4,
+            textures: 1,
+        },
+        BuildingInfo {
+            label: "Barracks",
+            build_label: "Build Barracks",
+            cost: BARRACKS_COST,
+            build_ticks: BARRACKS_BUILD_TICKS,
+            sell_ticks: BARRACKS_BUILD_TICKS / 2,
+            needs: Some(BuildingKind::Fieldhouse),
+            trains: Some(UnitKind::Warrior),
+            train_ticks: WARRIOR_TRAIN_TICKS,
+            hitbox: BARRACKS_HITBOX,
+            clearance: BARRACKS_HITBOX,
+            texture_offset: BARRACKS_TEXTURE_OFFSET,
+            texture_size: BARRACKS_TEXTURE_SIZE,
+            texture: 5,
+            textures: 1,
         },
     ];
 
@@ -390,29 +453,32 @@ cat << 'EOF'
     const RNG_MIX1: u64 = 0xBF58476D1CE4E5B9;
     const RNG_MIX2: u64 = 0x94D049BB133111EB;
 
-    // the pawn sprite sheets (Units/<color> Units/Pawn/Pawn_<name>.png), with
-    // their frame counts. pawn-sheet.sh picks one for a unit (Unit::sheet).
-    const PAWN_SHEETS: [(&str, u32); 20] = [
-        ("Idle", 8),
-        ("Run", 6),
-        ("Interact Hammer", 3),
-        ("Idle Axe", 8),
-        ("Idle Hammer", 8),
-        ("Idle Knife", 8),
-        ("Idle Pickaxe", 8),
-        ("Run Axe", 6),
-        ("Run Hammer", 6),
-        ("Run Knife", 6),
-        ("Run Pickaxe", 6),
-        ("Interact Axe", 6),
-        ("Interact Knife", 4),
-        ("Interact Pickaxe", 6),
-        ("Idle Gold", 8),
-        ("Idle Wood", 8),
-        ("Idle Meat", 8),
-        ("Run Gold", 6),
-        ("Run Wood", 6),
-        ("Run Meat", 6),
+    // the unit sprite sheets (Units/<color> Units/<name>.png), with their
+    // frame counts: the pawn's, then the warrior's. unit-sheet.sh picks one
+    // for a unit (Unit::sheet).
+    const UNIT_SHEETS: [(&str, u32); 22] = [
+        ("Pawn/Pawn_Idle", 8),
+        ("Pawn/Pawn_Run", 6),
+        ("Pawn/Pawn_Interact Hammer", 3),
+        ("Pawn/Pawn_Idle Axe", 8),
+        ("Pawn/Pawn_Idle Hammer", 8),
+        ("Pawn/Pawn_Idle Knife", 8),
+        ("Pawn/Pawn_Idle Pickaxe", 8),
+        ("Pawn/Pawn_Run Axe", 6),
+        ("Pawn/Pawn_Run Hammer", 6),
+        ("Pawn/Pawn_Run Knife", 6),
+        ("Pawn/Pawn_Run Pickaxe", 6),
+        ("Pawn/Pawn_Interact Axe", 6),
+        ("Pawn/Pawn_Interact Knife", 4),
+        ("Pawn/Pawn_Interact Pickaxe", 6),
+        ("Pawn/Pawn_Idle Gold", 8),
+        ("Pawn/Pawn_Idle Wood", 8),
+        ("Pawn/Pawn_Idle Meat", 8),
+        ("Pawn/Pawn_Run Gold", 6),
+        ("Pawn/Pawn_Run Wood", 6),
+        ("Pawn/Pawn_Run Meat", 6),
+        ("Warrior/Warrior_Idle", 8),
+        ("Warrior/Warrior_Run", 6),
     ];
 
     // what a HUD button does when clicked
@@ -420,6 +486,7 @@ cat << 'EOF'
     enum HudAction {
         Build(BuildingKind), // start placing it (a pawn is selected)
         TrainPawn(u32),      // at this hall
+        TrainWarrior(u32),   // at this barracks
         BuyVillager(u32),    // at this house
         Sell(u32),           // this building
         CancelSell(u32),     // stop taking this building down
@@ -462,7 +529,7 @@ cat << 'EOF'
         flip: bool,
         running: bool,
         frame: Rect, // source rect in the sprite sheet; zero-sized until animated
-        sheet: usize, // local: the sheet it draws (PAWN_SHEETS), from pawn-sheet.sh
+        sheet: usize, // local: the sheet it draws (UNIT_SHEETS), from unit-sheet.sh
         // the waypoints to walk through before target, from apply-path.sh
         path: Vec<Vec2>,
         repath: bool, // target changed: main.sh finds a new path this turn
@@ -482,7 +549,9 @@ cat << 'EOF'
 
     // a new pawn's fields: fill in its id, owner, pos and target (its pos)
     //     Unit { id, owner, pos, target: pos, ..NEW_PAWN }
-    // Only pawns are selectable and take orders (villagers work on their own).
+    // A warrior is one with kind: UnitKind::Warrior. Pawns and warriors are
+    // selectable and take orders (villagers work on their own); only pawns
+    // build.
     const NEW_PAWN: Unit = Unit {
         id: 0,
         owner: 0,
@@ -607,11 +676,12 @@ cat << 'EOF'
         // pawns: the builders, who walk over and build it
         PlaceBuilding { kind: BuildingKind, x: i32, y: i32, pawns: Vec<u32> },
         TrainPawn { hall: u32 },
+        TrainWarrior { barracks: u32 },
         BuyVillager { house: u32 },
         // take a building down (it's gone, and its cost back, after its
         // BUILDING_INFO sell_ticks, plus VILLAGER_SELL_TICKS for each of a
-        // house's villagers, who leave first, one at a time, their cost back
-        // too). Its builders stay its builders, idle until it's cancelled.
+        // house's bought villagers, who leave first, one at a time, their
+        // cost back too; its free villager goes with it). Its builders stay its builders, idle until it's cancelled.
         SellBuilding { building: u32 },
         // stop taking it down: it stands again as it was, and its builders
         // go back to work. Villagers already gone (and paid back) stay gone.

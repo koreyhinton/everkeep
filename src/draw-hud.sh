@@ -19,12 +19,19 @@ cat << EOF
     let ${v}gold_size = (30.0 * ${v}room / measure_text(&${v}gold_text, None, 30, 1.0).width).min(30.0);
     draw_text(${v}gold_text.as_str(), ${v}left, ${v}top + 34.0, ${v}gold_size, Color::from_rgba(255, 210, 80, 255));
 
-    let ${v}pawns = ${!units}.iter().filter(|unit| unit.selected && unit.owner == ${!me}).count();
+    let ${v}pawns = ${!units}.iter().filter(|unit| unit.selected && unit.owner == ${!me} && unit.kind == UnitKind::Pawn).count();
+    let ${v}warriors = ${!units}.iter().filter(|unit| unit.selected && unit.owner == ${!me} && unit.kind == UnitKind::Warrior).count();
     let ${v}building = ${!buildings}.iter().find(|building| building.selected && building.owner == ${!me});
-    let ${v}summary = if ${v}pawns == 1 {
+    let ${v}summary = if ${v}pawns > 0 && ${v}warriors > 0 {
+        format!("{} Units", ${v}pawns + ${v}warriors)
+    } else if ${v}pawns == 1 {
         "1 Pawn".to_string()
     } else if ${v}pawns > 1 {
         format!("{} Pawns", ${v}pawns)
+    } else if ${v}warriors == 1 {
+        "1 Warrior".to_string()
+    } else if ${v}warriors > 1 {
+        format!("{} Warriors", ${v}warriors)
     } else if let Some(${v}building) = ${v}building {
         if ${v}building.selling > 0 {
             format!("{} (taking down)", BUILDING_INFO[${v}building.kind as usize].label)
@@ -33,6 +40,8 @@ cat << EOF
         } else if ${v}building.kind == BuildingKind::House {
             let ${v}living = ${!units}.iter().filter(|unit| unit.home == Some(${v}building.id)).count();
             format!("{} ({}/{} villagers)", BUILDING_INFO[${v}building.kind as usize].label, ${v}living, HOUSE_VILLAGERS)
+        } else if ${v}building.training > 0 && ${v}building.kind == BuildingKind::Barracks {
+            format!("{} (training a warrior)", BUILDING_INFO[${v}building.kind as usize].label)
         } else if ${v}building.training > 0 {
             format!("{} (training a pawn)", BUILDING_INFO[${v}building.kind as usize].label)
         } else {
@@ -55,7 +64,8 @@ cat << EOF
         draw_text(${v}hint, ${v}left, ${v}top + 96.0, ${v}hint_size, LIGHTGRAY);
     }
 
-    // the buttons, from hud-buttons.sh; greyed out when disabled
+    // the buttons, from hud-buttons.sh; greyed out when disabled. A label
+    // fits its button's width and height.
     for ${v}button in ${!hud_buttons}.iter() {
         let ${v}rect = ${v}button.rect;
         let ${v}color = if ${v}button.enabled {
@@ -64,7 +74,7 @@ cat << EOF
             Color::from_rgba(90, 90, 90, 255)
         };
         draw_rectangle(${v}rect.x, ${v}rect.y, ${v}rect.w, ${v}rect.h, ${v}color);
-        let ${v}label_size = (26.0 * (${v}rect.w - 12.0) / measure_text(${v}button.label, None, 26, 1.0).width).min(26.0);
+        let ${v}label_size = (26.0 * (${v}rect.w - 12.0) / measure_text(${v}button.label, None, 26, 1.0).width).min(26.0).min(${v}rect.h - 8.0);
         let ${v}dims = measure_text(${v}button.label, None, ${v}label_size as u16, 1.0);
         draw_text(
             ${v}button.label,

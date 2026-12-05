@@ -477,17 +477,24 @@ fn set_camera(_camera: &dyn Camera) {}
 
 fn set_default_camera() {}
 
-// a test name for each pawn sheet (PAWN_SHEETS), such as "red_idle" or
+// a test name for each pawn sheet (UNIT_SHEETS), such as "red_idle" or
 // "interact_hammer", after a prefix
 fn sheet_names(prefix: &str) -> Vec<String> {
-    PAWN_SHEETS.iter().map(|(sheet, _)| format!("{prefix}{}", sheet.to_lowercase().replace(' ', "_"))).collect()
+    UNIT_SHEETS
+        .iter()
+        .map(|(sheet, _)| {
+            let name = sheet.rsplit('/').next().unwrap().trim_start_matches("Pawn_");
+            format!("{prefix}{}", name.to_lowercase().replace(' ', "_"))
+        })
+        .collect()
 }
 
-// building textures per owner, [Castle, House1-3], as "hall", "house1", ...
-fn building_names() -> [[String; 4]; 2] {
+// building textures per owner, [Castle, House1-3, Archery, Barracks], as
+// "hall", "house1", ...
+fn building_names() -> [[String; 6]; 2] {
     [
-        ["hall", "house1", "house2", "house3"].map(String::from),
-        ["red_hall", "red_house1", "red_house2", "red_house3"].map(String::from),
+        ["hall", "house1", "house2", "house3", "fieldhouse", "barracks"].map(String::from),
+        ["red_hall", "red_house1", "red_house2", "red_house3", "red_fieldhouse", "red_barracks"].map(String::from),
     ]
 }
 

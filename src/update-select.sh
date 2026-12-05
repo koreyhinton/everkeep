@@ -48,7 +48,7 @@ cat << EOF
                     ${v}unit.hitbox.w,
                     ${v}unit.hitbox.h,
                 );
-                if ${v}unit.owner == ${!me} && ${v}rect.contains(${v}point) && ${v}unit.pos.y >= ${v}front && ${v}unit.kind == UnitKind::Pawn {
+                if ${v}unit.owner == ${!me} && ${v}rect.contains(${v}point) && ${v}unit.pos.y >= ${v}front && ${v}unit.kind != UnitKind::Villager {
                     ${v}clicked_unit = Some(${v}unit.id);
                     ${v}front = ${v}unit.pos.y;
                 }
@@ -80,7 +80,7 @@ cat << EOF
                 } else {
                     ${v}box.overlaps(&${v}rect)
                 };
-                ${v}unit.selected = ${v}unit.owner == ${!me} && ${v}hit && ${v}unit.kind == UnitKind::Pawn;
+                ${v}unit.selected = ${v}unit.owner == ${!me} && ${v}hit && ${v}unit.kind != UnitKind::Villager;
                 ${v}any_unit = ${v}any_unit || ${v}unit.selected;
             }
 

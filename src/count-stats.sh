@@ -14,11 +14,13 @@ cat << EOF
     ${!stats} = [Stats::default(); 2];
     for ${v}unit in ${!units}.iter() {
         let ${v}owner = ${v}unit.owner.min(1);
-        if ${v}unit.kind == UnitKind::Villager {
-            ${!stats}[${v}owner].villagers += 1;
-            ${!stats}[${v}owner].city_value += VILLAGER_COST + VILLAGER_APPRAISAL;
-        } else {
-            ${!stats}[${v}owner].city_value += PAWN_COST;
+        match ${v}unit.kind {
+            UnitKind::Villager => {
+                ${!stats}[${v}owner].villagers += 1;
+                ${!stats}[${v}owner].city_value += VILLAGER_COST + VILLAGER_APPRAISAL;
+            }
+            UnitKind::Warrior => ${!stats}[${v}owner].city_value += WARRIOR_COST,
+            UnitKind::Pawn => ${!stats}[${v}owner].city_value += PAWN_COST,
         }
     }
     for ${v}building in ${!buildings}.iter() {

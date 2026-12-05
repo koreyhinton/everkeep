@@ -10,7 +10,7 @@ cat << EOF
     // front (by the y of their feet or base, or a tree's tile bottom), in
     // screen space. BuildingTextures is per owner, then [Castle, House1,
     // House2, House3] (BuildingKind::texture_index); PawnTextures is per
-    // owner, then PAWN_SHEETS (pawn-sheet.sh picks one, Unit::sheet); PropTextures are the
+    // owner, then UNIT_SHEETS (unit-sheet.sh picks one, Unit::sheet); PropTextures are the
     // six gold stones, then the sheep's 6 idle frames of 128 px; TreeTextures
     // are 4 kinds of 8-frame swaying trees, 192 px wide (a yard's tree is
     // Tree3 or Tree4). BarTextures are the progress bar's [base, fill].
@@ -123,7 +123,7 @@ cat << EOF
             // feet sit at (96, 128) in each 192x192 frame. No frame until
             // the unit's sprite has animated once, so skip it until then.
             if ${v}unit.frame.w > 0.0 {
-                // its sheet, from pawn-sheet.sh: what it's doing, with its tool
+                // its sheet, from unit-sheet.sh: what it's doing, with its tool
                 draw_texture_ex(
                     &${!pawn_textures}[${v}unit.owner.min(1)][${v}unit.sheet],
                     ${v}unit.pos.x - 96.0 - ${!view}.x,

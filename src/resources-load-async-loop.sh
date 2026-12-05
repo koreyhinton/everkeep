@@ -7,24 +7,24 @@ v=$1
 cat << EOF
 
     let ${v}ResCo = ResourceCoroutines {
-        // per owner (blue, red), then PAWN_SHEETS
+        // per owner (blue, red), then UNIT_SHEETS
         pawn_cos: ["Blue", "Red"]
             .iter()
             .map(|color| {
-                PAWN_SHEETS
+                UNIT_SHEETS
                     .iter()
                     .map(|(sheet, _)| {
-                        let ${v}path = format!("Units/{color} Units/Pawn/Pawn_{sheet}.png");
+                        let ${v}path = format!("Units/{color} Units/{sheet}.png");
                         start_coroutine(async move { load_texture(&${v}path).await })
                     })
                     .collect()
             })
             .collect(),
-        // per owner, then [Castle, House1, House2, House3]
+        // per owner, then [Castle, House1, House2, House3, Archery, Barracks]
         building_cos: ["Blue", "Red"]
             .iter()
             .map(|color| {
-                ["Castle", "House1", "House2", "House3"]
+                ["Castle", "House1", "House2", "House3", "Archery", "Barracks"]
                     .iter()
                     .map(|name| {
                         let ${v}path = format!("Buildings/{color} Buildings/{name}.png");
@@ -107,13 +107,13 @@ cat << EOF
         .build();
 
     let ${!resources} = Resources {
-        // per owner (blue, red), then PAWN_SHEETS
+        // per owner (blue, red), then UNIT_SHEETS
         pawn_textures: ${v}ResCo
             .pawn_cos
             .iter()
             .map(|cos| cos.iter().map(|co| co.retrieve().unwrap()).collect::<Result<Vec<_>, _>>())
             .collect::<Result<Vec<_>, _>>()?,
-        // per owner, then [Castle, House1, House2, House3]
+        // per owner, then [Castle, House1, House2, House3, Archery, Barracks]
         building_textures: ${v}ResCo
             .building_cos
             .iter()

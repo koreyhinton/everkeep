@@ -255,8 +255,8 @@ cat << EOF
     }
 
     struct Resources {
-        pawn_textures: Vec<Vec<Texture2D>>,     // per owner, then PAWN_SHEETS
-        building_textures: Vec<Vec<Texture2D>>, // per owner, then [Castle, House1-3]
+        pawn_textures: Vec<Vec<Texture2D>>,     // per owner, then UNIT_SHEETS
+        building_textures: Vec<Vec<Texture2D>>, // per owner, then [Castle, House1-3, Archery, Barracks]
         prop_textures: Vec<Texture2D>,          // gold stones 1-6, then the sheep
         bar_textures: [Texture2D; 2],
         paper_texture: Texture2D,
@@ -308,8 +308,8 @@ cat << EOF
 
         ` ./resources-load-async-loop.sh ${v}res_ `
 
-        // one animation per pawn sheet (PAWN_SHEETS); pawn-sheet.sh picks a unit's
-        let pawn_animations: Vec<Animation> = PAWN_SHEETS
+        // one animation per unit sheet (UNIT_SHEETS); unit-sheet.sh picks a unit's
+        let pawn_animations: Vec<Animation> = UNIT_SHEETS
             .iter()
             .map(|(sheet, frames)| Animation { id: sheet.to_string(), row: 0, frames: *frames, fps: 10.0 })
             .collect();
@@ -606,7 +606,7 @@ cat << EOF
 
                 ` ./update-scroll.sh ${v}scroll_ `
 
-                // animate each unit's sprite, on the sheet pawn-sheet.sh picks
+                // animate each unit's sprite, on the sheet unit-sheet.sh picks
                 // (working, carrying, running or idle, with its tool)
                 pawn_sprites.retain(|id, _| world.units.iter().any(|unit| unit.id == *id));
                 for unit in world.units.iter_mut() {
@@ -619,7 +619,7 @@ cat << EOF
                         last_animation_id: String::new(),
                         paint_frame: None,
                     });
-                    ` ./pawn-sheet.sh ${v}sheet_ `
+                    ` ./unit-sheet.sh ${v}sheet_ `
                     pawn_sprite.animation = &pawn_animations[unit.sheet];
                     pawn_sprite.frame_time += t;
                     ` ${ORC_ANIMATE}/snippets/macroquad/animate-sprite.sh ${v}anim_ `

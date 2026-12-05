@@ -100,7 +100,7 @@ tests_for() {
         src/count-stats.sh | src/update-stats.sh) echo stats ;;
         src/draw-stats.sh) echo stats phone ;;
         src/draw-objectives.sh | src/hud-layout.sh) echo rts_flow phone ;;
-        src/update-unit-frame.sh | src/pawn-sheet.sh) echo draw_unit ;;
+        src/update-unit-frame.sh | src/unit-sheet.sh) echo draw_unit ;;
         src/draw-world.sh) echo draw_unit drag_select rts_flow ;;
         src/update-select.sh) echo drag_select rts_flow ;;
         src/update-hud.sh) echo hud ;;
@@ -117,7 +117,7 @@ for snippet in hud-layout update-hud update-placement update-select update-order
     draw-hud update-unit-frame world-reset world-checksum net-recv net-turn-msg \
     update-objectives draw-objectives draw-drag-box update-minimap-view apply-path \
     update-fog draw-fog update-quests update-buildings hud-buttons draw-preamble update-villagers \
-    can-place pawn-sheet rival-orders count-stats update-stats draw-stats; do
+    can-place unit-sheet rival-orders count-stats update-stats draw-stats; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
 mutant missing "orc websockets not wired in" "orc-env.sh build-web.sh src/main.sh" '/ORC_WS/d'
@@ -145,7 +145,7 @@ mutant bug "the HUD shows the starting gold, not the gold left" src/draw-hud.sh 
 mutant bug "Train Pawn shows without a hall selected" src/hud-buttons.sh \
     's/building\.selected \&\& building\.owner == \${!me} \&\& building\.kind/building.owner == ${!me} \&\& building.kind/'
 mutant bug "Build Main Hall shows with nothing selected" src/hud-buttons.sh \
-    's/if \${v}pawns {/if true {/'
+    's/\.filter(|_| \${v}pawns)/.filter(|_| true)/'
 mutant bug "Build Main Hall isn't greyed out without the gold" src/hud-buttons.sh \
     's/\${!gold} >= BUILDING_INFO\[\${v}kind as usize\]\.cost \&\& //'
 mutant bug "Train Pawn shows on an unfinished hall" src/hud-buttons.sh \
@@ -219,7 +219,7 @@ mutant bug "a hall is built without the gold" src/apply-command.sh \
 mutant bug "a building goes anywhere" src/apply-command.sh \
     's/if \${!placeable} \&\& /if /'
 mutant bug "a player can move the other player's units" src/apply-command.sh \
-    's/ \&\& \${v}unit\.owner == \${!player} \&\& \${v}unit\.kind == UnitKind::Pawn {/ \&\& ${v}unit.kind == UnitKind::Pawn {/'
+    's/ \&\& \${v}unit\.owner == \${!player} \&\& \${v}unit\.kind != UnitKind::Villager {/ \&\& ${v}unit.kind != UnitKind::Villager {/'
 mutant bug "a player can train at the other player's hall" src/apply-command.sh \
     '/\&\& \${v}building\.owner == \${!player}$/d'
 # (no "positions aren't clamped" mutant: since pathfinding, it can't be
@@ -265,9 +265,9 @@ mutant bug "a building takes the other player's pawns" src/apply-command.sh \
 mutant bug "a building goes up without a pawn" src/apply-command.sh \
     's/ \&\& !\${v}builders\.is_empty()//'
 mutant bug "a Move keeps a pawn building" src/apply-command.sh \
-    's/\${v}unit\.builds = \${v}site;/if ${v}site.is_some() { ${v}unit.builds = ${v}site; }/'
+    's/^\( *\)\${v}unit\.builds = \(\${v}site\.filter(.*);\)$/\1if ${v}site.is_some() { ${v}unit.builds = \2 }/'
 mutant bug "a Move onto the site doesn't send pawns back to build" src/apply-command.sh \
-    's/\${v}unit\.builds = \${v}site;/${v}unit.builds = None;/'
+    's/\${v}unit\.builds = \${v}site\.filter(.*);/${v}unit.builds = None;/'
 mutant bug "an unfinished hall counts as built" src/update-objectives.sh \
     's/ \&\& building\.owner == \${v}player \&\& building\.built >= BUILDING_INFO\[building\.kind as usize\]\.build_ticks)/ \&\& building.owner == ${v}player)/'
 mutant bug "the checksum ignores building and training" src/world-checksum.sh \
@@ -280,8 +280,8 @@ mutant bug "the progress bar shows over the rival's buildings" src/draw-world.sh
     's/filter(|building| building\.owner == \${!me})/filter(|_| true)/'
 mutant bug "an unfinished building is drawn solid" src/draw-world.sh \
     's/let \${v}tint = if .*;/let ${v}tint = WHITE;/'
-mutant bug "a working pawn doesn't hammer" src/pawn-sheet.sh \
-    's/^    \${!unit}\.sheet = if \${!unit}\.working {$/    ${!unit}.sheet = if false {/' draw_unit
+mutant bug "a working pawn doesn't hammer" src/unit-sheet.sh \
+    's/^    } else if \${!unit}\.working {$/    } else if false {/' draw_unit
 
 # ---- the preamble ----
 mutant bug "the preamble doesn't wrap" src/draw-preamble.sh \
@@ -313,7 +313,7 @@ mutant bug "an unfinished house sells a villager" src/apply-command.sh \
 mutant bug "a villager is free" src/apply-command.sh \
     '/-= VILLAGER_COST;/d'
 mutant bug "villagers can be moved" src/apply-command.sh \
-    's/ \&\& \${v}unit\.kind == UnitKind::Pawn {/ {/'
+    's/ \&\& \${v}unit\.kind != UnitKind::Villager {/ {/'
 mutant bug "villagers can be sent to build" src/apply-command.sh \
     's/ \&\& unit\.kind == UnitKind::Pawn);/);/'
 mutant bug "a house trains pawns" src/update-buildings.sh \
@@ -349,7 +349,7 @@ mutant bug "an unfinished house counts as built" src/update-objectives.sh \
 mutant bug "buying a villager doesn't count" src/update-objectives.sh \
     's/\${!objectives}\[\${v}player\] |= OBJ_BUY_VILLAGER;/let _ = ();/'
 mutant bug "the rival's villager counts" src/update-objectives.sh \
-    's/unit\.kind == UnitKind::Villager \&\& unit\.owner == \${v}player/unit.kind == UnitKind::Villager/'
+    's/building\.owner == \${v}player \&\& \${!units}/${!units}/'
 mutant bug "the checksum ignores the rng" src/world-checksum.sh \
     '/\${!world}\.rng/d'
 mutant bug "the checksum ignores the props" src/world-checksum.sh \
@@ -371,20 +371,20 @@ mutant bug "Buy Villager orders nothing" src/update-hud.sh \
 mutant bug "the HUD doesn't count villagers" src/draw-hud.sh \
     's/BUILDING_INFO\[\${v}building\.kind as usize\]\.label, \${v}living, HOUSE_VILLAGERS/BUILDING_INFO[${v}building.kind as usize].label, 0, HOUSE_VILLAGERS/'
 mutant bug "a drag selects villagers" src/update-select.sh \
-    's/ \&\& \${v}hit \&\& \${v}unit\.kind == UnitKind::Pawn;/ \&\& ${v}hit;/'
+    's/ \&\& \${v}hit \&\& \${v}unit\.kind != UnitKind::Villager;/ \&\& ${v}hit;/'
 mutant bug "a click selects a villager" src/update-select.sh \
-    's/ \&\& \${v}unit\.kind == UnitKind::Pawn {/ {/'
+    's/ \&\& \${v}unit\.kind != UnitKind::Villager {/ {/'
 mutant bug "a yard's props aren't drawn" src/draw-world.sh \
     's/if \${v}shown {/if false {/'
 mutant bug "a rival's yard is drawn before it's seen" src/draw-world.sh \
     's/(building\.owner == \${!me} || building\.seen)/true/'
 mutant bug "every house draws House1" src/draw-world.sh \
     's/ + \${v}building\.variant as usize % BUILDING_INFO\[\${v}building\.kind as usize\]\.textures\]/]/' "rts_flow"
-mutant bug "a working villager doesn't use its tool" src/pawn-sheet.sh \
+mutant bug "a working villager doesn't use its tool" src/unit-sheet.sh \
     's/^            Tool::Pickaxe => 13,$/            Tool::Pickaxe => 2,/' "draw_unit"
-mutant bug "a villager's load isn't drawn" src/pawn-sheet.sh \
+mutant bug "a villager's load isn't drawn" src/unit-sheet.sh \
     's/} else if \${!unit}\.carrying {/} else if false {/' "draw_unit"
-mutant bug "a villager doesn't hold its tool" src/pawn-sheet.sh \
+mutant bug "a villager doesn't hold its tool" src/unit-sheet.sh \
     's/} else if \${v}tool > 0 {/} else if false {/' "draw_unit"
 
 mutant bug "a house's villagers can share a tool" src/update-buildings.sh \
@@ -567,7 +567,7 @@ mutant bug "the minimap has no fog" src/draw-minimap.sh \
 # ---- drawing ----
 mutant bug "selection rects ignore the view" src/draw-world.sh \
     's/ - \${v}pad - \${!view}\.\([xy]\),/ - ${v}pad,/'
-mutant bug "running units draw the idle sheet" src/pawn-sheet.sh \
+mutant bug "running units draw the idle sheet" src/unit-sheet.sh \
     's/^        \${!unit}\.running as usize$/        0/' draw_unit
 mutant bug "every unit draws in blue" src/draw-world.sh \
     's/pawn_textures}\[\${v}unit\.owner\.min(1)\]/pawn_textures}[0]/'
@@ -624,7 +624,9 @@ mutant bug "the stats ignore monsters killed" src/count-stats.sh \
 mutant bug "buildings aren't in the city value" src/count-stats.sh \
     '/\.city_value += \${v}info\.cost;/d'
 mutant bug "pawns aren't in the city value" src/count-stats.sh \
-    '/\.city_value += PAWN_COST;/d'
+    's/\.city_value += PAWN_COST,/.city_value += 0,/'
+mutant bug "warriors aren't in the city value" src/count-stats.sh \
+    's/\.city_value += WARRIOR_COST,/.city_value += 0,/'
 mutant bug "the stats give every unit to player 0" src/count-stats.sh \
     's/let \${v}owner = \${v}unit\.owner\.min(1);/let ${v}owner = 0;/'
 mutant bug "the stats panel never closes" src/update-stats.sh \
@@ -637,6 +639,70 @@ mutant bug "the stats panel shows while closed" src/draw-stats.sh \
     's/if \${!stats_open} {/if true {/'
 mutant bug "the stats panel doesn't shrink on a phone" src/draw-stats.sh \
     's/let \${v}scale = .*;/let ${v}scale = 1.0;/'
+
+# ---- the warrior path ----
+mutant bug "a barracks needs no fieldhouse" src/models.sh \
+    's/needs: Some(BuildingKind::Fieldhouse),/needs: None,/' lockstep
+mutant bug "a fieldhouse needs no house" src/models.sh \
+    '/label: "Training Fieldhouse",/,/needs:/s/needs: Some(BuildingKind::House),/needs: Some(BuildingKind::MainHall),/' lockstep
+mutant bug "a house brings no free villager" src/update-buildings.sh \
+    's/if \${v}building\.kind == BuildingKind::House {$/if false {/'
+mutant bug "a sold house's free villager stays" src/update-buildings.sh \
+    '/\${!units}\.retain(|unit| unit\.home != Some(\${v}id));/d'
+mutant bug "the free villager adds to a house's sell time" src/apply-command.sh \
+    's/\.count() as u32)\.saturating_sub(1);/.count() as u32);/'
+mutant bug "the free villager counts as bought" src/update-objectives.sh \
+    's/\.count() >= 2$/.count() >= 1/'
+mutant bug "a warrior costs nothing" src/apply-command.sh \
+    '/-= WARRIOR_COST;/d'
+mutant bug "a warrior trains at once" src/apply-command.sh \
+    's/\${v}building\.training = WARRIOR_TRAIN_TICKS;/${v}building.training = 1;/'
+mutant bug "a barracks trains while it's busy" src/apply-command.sh \
+    '/BuildingKind::Barracks$/,/>= WARRIOR_COST {/{/training == 0$/d}'
+mutant bug "any building trains warriors" src/apply-command.sh \
+    '/\&\& \${v}building\.kind == BuildingKind::Barracks$/d'
+mutant bug "a warrior is sent to build" src/apply-command.sh \
+    's/\${v}site\.filter(|_| \${v}unit\.kind == UnitKind::Pawn)/${v}site/'
+mutant bug "warriors can't be moved" src/apply-command.sh \
+    's/ \&\& \${v}unit\.kind != UnitKind::Villager {/ \&\& ${v}unit.kind == UnitKind::Pawn {/'
+mutant bug "a barracks trains pawns" src/update-buildings.sh \
+    's/target: \${v}pos, kind: \${v}kind, \.\.NEW_PAWN/target: ${v}pos, ..NEW_PAWN/'
+mutant bug "a fieldhouse trains pawns" src/models.sh \
+    '/label: "Training Fieldhouse",/,/trains:/s/trains: None,/trains: Some(UnitKind::Pawn),/' lockstep
+mutant bug "a finished fieldhouse doesn't count" src/update-objectives.sh \
+    's/\${!objectives}\[\${v}player\] |= OBJ_BUILD_FIELDHOUSE;/let _ = ();/'
+mutant bug "an unfinished barracks counts as built" src/update-objectives.sh \
+    's/building\.kind == BuildingKind::Barracks \&\& building\.owner == \${v}player \&\& building\.built >= BUILDING_INFO\[building\.kind as usize\]\.build_ticks/building.kind == BuildingKind::Barracks \&\& building.owner == ${v}player/'
+mutant bug "the rival's warrior counts" src/update-objectives.sh \
+    's/unit\.kind == UnitKind::Warrior \&\& unit\.owner == \${v}player/unit.kind == UnitKind::Warrior/'
+mutant bug "the rival trains no warrior" src/rival-orders.sh \
+    's/(UnitKind::Warrior, Some(\${v}barracks)) => .*$/_ => {}/'
+mutant bug "warriors can't be selected" src/update-select.sh \
+    's/ \&\& \${v}hit \&\& \${v}unit\.kind != UnitKind::Villager;/ \&\& ${v}hit \&\& ${v}unit.kind == UnitKind::Pawn;/'
+mutant bug "a click can't pick a warrior" src/update-select.sh \
+    's/ \&\& \${v}unit\.kind != UnitKind::Villager {/ \&\& ${v}unit.kind == UnitKind::Pawn {/'
+mutant bug "a warrior draws the pawn's sheets" src/unit-sheet.sh \
+    's/if \${!unit}\.kind == UnitKind::Warrior {/if false {/'
+mutant bug "a warrior never runs" src/unit-sheet.sh \
+    's/20 + \${!unit}\.running as usize/20/'
+mutant bug "warriors are offered Build buttons" src/hud-buttons.sh \
+    's/unit\.owner == \${!me} \&\& unit\.kind == UnitKind::Pawn);/unit.owner == ${!me});/'
+mutant bug "warriors get no Move" src/hud-buttons.sh \
+    's/^    if \${v}units {$/    if ${v}pawns {/'
+mutant bug "Train Warrior shows on an unfinished barracks" src/hud-buttons.sh \
+    's/building\.kind == BuildingKind::Barracks \&\& building\.built >= BUILDING_INFO\[building\.kind as usize\]\.build_ticks/building.kind == BuildingKind::Barracks/'
+mutant bug "Train Warrior isn't greyed out while training" src/hud-buttons.sh \
+    's/ \&\& \${v}barracks\.training == 0 \&\& / \&\& /'
+mutant bug "Train Warrior isn't greyed out without the gold" src/hud-buttons.sh \
+    's/\${!gold} >= WARRIOR_COST \&\& //'
+mutant bug "the buttons stay in two rows" src/hud-buttons.sh \
+    's/if \${v}wanted\.len() > 4 { 3 } else { 2 }/2/'
+mutant bug "Train Warrior orders nothing" src/update-hud.sh \
+    's/=> \${!outbox}\.push(Command::TrainWarrior { barracks: \${v}barracks }),/=> {}/'
+mutant bug "the HUD doesn't count warriors" src/draw-hud.sh \
+    's/"1 Warrior"\.to_string()/"Nothing selected".to_string()/; s/format!("{} Warriors", \${v}warriors)/"Nothing selected".to_string()/'
+mutant bug "the HUD doesn't say a barracks is training" src/draw-hud.sh \
+    's/format!("{} (training a warrior)", /format!("{} (training a pawn)", /'
 
 # ---- phone play ----
 mutant bug "no Move button" src/hud-buttons.sh \

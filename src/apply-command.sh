@@ -148,6 +148,22 @@ cat << EOF
                 }
             }
         }
+        Command::TrainWarrior { barracks: ${v}barracks } => {
+            // a finished barracks of this player's, not already training,
+            // starts on a warrior (update-buildings.sh brings it out)
+            for ${v}building in ${!buildings}.iter_mut() {
+                let ${v}ready = ${v}building.id == *${v}barracks
+                    && ${v}building.owner == ${!player}
+                    && ${v}building.kind == BuildingKind::Barracks
+                    && ${v}building.built >= BUILDING_INFO[${v}building.kind as usize].build_ticks
+                    && ${v}building.training == 0
+                    && ${v}building.selling == 0;
+                if ${v}ready && ${!gold}[${!player}] >= WARRIOR_COST {
+                    ${!gold}[${!player}] -= WARRIOR_COST;
+                    ${v}building.training = WARRIOR_TRAIN_TICKS;
+                }
+            }
+        }
         Command::BuyVillager { house: ${v}house } => {
             // a finished house of this player's, not already training,
             // with room for one more (HOUSE_VILLAGERS live in a house),
@@ -170,10 +186,11 @@ cat << EOF
         Command::SellBuilding { building: ${v}sold } => {
             // a building of this player's, not training or already
             // coming down, starts coming down (update-buildings.sh sends
-            // its villagers away, takes it away and pays back): its
+            // its bought villagers away, takes it away and pays back): its
             // sell_ticks, plus VILLAGER_SELL_TICKS for each villager living
-            // there. It stops going up meanwhile.
-            let ${v}residents = ${!units}.iter().filter(|unit| unit.home == Some(*${v}sold)).count() as u32;
+            // there but the free one, who stays until it's down. It stops
+            // going up meanwhile.
+            let ${v}residents = (${!units}.iter().filter(|unit| unit.home == Some(*${v}sold)).count() as u32).saturating_sub(1);
             for ${v}building in ${!buildings}.iter_mut() {
                 let ${v}sellable = ${v}building.id == *${v}sold
                     && ${v}building.owner == ${!player}
@@ -201,8 +218,9 @@ cat << EOF
                 (*${v}x).clamp(0, WORLD_W as i32) as f32,
                 (*${v}y).clamp(0, WORLD_H as i32) as f32,
             );
-            // sent onto one of this player's unfinished buildings, the
-            // units go back to building it; anywhere else, they stop
+            // this player's pawns and warriors go. Sent onto one of their
+            // unfinished buildings, pawns go back to building it; anywhere
+            // else, they stop
             let ${v}site = ${!buildings}
                 .iter()
                 .find(|building| {
@@ -227,11 +245,11 @@ cat << EOF
                 );
                 let ${v}target = (${v}at + ${v}offset).clamp(Vec2::ZERO, vec2(WORLD_W, WORLD_H));
                 for ${v}unit in ${!units}.iter_mut() {
-                    if ${v}unit.id == *${v}id && ${v}unit.owner == ${!player} && ${v}unit.kind == UnitKind::Pawn {
+                    if ${v}unit.id == *${v}id && ${v}unit.owner == ${!player} && ${v}unit.kind != UnitKind::Villager {
                         ${v}unit.target = ${v}target;
                         ${v}unit.path.clear();
                         ${v}unit.repath = true;
-                        ${v}unit.builds = ${v}site;
+                        ${v}unit.builds = ${v}site.filter(|_| ${v}unit.kind == UnitKind::Pawn);
                     }
                 }
             }

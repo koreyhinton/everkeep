@@ -124,17 +124,24 @@ fn full_light() -> Vec<f32> {
     vec![1.0; FOG_W * FOG_H]
 }
 
-// a test name for each pawn sheet (PAWN_SHEETS), such as "red_idle" or
+// a test name for each pawn sheet (UNIT_SHEETS), such as "red_idle" or
 // "interact_hammer", after a prefix
 fn sheet_names(prefix: &str) -> Vec<String> {
-    PAWN_SHEETS.iter().map(|(sheet, _)| format!("{prefix}{}", sheet.to_lowercase().replace(' ', "_"))).collect()
+    UNIT_SHEETS
+        .iter()
+        .map(|(sheet, _)| {
+            let name = sheet.rsplit('/').next().unwrap().trim_start_matches("Pawn_");
+            format!("{prefix}{}", name.to_lowercase().replace(' ', "_"))
+        })
+        .collect()
 }
 
-// building textures per owner, [Castle, House1-3], as "hall", "house1", ...
-fn building_names() -> [[String; 4]; 2] {
+// building textures per owner, [Castle, House1-3, Archery, Barracks], as
+// "hall", "house1", ...
+fn building_names() -> [[String; 6]; 2] {
     [
-        ["hall", "house1", "house2", "house3"].map(String::from),
-        ["red_hall", "red_house1", "red_house2", "red_house3"].map(String::from),
+        ["hall", "house1", "house2", "house3", "fieldhouse", "barracks"].map(String::from),
+        ["red_hall", "red_house1", "red_house2", "red_house3", "red_fieldhouse", "red_barracks"].map(String::from),
     ]
 }
 
@@ -486,5 +493,20 @@ fn villagers_cant_be_selected() {
     let mut units = vec![new_unit(1, 0, vec2(300.0, 300.0)), villager];
     select_at((300.0, 280.0), &mut units, &mut buildings);
     assert!(units[0].selected, "a click on a pawn behind a villager didn't select the pawn");
+}
+
+// warriors take orders like pawns: a drag or a click selects one
+#[test]
+fn warriors_can_be_selected() {
+    let mut warrior = new_unit(0, 0, vec2(300.0, 300.0));
+    warrior.kind = UnitKind::Warrior;
+    let mut units = vec![warrior, new_unit(1, 0, vec2(400.0, 300.0))];
+    let mut buildings: Vec<Building> = vec![];
+    select((250.0, 210.0), (450.0, 330.0), &mut units, &mut buildings, Vec2::ZERO, 0);
+    assert!(units[0].selected && units[1].selected, "a drag didn't select the warrior and the pawn");
+    select_at((400.0, 270.0), &mut units, &mut buildings);
+    assert!(!units[0].selected, "a click on the pawn kept the warrior selected");
+    select_at((300.0, 270.0), &mut units, &mut buildings);
+    assert!(units[0].selected, "a click didn't select the warrior");
 }
 EOF

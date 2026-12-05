@@ -13,16 +13,18 @@ cat << EOF
     //   owner's units sent to build it (builds) stands still within
     //   BUILD_REACH of its footprint. Those units are working (this tick);
     //   once it's finished, they're free again.
+    //   A house, once finished, brings out its first villager for free.
     // - Training: a building's training counts down, and at 0 what it
-    //   trains steps out just in front of it: a hall's pawn, or a house's
-    //   villager, who lives there and gets a random tool (from Rng), one
-    //   nobody in the house has yet.
+    //   trains steps out just in front of it: a hall's pawn, a barracks'
+    //   warrior, or a house's villager, who lives there and gets a random
+    //   tool (from Rng), one nobody in the house has yet.
     // - Selling: a building coming down counts down its selling. A house's
-    //   villagers leave first, one every VILLAGER_SELL_TICKS (the last one
-    //   in Units first), each paying back VILLAGER_COST as it goes. When
-    //   it's down it's gone, with its yard's props (their ground freed, and
-    //   its own), and its owner gets back what it cost. Its builders are
-    //   free again.
+    //   bought villagers leave first, one every VILLAGER_SELL_TICKS (the
+    //   last one in Units first), each paying back VILLAGER_COST as it
+    //   goes; its free villager (the one left) stays. When it's down it's
+    //   gone, with its free villager and its yard's props (their ground
+    //   freed, and its own), and its owner gets back what it cost. Its
+    //   builders are free again.
     // (A villager's working is its chore's, from update-villagers.sh.)
     for ${v}unit in ${!units}.iter_mut() {
         if ${v}unit.kind == UnitKind::Pawn {
@@ -34,7 +36,8 @@ cat << EOF
         if ${v}building.selling > 0 {
             ${v}building.selling -= 1;
             // a villager's turn to leave: each VILLAGER_SELL_TICKS step down
-            // to the building's own sell_ticks
+            // to the building's own sell_ticks. There's one step for each
+            // bought villager (apply-command.sh), so the free one is left.
             let ${v}base = BUILDING_INFO[${v}building.kind as usize].sell_ticks;
             let ${v}leaves = ${v}building.selling >= ${v}base
                 && (${v}building.selling - ${v}base) % VILLAGER_SELL_TICKS == 0;
@@ -51,9 +54,10 @@ cat << EOF
     for ${v}id in ${v}down {
         if let Some(${v}i) = ${!buildings}.iter().position(|building| building.id == ${v}id) {
             let ${v}gone = ${!buildings}.remove(${v}i);
-            // (its villagers have all left by now, and it couldn't train
-            // more while coming down)
+            // (its bought villagers have all left by now, and it couldn't
+            // train more while coming down); its free villager goes with it
             ${!gold}[${v}gone.owner] += BUILDING_INFO[${v}gone.kind as usize].cost;
+            ${!units}.retain(|unit| unit.home != Some(${v}id));
             for ${v}unit in ${!units}.iter_mut() {
                 if ${v}unit.builds == Some(${v}id) {
                     ${v}unit.builds = None;
@@ -84,6 +88,8 @@ cat << EOF
             ${!props}.retain(|prop| prop.house != ${v}id);
         }
     }
+    // (owner, where it wants to step out, what, its house if a villager)
+    let mut ${v}spawns: Vec<(usize, Vec2, UnitKind, u32)> = vec![];
     for ${v}building in ${!buildings}.iter_mut() {
         if ${v}building.built < BUILDING_INFO[${v}building.kind as usize].build_ticks && ${v}building.selling == 0 {
             let ${v}rect = Rect::new(
@@ -115,14 +121,16 @@ cat << EOF
                         ${v}unit.builds = None;
                     }
                 }
+                // a house's free villager
+                if ${v}building.kind == BuildingKind::House {
+                    ${v}spawns.push((${v}building.owner, ${v}building.pos + vec2(0.0, 48.0), UnitKind::Villager, ${v}building.id));
+                }
             }
         }
     }
 
-    // (owner, where it wants to step out, what, its house if a villager)
-    let mut ${v}spawns: Vec<(usize, Vec2, UnitKind, u32)> = vec![];
     for ${v}building in ${!buildings}.iter_mut() {
-        if ${v}building.training > 0 {
+        if let (true, Some(${v}trains)) = (${v}building.training > 0, BUILDING_INFO[${v}building.kind as usize].trains) {
             ${v}building.training -= 1;
             if ${v}building.training == 0 {
                 // just in front of the building, spread a little so units
@@ -131,7 +139,7 @@ cat << EOF
                 ${v}spawns.push((
                     ${v}building.owner,
                     ${v}building.pos + vec2(${v}spread * 40.0, 48.0),
-                    BUILDING_INFO[${v}building.kind as usize].trains,
+                    ${v}trains,
                     ${v}building.id,
                 ));
             }
@@ -161,9 +169,8 @@ cat << EOF
             }
         }
         if let Some(${v}pos) = ${v}spot {
-            let mut ${v}unit = Unit { id: ${!next_id}, owner: ${v}owner, pos: ${v}pos, target: ${v}pos, ..NEW_PAWN };
+            let mut ${v}unit = Unit { id: ${!next_id}, owner: ${v}owner, pos: ${v}pos, target: ${v}pos, kind: ${v}kind, ..NEW_PAWN };
             if ${v}kind == UnitKind::Villager {
-                ${v}unit.kind = UnitKind::Villager;
                 let ${v}free: Vec<Tool> = TOOLS
                     .into_iter()
                     .filter(|tool| !${!units}.iter().any(|unit| unit.home == Some(${v}from) && unit.tool == *tool))

@@ -6,16 +6,19 @@ v=$1
 
 cat << EOF
 
-    // the sheet the Unit draws (Unit::sheet, an index into PAWN_SHEETS):
-    // working, it uses its tool (a builder hammers); carrying, it holds its
-    // load; otherwise it runs or stands, holding its tool if it has one
+    // the sheet the Unit draws (Unit::sheet, an index into UNIT_SHEETS): a
+    // warrior runs or stands. A pawn or villager working uses its tool (a
+    // builder hammers); carrying, it holds its load; otherwise it runs or
+    // stands, holding its tool if it has one
     let ${v}tool = ${!unit}.tool as usize; // 0 none, then axe, hammer, knife, pickaxe
     let ${v}load = match ${!unit}.tool {
         Tool::Pickaxe => 0, // gold
         Tool::Axe => 1,     // wood
         _ => 2,             // meat
     };
-    ${!unit}.sheet = if ${!unit}.working {
+    ${!unit}.sheet = if ${!unit}.kind == UnitKind::Warrior {
+        20 + ${!unit}.running as usize
+    } else if ${!unit}.working {
         match ${!unit}.tool {
             Tool::Axe => 11,
             Tool::Knife => 12,

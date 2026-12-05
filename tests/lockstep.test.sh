@@ -765,14 +765,20 @@ fn orders(commands: Vec<Command>) -> BTreeMap<u32, [Vec<Command>; 2]> {
 const HOUSE_AT: Vec2 = Vec2::new(1600.0, 1200.0);
 
 // offline, with player 0's finished hall at (1000, 1200) and a house (with
-// its yard) placed at HOUSE_AT by pawn 0, then finished; the house's id
+// its yard) placed at HOUSE_AT by pawn 0, then finished by it (the pawn put
+// at its spot for the last tick), so it has its free villager; the house's id
 fn village(seed: u64) -> (World, u32) {
     let mut world = rival_hall_world(seed);
     finished_hall(&mut world, 0, vec2(1000.0, 1200.0));
     run_turns(&mut world, orders(vec![place_house(HOUSE_AT.x as i32, HOUSE_AT.y as i32, &[0])]), 1);
     let house = world.buildings.iter_mut().find(|building| building.kind == BuildingKind::House).expect("the house wasn't placed");
-    house.built = HOUSE_BUILD_TICKS;
+    house.built = HOUSE_BUILD_TICKS - 1;
     let id = house.id;
+    let pawn = world.units.iter_mut().find(|unit| unit.id == 0).unwrap();
+    pawn.pos = pawn.target;
+    pawn.path.clear();
+    run_turns(&mut world, BTreeMap::new(), 1);
+    assert_eq!(world.units.iter().filter(|unit| unit.home == Some(id)).count(), 1, "the house didn't bring its free villager");
     (world, id)
 }
 
@@ -877,13 +883,13 @@ fn a_houses_picture_and_yard_follow_the_seed() {
     assert!(tools.iter().any(|tool| *tool != tools[0]), "every villager got the same tool");
 }
 
-// a finished house sells villagers, one at a time, up to HOUSE_VILLAGERS;
-// each lives there, and each has a different tool
+// a finished house sells villagers, one at a time, up to HOUSE_VILLAGERS
+// (its free one too); each lives there, and each has a different tool
 #[test]
 fn a_house_sells_up_to_four_villagers_one_with_each_tool() {
     let (mut world, house) = village(7);
     world.gold[0] = 1000;
-    for n in 1..=HOUSE_VILLAGERS {
+    for n in 1..HOUSE_VILLAGERS {
         let i = buy_villager(&mut world, house);
         // no tribute in this test: only what villagers cost
         world.units.iter_mut().for_each(|unit| unit.tribute = 1_000_000);
@@ -899,13 +905,14 @@ fn a_house_sells_up_to_four_villagers_one_with_each_tool() {
     assert_eq!(tools, ["Axe", "Hammer", "Knife", "Pickaxe"], "the house's villagers don't have one of each tool");
     run_turns(&mut world, orders(vec![Command::BuyVillager { house }]), 60);
     assert_eq!(world.units.iter().filter(|unit| unit.home == Some(house)).count(), HOUSE_VILLAGERS, "a fifth villager moved in");
-    assert_eq!(world.gold[0], 1000 - HOUSE_VILLAGERS as u32 * VILLAGER_COST, "a full house took gold");
+    assert_eq!(world.gold[0], 1000 - (HOUSE_VILLAGERS as u32 - 1) * VILLAGER_COST, "a full house took gold");
 
     // an unfinished house sells none, nor a busy one
     let (mut world, house) = village(7);
     world.buildings.iter_mut().find(|building| building.id == house).unwrap().built = 0;
+    let before = world.units.len();
     run_turns(&mut world, orders(vec![Command::BuyVillager { house }]), 60);
-    assert_eq!(world.units.len(), 1, "an unfinished house sold a villager");
+    assert_eq!(world.units.len(), before, "an unfinished house sold a villager");
     let (mut world, house) = village(7);
     run_turns(&mut world, orders(vec![Command::BuyVillager { house }, Command::BuyVillager { house }]), 1);
     assert_eq!(world.gold[0], START_GOLD - HOUSE_COST - VILLAGER_COST, "a busy house sold a second villager");
@@ -1005,12 +1012,29 @@ fn the_butcher_slaughters_the_sheep_and_it_comes_back() {
     assert!(worked_again, "the butcher didn't go back to the sheep once it was back");
 }
 
-// each villager pays TRIBUTE every TRIBUTE_TURNS turns; one whose house is
-// gone pays nothing
+// a house, once its pawn finishes it, brings out its first villager for
+// free: living there, with a tool
+#[test]
+fn a_finished_house_brings_a_free_villager() {
+    let mut world = rival_hall_world(7);
+    finished_hall(&mut world, 0, vec2(1000.0, 1200.0));
+    run_turns(&mut world, orders(vec![place_house(HOUSE_AT.x as i32, HOUSE_AT.y as i32, &[0])]), 1);
+    let house = world.buildings.iter().find(|building| building.kind == BuildingKind::House).unwrap().id;
+    assert!(world.units.iter().all(|unit| unit.kind != UnitKind::Villager), "a villager came before the house was built");
+    run_turns(&mut world, BTreeMap::new(), 2 * HOUSE_BUILD_TICKS / TICKS_PER_TURN);
+    let villagers: Vec<&Unit> = world.units.iter().filter(|unit| unit.kind == UnitKind::Villager).collect();
+    assert_eq!(villagers.len(), 1, "the finished house didn't bring one villager");
+    assert_eq!(villagers[0].home, Some(house));
+    assert_eq!(villagers[0].owner, 0);
+    assert_ne!(villagers[0].tool, Tool::None, "the free villager has no tool");
+    assert_eq!(world.gold[0], START_GOLD - HOUSE_COST, "the free villager cost gold");
+}
+
+// each villager pays TRIBUTE every TRIBUTE_TURNS turns (the free one too);
+// one whose house is gone pays nothing
 #[test]
 fn villagers_pay_tribute() {
     let (mut world, house) = village(7);
-    buy_villager(&mut world, house);
     let i = buy_villager(&mut world, house);
     let gold = world.gold[0];
     run_turns(&mut world, BTreeMap::new(), TRIBUTE_TURNS);
@@ -1022,17 +1046,16 @@ fn villagers_pay_tribute() {
 }
 
 // building a house, and buying a villager, complete objectives 3 and 4,
-// for that player only
+// for that player only; the house's free villager isn't bought
 #[test]
 fn a_house_and_a_villager_complete_their_objectives() {
-    let (mut world, house) = village(7);
-    world.buildings.iter_mut().find(|building| building.id == house).unwrap().built = 0;
-    run_turns(&mut world, BTreeMap::new(), 1);
+    let mut world = rival_hall_world(7);
+    finished_hall(&mut world, 0, vec2(1000.0, 1200.0));
+    run_turns(&mut world, orders(vec![place_house(HOUSE_AT.x as i32, HOUSE_AT.y as i32, &[0])]), 1);
     assert_eq!(world.objectives[0] & OBJ_BUILD_HOUSE, 0, "an unfinished house counted");
-    world.buildings.iter_mut().find(|building| building.id == house).unwrap().built = HOUSE_BUILD_TICKS;
-    run_turns(&mut world, BTreeMap::new(), 1);
+    let (mut world, house) = village(7);
     assert_ne!(world.objectives[0] & OBJ_BUILD_HOUSE, 0, "the finished house didn't count");
-    assert_eq!(world.objectives[0] & OBJ_BUY_VILLAGER, 0, "a villager counted before one was bought");
+    assert_eq!(world.objectives[0] & OBJ_BUY_VILLAGER, 0, "the free villager counted as bought");
     buy_villager(&mut world, house);
     assert_ne!(world.objectives[0] & OBJ_BUY_VILLAGER, 0, "buying a villager didn't count");
     assert_eq!(world.objectives[1] & (OBJ_BUILD_HOUSE | OBJ_BUY_VILLAGER), 0, "the rival got player 0's village");
@@ -1067,13 +1090,15 @@ fn the_checksum_covers_the_village() {
 // ---- selling ----
 
 // a sold house takes sell_ticks to come down, plus VILLAGER_SELL_TICKS for
-// each villager: they leave one at a time, the last trained first, each
-// paying back VILLAGER_COST as it goes. Then the house is gone, with its
+// each bought villager: they leave one at a time, the last trained first,
+// each paying back VILLAGER_COST as it goes. Its free villager stays until
+// it's down, and goes with it, paying nothing back. Then the house is gone, with its
 // yard, its ground (and its tree's and stone's) is free, and its owner gets
 // back what the house cost.
 #[test]
 fn a_sold_house_comes_down_and_pays_back_it_and_its_villagers() {
     let (mut world, house) = village(7);
+    let free = world.units.iter().find(|unit| unit.home == Some(house)).unwrap().id;
     let first_i = buy_villager(&mut world, house);
     let first = world.units[first_i].id;
     let second_i = buy_villager(&mut world, house);
@@ -1098,6 +1123,7 @@ fn a_sold_house_comes_down_and_pays_back_it_and_its_villagers() {
         let standing = world.buildings.iter().any(|building| building.id == house);
         if standing {
             let paid = gold + left_at.len() as u32 * VILLAGER_COST;
+            assert!(world.units.iter().any(|unit| unit.id == free), "on tick {tick}, the free villager left before the house came down");
             assert_eq!(world.gold[0], paid, "on tick {tick}, with {} villagers gone", left_at.len());
         } else if gone_at.is_none() {
             gone_at = Some(tick);
@@ -1112,9 +1138,9 @@ fn a_sold_house_comes_down_and_pays_back_it_and_its_villagers() {
     assert_eq!(
         gone_at,
         Some(HOUSE_BUILD_TICKS / 2 + 2 * VILLAGER_SELL_TICKS - 1),
-        "the house should take sell_ticks, and VILLAGER_SELL_TICKS a villager, to come down"
+        "the house should take sell_ticks, and VILLAGER_SELL_TICKS a bought villager, to come down"
     );
-    assert_eq!(world.gold[0], gold + HOUSE_COST + 2 * VILLAGER_COST, "selling didn't pay back the house and its villagers");
+    assert_eq!(world.gold[0], gold + HOUSE_COST + 2 * VILLAGER_COST, "selling didn't pay back just the house and its bought villagers");
     assert!(world.props.is_empty(), "the sold house's yard is still there");
     assert!(world.units.iter().all(|unit| unit.kind != UnitKind::Villager), "the sold house's villagers stayed");
     assert!(!blocked_at(&world, HOUSE_AT - vec2(0.0, 40.0)), "the sold house's ground is still blocked");
@@ -1218,6 +1244,181 @@ fn a_cancelled_house_sale_keeps_what_hasnt_left() {
     assert!(world.units.iter().any(|unit| unit.id == first && unit.home == Some(house)), "the first villager left too");
     assert_eq!(world.gold[0], gold + VILLAGER_COST, "cancelling paid back more");
     buy_villager(&mut world, house);
+}
+
+// a house with only its free villager comes down in its own sell_ticks, its
+// villager with it, paying back only the house. Cancelled once every bought
+// villager has left, the free one is still home.
+#[test]
+fn a_houses_free_villager_stays_until_its_down() {
+    let (mut world, house) = village(7);
+    let free = world.units.iter().find(|unit| unit.home == Some(house)).unwrap().id;
+    world.units.iter_mut().for_each(|unit| unit.tribute = 1_000_000);
+    let gold = world.gold[0];
+    run_turns(&mut world, orders(vec![Command::SellBuilding { building: house }]), 1);
+    let at = world.buildings.iter().position(|building| building.id == house).unwrap();
+    assert_eq!(world.buildings[at].sell_total, HOUSE_BUILD_TICKS / 2, "the free villager added to the sell time");
+    run_turns(&mut world, BTreeMap::new(), HOUSE_BUILD_TICKS / 2 / TICKS_PER_TURN - 2);
+    assert!(world.units.iter().any(|unit| unit.id == free), "the free villager left before the house came down");
+    run_turns(&mut world, BTreeMap::new(), 2);
+    assert!(world.buildings.iter().all(|building| building.id != house), "the house didn't come down");
+    assert!(world.units.iter().all(|unit| unit.id != free), "the free villager stayed after the house came down");
+    assert_eq!(world.gold[0], gold + HOUSE_COST, "selling paid back the free villager");
+
+    let (mut world, house) = village(7);
+    let free = world.units.iter().find(|unit| unit.home == Some(house)).unwrap().id;
+    buy_villager(&mut world, house);
+    world.units.iter_mut().for_each(|unit| unit.tribute = 1_000_000);
+    let gold = world.gold[0];
+    run_turns(&mut world, orders(vec![Command::SellBuilding { building: house }]), HOUSE_BUILD_TICKS / 2 / TICKS_PER_TURN);
+    run_turns(&mut world, orders(vec![Command::CancelSell { building: house }]), 1);
+    assert!(world.buildings.iter().any(|building| building.id == house), "the house came down");
+    assert!(world.units.iter().any(|unit| unit.id == free && unit.home == Some(house)), "the cancelled house lost its free villager");
+    assert_eq!(world.gold[0], gold + VILLAGER_COST, "the cancelled sale didn't pay back just the bought villager");
+}
+
+// ---- the warrior path ----
+
+// an order to build kind at (x, y), by these pawns
+fn place_kind(kind: BuildingKind, x: i32, y: i32, pawns: &[u32]) -> Command {
+    Command::PlaceBuilding { kind, x, y, pawns: pawns.to_vec() }
+}
+
+// a warrior of owner's at pos: its id is the world's next_id
+fn warrior(world: &mut World, owner: usize, pos: Vec2) -> u32 {
+    let id = world.next_id;
+    world.units.push(Unit { id, owner, pos, target: pos, kind: UnitKind::Warrior, ..NEW_PAWN });
+    world.next_id += 1;
+    id
+}
+
+// a training fieldhouse needs a finished village house, and a barracks a
+// finished training fieldhouse, each the player's own
+#[test]
+fn a_fieldhouse_needs_a_house_and_a_barracks_a_fieldhouse() {
+    let mut world = rival_hall_world(7);
+    world.gold[0] = 5000;
+    let count = |world: &World, kind: BuildingKind| world.buildings.iter().filter(|building| building.kind == kind).count();
+    run_turns(&mut world, orders(vec![place_kind(BuildingKind::Fieldhouse, 1600, 1200, &[0])]), 1);
+    finished_hall(&mut world, 0, vec2(1000.0, 1200.0));
+    run_turns(&mut world, orders(vec![place_kind(BuildingKind::Fieldhouse, 1600, 1200, &[0])]), 1);
+    assert_eq!(count(&world, BuildingKind::Fieldhouse), 0, "a fieldhouse went up without a house");
+    finished(&mut world, 0, BuildingKind::House, vec2(1000.0, 1600.0));
+    run_turns(&mut world, orders(vec![place_kind(BuildingKind::Barracks, 2000, 1200, &[0])]), 1);
+    assert_eq!(count(&world, BuildingKind::Barracks), 0, "a barracks went up without a fieldhouse");
+    // the rival's finished fieldhouse doesn't count, nor an unfinished one
+    finished(&mut world, 1, BuildingKind::Fieldhouse, vec2(2400.0, 1800.0));
+    run_turns(&mut world, orders(vec![place_kind(BuildingKind::Fieldhouse, 1600, 1200, &[0])]), 1);
+    assert_eq!(count(&world, BuildingKind::Fieldhouse), 2, "a fieldhouse didn't go up with a finished house");
+    assert_eq!(world.gold[0], 5000 - FIELDHOUSE_COST, "the fieldhouse wasn't paid for");
+    run_turns(&mut world, orders(vec![place_kind(BuildingKind::Barracks, 2000, 1200, &[0])]), 1);
+    assert_eq!(count(&world, BuildingKind::Barracks), 0, "a barracks went up without a finished fieldhouse of the player's");
+    let mine = world.buildings.iter_mut().find(|building| building.kind == BuildingKind::Fieldhouse && building.owner == 0).unwrap();
+    mine.built = FIELDHOUSE_BUILD_TICKS;
+    run_turns(&mut world, orders(vec![place_kind(BuildingKind::Barracks, 2000, 1200, &[0])]), 1);
+    assert_eq!(count(&world, BuildingKind::Barracks), 1, "a barracks didn't go up with a finished fieldhouse");
+    assert_eq!(world.gold[0], 5000 - FIELDHOUSE_COST - BARRACKS_COST, "the barracks wasn't paid for");
+}
+
+// a finished barracks trains a warrior for WARRIOR_COST, in
+// WARRIOR_TRAIN_TICKS, one at a time; a hall, a fieldhouse, an unfinished
+// barracks or the rival's don't
+#[test]
+fn a_barracks_trains_a_warrior() {
+    let mut world = rival_hall_world(7);
+    world.gold[0] = 5000;
+    let hall = finished_hall(&mut world, 0, vec2(1000.0, 1200.0));
+    let fieldhouse = finished(&mut world, 0, BuildingKind::Fieldhouse, vec2(1600.0, 800.0));
+    let rivals = finished(&mut world, 1, BuildingKind::Barracks, vec2(2400.0, 1800.0));
+    let barracks = finished(&mut world, 0, BuildingKind::Barracks, vec2(1600.0, 1200.0));
+    world.buildings.iter_mut().find(|building| building.id == barracks).unwrap().built = 0;
+    let not_these = vec![
+        Command::TrainWarrior { barracks: hall },
+        Command::TrainWarrior { barracks: fieldhouse },
+        Command::TrainWarrior { barracks: rivals },
+        Command::TrainWarrior { barracks },
+    ];
+    run_turns(&mut world, orders(not_these), WARRIOR_TRAIN_TICKS / TICKS_PER_TURN + 1);
+    assert_eq!(world.gold[0], 5000, "a warrior was paid for somewhere it can't be trained");
+    assert!(world.units.iter().all(|unit| unit.kind != UnitKind::Warrior), "a warrior came out somewhere it can't be trained");
+
+    world.buildings.iter_mut().find(|building| building.id == barracks).unwrap().built = BARRACKS_BUILD_TICKS;
+    let mut out_at: Option<u32> = None;
+    let mut tick = 0;
+    let twice = orders(vec![Command::TrainWarrior { barracks }, Command::TrainWarrior { barracks }]);
+    run_turns_watching(&mut world, twice, WARRIOR_TRAIN_TICKS / TICKS_PER_TURN + 1, |world| {
+        if out_at.is_none() && world.units.iter().any(|unit| unit.kind == UnitKind::Warrior) {
+            out_at = Some(tick);
+        }
+        tick += 1;
+    });
+    assert_eq!(out_at, Some(WARRIOR_TRAIN_TICKS - 1), "the warrior should take WARRIOR_TRAIN_TICKS");
+    assert_eq!(world.gold[0], 5000 - WARRIOR_COST, "the warrior wasn't paid for once");
+    let warriors: Vec<&Unit> = world.units.iter().filter(|unit| unit.kind == UnitKind::Warrior).collect();
+    assert_eq!(warriors.len(), 1, "the busy barracks trained a second warrior");
+    assert_eq!(warriors[0].owner, 0);
+    let distance = warriors[0].pos.distance(vec2(1600.0, 1200.0));
+    assert!(distance < 200.0, "the warrior is {distance} px from the barracks, not alongside it");
+}
+
+// a fieldhouse trains nothing (until its upgrade), even if it's told to
+#[test]
+fn a_fieldhouse_trains_nothing() {
+    let mut world = rival_hall_world(7);
+    let fieldhouse = finished(&mut world, 0, BuildingKind::Fieldhouse, vec2(1600.0, 1200.0));
+    world.buildings.iter_mut().find(|building| building.id == fieldhouse).unwrap().training = 1;
+    let before = world.units.len();
+    run_turns(&mut world, BTreeMap::new(), 1);
+    assert_eq!(world.units.len(), before, "a fieldhouse trained a unit");
+}
+
+// a warrior takes move orders like a pawn, but doesn't build: it isn't sent
+// to a new site, and sent onto an unfinished one, it just goes there
+#[test]
+fn warriors_move_but_dont_build() {
+    let mut world = rival_hall_world(7);
+    finished_hall(&mut world, 0, vec2(1000.0, 1200.0));
+    let fighter = warrior(&mut world, 0, vec2(1600.0, 1500.0));
+    run_turns(&mut world, orders(vec![place_kind(BuildingKind::House, 1600, 1200, &[fighter])]), 1);
+    assert!(
+        world.buildings.iter().all(|building| building.kind != BuildingKind::House),
+        "a house went up with only a warrior to build it"
+    );
+    run_turns(&mut world, orders(vec![place_kind(BuildingKind::House, 1600, 1200, &[0, fighter])]), 1);
+    assert!(world.buildings.iter().any(|building| building.kind == BuildingKind::House), "the pawn's house wasn't placed");
+    let unit = |world: &World, id: u32| world.units.iter().find(|unit| unit.id == id).unwrap().builds;
+    assert_eq!(unit(&world, fighter), None, "the warrior was sent to build");
+    run_turns(&mut world, orders(vec![Command::Move { units: vec![fighter], x: 1600, y: 1150 }]), 1);
+    let moved = world.units.iter().find(|unit| unit.id == fighter).unwrap();
+    // (its target moves to the open ground next to the site)
+    let off = moved.target.distance(vec2(1600.0, 1150.0));
+    assert!(off < 150.0, "the warrior didn't take the move order: its target is {off} px off");
+    assert_eq!(moved.builds, None, "a warrior sent onto a site was set to build it");
+    assert_ne!(unit(&world, 0), None, "the pawn wasn't sent to build its house");
+}
+
+// a finished fieldhouse, a finished barracks and a warrior complete
+// objectives 5, 6 and 7, for their owner only
+#[test]
+fn the_warrior_path_completes_its_objectives() {
+    let mut world = rival_hall_world(7);
+    let fieldhouse = finished(&mut world, 0, BuildingKind::Fieldhouse, vec2(1600.0, 800.0));
+    world.buildings.iter_mut().find(|building| building.id == fieldhouse).unwrap().built = 0;
+    let barracks = finished(&mut world, 0, BuildingKind::Barracks, vec2(1600.0, 1200.0));
+    world.buildings.iter_mut().find(|building| building.id == barracks).unwrap().built = 0;
+    run_turns(&mut world, BTreeMap::new(), 1);
+    let path = OBJ_BUILD_FIELDHOUSE | OBJ_BUILD_BARRACKS | OBJ_TRAIN_WARRIOR;
+    assert_eq!(world.objectives[0] & path, 0, "unfinished buildings counted");
+    world.buildings.iter_mut().find(|building| building.id == fieldhouse).unwrap().built = FIELDHOUSE_BUILD_TICKS;
+    run_turns(&mut world, BTreeMap::new(), 1);
+    assert_eq!(world.objectives[0] & path, OBJ_BUILD_FIELDHOUSE, "the finished fieldhouse didn't count, or counted for more");
+    world.buildings.iter_mut().find(|building| building.id == barracks).unwrap().built = BARRACKS_BUILD_TICKS;
+    run_turns(&mut world, BTreeMap::new(), 1);
+    assert_eq!(world.objectives[0] & path, OBJ_BUILD_FIELDHOUSE | OBJ_BUILD_BARRACKS, "the finished barracks didn't count");
+    warrior(&mut world, 0, vec2(1600.0, 1500.0));
+    run_turns(&mut world, BTreeMap::new(), 1);
+    assert_eq!(world.objectives[0] & path, path, "the warrior didn't count");
+    assert_eq!(world.objectives[1] & path, 0, "the rival got player 0's warrior path");
 }
 
 // ---- the offline rival ----
@@ -1356,8 +1557,9 @@ fn the_rival_counts_what_its_training() {
 }
 
 // the map's whole script plays out: a keep, two houses with six villagers
-// between them (no more than HOUSE_VILLAGERS a house), and a second pawn,
-// paid for (in time) by the villagers' tribute. It's deterministic.
+// between them (no more than HOUSE_VILLAGERS a house), a second pawn, a
+// training fieldhouse, a barracks and a warrior, paid for (in time) by the
+// villagers' tribute. It's deterministic.
 #[test]
 fn the_maps_rival_script_plays_out() {
     let play = |seed: u64| {
@@ -1368,7 +1570,13 @@ fn the_maps_rival_script_plays_out() {
                 building.owner == 1 && building.kind == kind && building.built >= BUILDING_INFO[kind as usize].build_ticks
             }).count();
             let units = |kind: UnitKind| world.units.iter().filter(|unit| unit.owner == 1 && unit.kind == kind).count();
-            count(BuildingKind::MainHall) == 1 && count(BuildingKind::House) == 2 && units(UnitKind::Pawn) == 2 && units(UnitKind::Villager) == 6
+            count(BuildingKind::MainHall) == 1
+                && count(BuildingKind::House) == 2
+                && count(BuildingKind::Fieldhouse) == 1
+                && count(BuildingKind::Barracks) == 1
+                && units(UnitKind::Pawn) == 2
+                && units(UnitKind::Villager) == 6
+                && units(UnitKind::Warrior) == 1
         };
         while !done(&world) && turn < 6000 {
             run_rival(&mut world, DEFAULT_MAP.rival_script, turn, 100);
@@ -1382,6 +1590,7 @@ fn the_maps_rival_script_plays_out() {
         let second = rival_spot(&world, vec2(650.0, 330.0));
         assert!(world.buildings.iter().any(|building| building.pos == second), "the second house isn't where the script puts it");
         assert_ne!(world.objectives[1] & OBJ_BUY_VILLAGER, 0, "the rival's villagers don't count for its objectives");
+        assert_ne!(world.objectives[1] & OBJ_TRAIN_WARRIOR, 0, "the rival's warrior doesn't count for its objectives");
         assert!(world.units.iter().filter(|unit| unit.owner == 0).count() == 1, "the rival's script touched player 0");
         (turn, checksum_of(&world))
     };

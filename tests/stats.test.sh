@@ -144,7 +144,8 @@ fn building(id: u32, owner: usize, kind: BuildingKind, finished: bool) -> Buildi
 // ---- tests ----
 
 // each player's own: villagers living, finished houses, monsters killed, and
-// what everything standing cost (an unfinished house too), plus
+// what everything standing cost (an unfinished house or barracks too, and a
+// warrior), plus
 // VILLAGER_APPRAISAL a villager
 #[test]
 fn stats_count_each_players_own() {
@@ -156,11 +157,14 @@ fn stats_count_each_players_own() {
             unit(4, 0, UnitKind::Villager, Some(11)),
             unit(5, 0, UnitKind::Villager, Some(11)),
             unit(6, 1, UnitKind::Pawn, None),
+            unit(7, 1, UnitKind::Warrior, None),
         ],
         buildings: vec![
             building(10, 0, BuildingKind::MainHall, true),
             building(11, 0, BuildingKind::House, true),
             building(12, 0, BuildingKind::House, false),
+            building(13, 1, BuildingKind::Fieldhouse, true),
+            building(14, 1, BuildingKind::Barracks, false),
         ],
         monsters_killed: [2, 0],
         ..NEW_WORLD
@@ -168,7 +172,8 @@ fn stats_count_each_players_own() {
     let stats = count(&world);
     let value = 2 * PAWN_COST + HALL_COST + 2 * HOUSE_COST + 3 * (VILLAGER_COST + VILLAGER_APPRAISAL);
     assert_eq!(stats[0], Stats { villagers: 3, houses: 1, monsters_killed: 2, city_value: value });
-    assert_eq!(stats[1], Stats { villagers: 0, houses: 0, monsters_killed: 0, city_value: PAWN_COST });
+    let value = PAWN_COST + WARRIOR_COST + FIELDHOUSE_COST + BARRACKS_COST;
+    assert_eq!(stats[1], Stats { villagers: 0, houses: 0, monsters_killed: 0, city_value: value });
 }
 
 // the toggle opens the panel; once it's open any press closes it; either way

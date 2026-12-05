@@ -39,7 +39,7 @@ cat << EOF
                     .filter(|building| {
                         building.owner == ${!player}
                             && building.training > 0
-                            && BUILDING_INFO[building.kind as usize].trains == ${v}kind
+                            && BUILDING_INFO[building.kind as usize].trains == Some(${v}kind)
                     })
                     .count();
                 // the rival starts with one pawn
@@ -80,7 +80,7 @@ cat << EOF
                 let ${v}at = ${!buildings}.iter().find(|building| {
                     let ${v}living = ${!units}.iter().filter(|unit| unit.home == Some(building.id)).count();
                     building.owner == ${!player}
-                        && BUILDING_INFO[building.kind as usize].trains == ${v}kind
+                        && BUILDING_INFO[building.kind as usize].trains == Some(${v}kind)
                         && building.built >= BUILDING_INFO[building.kind as usize].build_ticks
                         && building.training == 0
                         && building.selling == 0
@@ -89,6 +89,7 @@ cat << EOF
                 match (${v}kind, ${v}at) {
                     (UnitKind::Pawn, Some(${v}hall)) => ${!orders}.push(Command::TrainPawn { hall: ${v}hall.id }),
                     (UnitKind::Villager, Some(${v}house)) => ${!orders}.push(Command::BuyVillager { house: ${v}house.id }),
+                    (UnitKind::Warrior, Some(${v}barracks)) => ${!orders}.push(Command::TrainWarrior { barracks: ${v}barracks.id }),
                     _ => {}
                 }
             }

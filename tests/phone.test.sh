@@ -198,21 +198,21 @@ fn pawn() -> Unit {
     Unit { id: 0, owner: 0, pos, target: pos, selected: true, ..NEW_PAWN }
 }
 
-// a finished hall, so both Build buttons are live
+// a finished hall, so the hall's and the house's Build buttons are live
 fn hall() -> Building {
     Building { id: 1, owner: 0, kind: BuildingKind::MainHall, built: HALL_BUILD_TICKS, hitbox: HALL_HITBOX, ..NEW_BUILDING }
 }
 
 // ---- tests ----
 
-// with a pawn selected the HUD has the most buttons (both Build buttons and
-// Move); placing and moving add a hint line
+// with a pawn selected the HUD has the most buttons (the four Build buttons
+// and Move, in three rows); placing and moving add a hint line
 #[test]
 fn the_hud_fits_a_phone_with_a_pawn_selected() {
     for size in PHONES {
         let mut world = World { units: vec![pawn()], buildings: vec![hall()], ..NEW_WORLD };
         let frame = overlays(&world, size);
-        assert_eq!(frame.buttons.len(), 3, "a pawn should show both Build buttons and Move");
+        assert_eq!(frame.buttons.len(), 5, "a pawn should show the four Build buttons and Move");
         assert_hud_fits(&frame, size, "a pawn");
         world.placing = Some(BuildingKind::House);
         assert_hud_fits(&overlays(&world, size), size, "placing");

@@ -2,12 +2,12 @@
 
 Monsters from the Tiny Swords Enemy Pack, for the map's final objective. On Winter's Edge that's "Clear the king's forest". The game ends when the monsters are all killed or the player is destroyed.
 
-This comes after `RIVALS_PLAN.md`'s PRs 3–5. It needs:
+This comes after `RIVALS_PLAN.md`'s PRs 3, 4a and 5, with 4b (archers and towers) before combat. It needs:
 - villagers and houses for the monsters to raid (PR 3)
-- warriors and archers to fight with (PR 4)
+- warriors (PR 4a) and archers (PR 4b) to fight with
 - the end-game stats (PR 5), which "monsters killed" belongs to
 
-Phone play (Rivals PR 6) can land any time. Its Move/Attack button gets its "Attack" here.
+Phone play (Rivals PR 6) is done. PR 2 (Combat) adds an Attack button beside its Move button, once warriors can fight (see Combat's orders).
 
 ## The assets
 
@@ -50,12 +50,17 @@ Free-pack pieces:
   - A health bar (the free pack's bar) shows over anything damaged.
   - At 0, a unit dies: removed, with a death animation where the pack has one. A building is destroyed: it burns (`Particle FX`), is removed, and its cells free up.
 - **Attacks:** a damage, a reach (melee or ranged), a cooldown in ticks, and a target. Ranged attacks fly as projectiles (arrows, acorns, bones, spells) and hit when they land.
-- **Warriors:** controllable.
-  - Right-clicking a monster attacks it.
-  - Right-clicking ground (or "Move/Attack" on a phone) walks there and fights whatever is met on the way.
-  - Idle, they attack monsters that come in reach.
+- **Warriors:** controllable, with moving and attacking as separate orders, as in most RTS games, so a player can choose not to fight:
+  - **Move** (right-click the ground, or the HUD's Move then a tap): walk there without stopping to fight, even when hit on the way. For slipping past a camp, pulling a hurt warrior back, or getting into position first.
+  - **Attack** (right-click a monster): go to it and fight it until it's dead (or out of sight).
+  - **Attack-move** (the HUD's Attack button, or the A key on desktop, then a click on the ground): walk there and fight whatever is met on the way, then go on.
+  - **Idle** (no order, or arrived): attack monsters that come in reach, and fight back when hit.
+  - **On a phone:** two HUD buttons, Move and Attack, each followed by a tap on the map or minimap (Attack on a monster attacks it; on the ground, it's an attack-move). Still no gestures. This replaces Phone play's planned single Move/Attack button.
+  - Each is a `Command` (`Move`, and an `Attack { units, target }` or `AttackMove { units, x, y }`), applied in `apply-command.sh` like the rest.
+  - **Sneaking:** a lair wakes up when any player unit comes within its alert radius (see Raids), so Move means "don't start fights", not "unseen". To make sneaking past a lair a real tactic, units under a Move order could count with a smaller alert radius (say half). Undecided: see Open questions.
 - **Archers** on guard towers and on keep levels 2 and 3 shoot the nearest monster in range by themselves. Archer units, if any, do the same.
-- **Pawns and villagers** don't fight. Near a monster, villagers flee to their house, or to the keep if their house is gone.
+- **Pawns and villagers** don't fight. Near a monster, villagers flee to their house.
+- **Villagers die only with their house.** A player can't select or order a villager, so they couldn't protect one, and killing a player's first villager early would cut off their only income. Monsters can chase villagers and scare them home, but can't hurt them: they attack the house instead. When a house is destroyed, every villager living there dies with it. Raids threaten a player's income through their houses, which warriors and towers can defend.
 - **Lockstep:**
   - Every attack, hit and death happens in the sim, in a fixed order (by id), using the sim's RNG from Rivals PR 3 for any randomness.
   - Projectiles are sim objects too, in the checksum.
@@ -85,7 +90,7 @@ Check a row off when its PR merges. Each PR comes with its tests (fast unit test
 | Done | PR | Scope |
 | --- | --- | --- |
 | [ ] | 1. The king's forest | <ul><li>Load the Enemy Pack, with README steps for unzipping it.</li><li>Winter's Edge's forest: a ring of trees around clearings, with 3–4 entrances.</li><li>`Map::lairs` and `Map::entrances`.</li><li>The `MONSTERS` side: monsters placed at their lairs at reset, idle-animated, under the fog, and on the minimap.</li><li>Lair props.</li><li>No fighting yet.</li></ul> |
-| [ ] | 2. Combat | <ul><li>`hp` for units, buildings and monsters, with health bars.</li><li>Attacks: damage, reach and cooldown, melee and ranged.</li><li>Projectiles in the sim: arrows, acorns, bones.</li><li>Death and destruction (freed grid cells, fire).</li><li>Warriors attack: right-click a monster, attack-move, and attack in reach when idle.</li><li>Archers on towers and keeps shoot.</li><li>Monsters fight back when bothered (alert radius, being hit), and give up and go home past a leash distance.</li><li>Villagers flee.</li><li>"Monsters killed" counted.</li></ul> |
+| [ ] | 2. Combat | <ul><li>`hp` for units, buildings and monsters, with health bars.</li><li>Attacks: damage, reach and cooldown, melee and ranged.</li><li>Projectiles in the sim: arrows, acorns, bones.</li><li>Death and destruction (freed grid cells, fire).</li><li>Warriors' orders: Move (no fighting on the way), Attack (right-click a monster), attack-move (the Attack button, or A then a click), and attacking in reach when idle. On a phone, an Attack button beside Move.</li><li>Archers on towers and keeps shoot.</li><li>Monsters fight back when bothered (alert radius, being hit), and give up and go home past a leash distance.</li><li>Villagers flee to their house, and die only with it.</li><li>"Monsters killed" counted.</li></ul> |
 | [ ] | 3. Raids | <ul><li>Each map's raid script: `(tick, lair, count, target)`.</li><li>Raiders leave through the nearest entrance and march on the nearest village house, then the keep.</li><li>Raids grow over time.</li><li>Online, raids alternate targets between the players.</li><li>A warning when a raid starts: a HUD message and a minimap ping.</li></ul> |
 | [ ] | 4. Victory and defeat | <ul><li>Objective 8 completes when every monster is dead, and the game ends in victory.</li><li>A player whose halls are all destroyed is out; the game is lost when no player is left.</li><li>The end screen shows Rivals PR 5's stats with monsters killed.</li><li>The offline rival's build order also defends itself.</li></ul> |
 | [ ] | 5. The boss and more monsters | <ul><li>The Troll boss (windup, attack, recovery) in the forest's heart.</li><li>The Hex Shaman (spell projectile and explosion) and the Slingshot Gnome.</li><li>Tuning: hp, damage and raid sizes.</li><li>A second map with a different final objective and layout (for example "Fend off the monsters who have breached the outer gates": lairs outside a walled town, raids through its gates) to check the map fields hold up.</li></ul> |
@@ -93,6 +98,8 @@ Check a row off when its PR merges. Each PR comes with its tests (fast unit test
 ## Open questions
 
 - **Rebuilding:** can a destroyed house be rebuilt, and do its villagers come back?
-- **Villager deaths:** do villagers killed by monsters count against "villagers protected", or just not count?
+- **Villager deaths:** answered: monsters can't kill a villager on its own, only by destroying its house, which takes all its villagers with it. "Villagers protected" counts the villagers still living, so a lost house's villagers no longer count. Nothing extra is subtracted.
+- **Losing every house:** a player whose houses are all destroyed, with under a house's cost in gold, has no income left and can't rebuild. That's a way to lose to the monsters (not a build-order mistake), so no stipend: the player still plays on with what they have.
+- **Sneaking:** should units under a Move order have a smaller alert radius (say half) when passing a lair, so a careful path can slip by? Or does every unit wake a lair the same, so Move only avoids starting fights?
 - **Friendly fire:** none, assumed: archers and warriors never hurt either player's units.
 - **Difficulty:** one setting for now, tuned on Winter's Edge. Easy and hard can come later.

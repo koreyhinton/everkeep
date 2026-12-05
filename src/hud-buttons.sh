@@ -10,45 +10,52 @@ cat << EOF
     // clicks them and draw-hud.sh draws them, from this same list):
     // - their pawns: a Build button for each kind of building, greyed out
     //   until they have the finished building it needs (a house needs a
-    //   hall); while placing one, its button cancels placing instead. Then
-    //   Move (Cancel Move once pressed): the next left click on the map or
-    //   minimap orders them there, for a phone, which has no right-click.
+    //   hall); while placing one, its button cancels placing instead.
+    // - their pawns or warriors: Move (Cancel Move once pressed): the next
+    //   left click on the map or minimap orders them there, for a phone,
+    //   which has no right-click.
     // - a finished hall of theirs (and no units): Train Pawn
+    // - a finished barracks of theirs: Train Warrior
     // - a finished house of theirs: Buy Villager, greyed out once it holds
     //   HOUSE_VILLAGERS
     // - any building of theirs (and no units): Sell, greyed out while it's
     //   training; while it's coming down, Cancel Sell instead
     // A button is also greyed out without the gold, while placing, or while
     // its building is busy (or coming down). They stack up from the HUD's
-    // bottom-right corner, two to a column, then into more columns to the
-    // left, narrower on a small screen so the gold and the selection's text
-    // keep room (HUD_TEXT_W) right of the minimap.
-    let ${v}pawns = ${!units}.iter().any(|unit| unit.selected && unit.owner == ${!me});
+    // bottom-right corner, two to a column (three, shorter, when there are
+    // more than four), then into more columns to the left, narrower on a
+    // small screen so the gold and the selection's text keep room
+    // (HUD_TEXT_W) right of the minimap.
+    let ${v}units = ${!units}.iter().any(|unit| unit.selected && unit.owner == ${!me});
+    let ${v}pawns = ${!units}.iter().any(|unit| unit.selected && unit.owner == ${!me} && unit.kind == UnitKind::Pawn);
     let ${v}hall = ${!buildings}.iter().find(|building| {
         building.selected && building.owner == ${!me} && building.kind == BuildingKind::MainHall && building.built >= BUILDING_INFO[building.kind as usize].build_ticks
     });
     let ${v}house = ${!buildings}.iter().find(|building| {
         building.selected && building.owner == ${!me} && building.kind == BuildingKind::House && building.built >= BUILDING_INFO[building.kind as usize].build_ticks
     });
+    let ${v}barracks = ${!buildings}.iter().find(|building| {
+        building.selected && building.owner == ${!me} && building.kind == BuildingKind::Barracks && building.built >= BUILDING_INFO[building.kind as usize].build_ticks
+    });
     let mut ${v}wanted: Vec<(&'static str, HudAction, bool)> = vec![];
-    if ${v}pawns {
-        for ${v}kind in BUILDING_KINDS {
-            let ${v}needs_met = match BUILDING_INFO[${v}kind as usize].needs {
-                None => true,
-                Some(${v}need) => ${!buildings}.iter().any(|building| {
-                    building.kind == ${v}need && building.owner == ${!me} && building.built >= BUILDING_INFO[building.kind as usize].build_ticks
-                }),
-            };
-            if ${!placing} == Some(${v}kind) {
-                ${v}wanted.push(("Cancel Placing", HudAction::CancelPlacing, true));
-            } else {
-                ${v}wanted.push((
-                    BUILDING_INFO[${v}kind as usize].build_label,
-                    HudAction::Build(${v}kind),
-                    ${!gold} >= BUILDING_INFO[${v}kind as usize].cost && ${!placing}.is_none() && ${v}needs_met,
-                ));
-            }
+    for ${v}kind in BUILDING_KINDS.into_iter().filter(|_| ${v}pawns) {
+        let ${v}needs_met = match BUILDING_INFO[${v}kind as usize].needs {
+            None => true,
+            Some(${v}need) => ${!buildings}.iter().any(|building| {
+                building.kind == ${v}need && building.owner == ${!me} && building.built >= BUILDING_INFO[building.kind as usize].build_ticks
+            }),
+        };
+        if ${!placing} == Some(${v}kind) {
+            ${v}wanted.push(("Cancel Placing", HudAction::CancelPlacing, true));
+        } else {
+            ${v}wanted.push((
+                BUILDING_INFO[${v}kind as usize].build_label,
+                HudAction::Build(${v}kind),
+                ${!gold} >= BUILDING_INFO[${v}kind as usize].cost && ${!placing}.is_none() && ${v}needs_met,
+            ));
         }
+    }
+    if ${v}units {
         let ${v}move_label = if ${!moving} { "Cancel Move" } else { "Move" };
         ${v}wanted.push((${v}move_label, HudAction::Move, ${!placing}.is_none()));
     } else {
@@ -57,6 +64,13 @@ cat << EOF
                 "Train Pawn",
                 HudAction::TrainPawn(${v}hall.id),
                 ${!gold} >= PAWN_COST && ${v}hall.training == 0 && ${v}hall.selling == 0,
+            ));
+        }
+        if let Some(${v}barracks) = ${v}barracks {
+            ${v}wanted.push((
+                "Train Warrior",
+                HudAction::TrainWarrior(${v}barracks.id),
+                ${!gold} >= WARRIOR_COST && ${v}barracks.training == 0 && ${v}barracks.selling == 0,
             ));
         }
         if let Some(${v}house) = ${v}house {
@@ -76,7 +90,9 @@ cat << EOF
         }
     }
     // up to 220 wide, sharing what's right of the HUD's text with each other
-    let ${v}columns = ${v}wanted.len().div_ceil(2).max(1) as f32;
+    let ${v}rows = if ${v}wanted.len() > 4 { 3 } else { 2 };
+    let ${v}step = (HUD_H - 12.0) / ${v}rows as f32;
+    let ${v}columns = ${v}wanted.len().div_ceil(${v}rows).max(1) as f32;
     let ${v}room = screen_width() - 8.0 - (HUD_TEXT_LEFT + HUD_TEXT_W);
     let ${v}button_w = (${v}room / ${v}columns - 10.0).clamp(80.0, 220.0);
     let ${!hud_buttons}: Vec<HudButton> = ${v}wanted
@@ -84,10 +100,10 @@ cat << EOF
         .enumerate()
         .map(|(i, (label, action, enabled))| HudButton {
             rect: Rect::new(
-                screen_width() - (${v}button_w + 10.0) * ((i / 2) as f32 + 1.0),
-                screen_height() - 54.0 - (i % 2) as f32 * 54.0,
+                screen_width() - (${v}button_w + 10.0) * ((i / ${v}rows) as f32 + 1.0),
+                screen_height() - ${v}step * ((i % ${v}rows) as f32 + 1.0),
                 ${v}button_w,
-                44.0,
+                ${v}step - 10.0,
             ),
             label,
             action,

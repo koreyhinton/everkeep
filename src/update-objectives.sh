@@ -8,7 +8,9 @@ cat << EOF
 
     // A sim step: check each player's objectives. A player has built a main
     // hall, or a village house, once they own a finished one, and bought a
-    // villager once they have one.
+    // villager once a house of theirs has two (the first is free). Then the
+    // path to a warrior: a finished fieldhouse, a finished barracks, and a
+    // warrior of their own.
     for ${v}player in 0..2usize {
         if ${!buildings}
             .iter()
@@ -22,8 +24,27 @@ cat << EOF
         {
             ${!objectives}[${v}player] |= OBJ_BUILD_HOUSE;
         }
-        if ${!units}.iter().any(|unit| unit.kind == UnitKind::Villager && unit.owner == ${v}player) {
+        // (a house's first villager is free, so buying one makes two)
+        let ${v}bought = ${!buildings}.iter().any(|building| {
+            building.owner == ${v}player && ${!units}.iter().filter(|unit| unit.kind == UnitKind::Villager && unit.home == Some(building.id)).count() >= 2
+        });
+        if ${v}bought {
             ${!objectives}[${v}player] |= OBJ_BUY_VILLAGER;
+        }
+        if ${!buildings}
+            .iter()
+            .any(|building| building.kind == BuildingKind::Fieldhouse && building.owner == ${v}player && building.built >= BUILDING_INFO[building.kind as usize].build_ticks)
+        {
+            ${!objectives}[${v}player] |= OBJ_BUILD_FIELDHOUSE;
+        }
+        if ${!buildings}
+            .iter()
+            .any(|building| building.kind == BuildingKind::Barracks && building.owner == ${v}player && building.built >= BUILDING_INFO[building.kind as usize].build_ticks)
+        {
+            ${!objectives}[${v}player] |= OBJ_BUILD_BARRACKS;
+        }
+        if ${!units}.iter().any(|unit| unit.kind == UnitKind::Warrior && unit.owner == ${v}player) {
+            ${!objectives}[${v}player] |= OBJ_TRAIN_WARRIOR;
         }
     }
 

@@ -2,7 +2,7 @@
 
 # Prints the draw-unit tests as one Rust file (test.sh writes it to
 # tests/draw_unit.rs). It plays main.sh's per-unit animation step
-# (pawn-sheet.sh, orc's animate-sprite, then update-unit-frame.sh) and draws
+# (unit-sheet.sh, orc's animate-sprite, then update-unit-frame.sh) and draws
 # with draw-world.sh.
 #
 # draw_texture_ex is stubbed here: a local fn shadows macroquad's glob
@@ -130,17 +130,24 @@ fn new_unit(owner: usize, pos: Vec2, running: bool, flip: bool) -> Unit {
 }
 
 
-// a test name for each pawn sheet (PAWN_SHEETS), such as "red_idle" or
-// "interact_hammer", after a prefix
+// a test name for each unit sheet (UNIT_SHEETS), such as "red_idle",
+// "interact_hammer" (a pawn's) or "warrior_run", after a prefix
 fn sheet_names(prefix: &str) -> Vec<String> {
-    PAWN_SHEETS.iter().map(|(sheet, _)| format!("{prefix}{}", sheet.to_lowercase().replace(' ', "_"))).collect()
+    UNIT_SHEETS
+        .iter()
+        .map(|(sheet, _)| {
+            let name = sheet.rsplit('/').next().unwrap().trim_start_matches("Pawn_");
+            format!("{prefix}{}", name.to_lowercase().replace(' ', "_"))
+        })
+        .collect()
 }
 
-// building textures per owner, [Castle, House1-3], as "hall", "house1", ...
-fn building_names() -> [[String; 4]; 2] {
+// building textures per owner, [Castle, House1-3, Archery, Barracks], as
+// "hall", "house1", ...
+fn building_names() -> [[String; 6]; 2] {
     [
-        ["hall", "house1", "house2", "house3"].map(String::from),
-        ["red_hall", "red_house1", "red_house2", "red_house3"].map(String::from),
+        ["hall", "house1", "house2", "house3", "fieldhouse", "barracks"].map(String::from),
+        ["red_hall", "red_house1", "red_house2", "red_house3", "red_fieldhouse", "red_barracks"].map(String::from),
     ]
 }
 
@@ -153,7 +160,7 @@ fn no_props() -> Vec<Prop> {
     vec![]
 }
 
-fn textures() -> ([[String; 4]; 2], [Vec<String>; 2]) {
+fn textures() -> ([[String; 6]; 2], [Vec<String>; 2]) {
     (building_names(), [sheet_names(""), sheet_names("red_")])
 }
 
@@ -189,7 +196,7 @@ fn draw_after_an_update_uses_the_paint_frame() {
     let buildings: Vec<Building> = vec![];
     let view = Vec2::ZERO;
 
-    ` ./pawn-sheet.sh ${v}sheet_ `
+    ` ./unit-sheet.sh ${v}sheet_ `
     ` ${ORC_ANIMATE}/snippets/macroquad/animate-sprite.sh ${v}anim_ `
     pawn_sprite.frame_time += 0.2;
     ` ${ORC_ANIMATE}/snippets/macroquad/animate-sprite.sh ${v}anim_ `
@@ -215,7 +222,7 @@ fn draw_while_running_uses_the_run_texture_and_flip() {
     let buildings: Vec<Building> = vec![];
     let view = Vec2::ZERO;
 
-    ` ./pawn-sheet.sh ${v}sheet_ `
+    ` ./unit-sheet.sh ${v}sheet_ `
     ` ${ORC_ANIMATE}/snippets/macroquad/animate-sprite.sh ${v}anim_ `
     ` ./update-unit-frame.sh ${v}frame_ `
     ` ./draw-world.sh ${v}world_ `
@@ -238,7 +245,7 @@ fn the_other_players_unit_uses_their_textures_and_the_view_offset() {
     let buildings: Vec<Building> = vec![];
     let view = vec2(1000.0, 700.0);
 
-    ` ./pawn-sheet.sh ${v}sheet_ `
+    ` ./unit-sheet.sh ${v}sheet_ `
     ` ${ORC_ANIMATE}/snippets/macroquad/animate-sprite.sh ${v}anim_ `
     ` ./update-unit-frame.sh ${v}frame_ `
     ` ./draw-world.sh ${v}world_ `
@@ -263,7 +270,7 @@ fn a_working_unit_draws_the_hammer_sheet() {
     let buildings: Vec<Building> = vec![];
     let view = Vec2::ZERO;
 
-    ` ./pawn-sheet.sh ${v}sheet_ `
+    ` ./unit-sheet.sh ${v}sheet_ `
     ` ${ORC_ANIMATE}/snippets/macroquad/animate-sprite.sh ${v}anim_ `
     ` ./update-unit-frame.sh ${v}frame_ `
     ` ./draw-world.sh ${v}world_ `
@@ -298,8 +305,19 @@ fn a_villager_draws_its_tool_and_its_load() {
         units[0].tool = tool;
         units[0].working = working;
         units[0].carrying = carrying;
-        ` ./pawn-sheet.sh ${v}sheet_ `
+        ` ./unit-sheet.sh ${v}sheet_ `
         assert_eq!(sheet_names("")[units[0].sheet], sheet, "{tool:?} working {working} carrying {carrying} running {running}");
+    }
+}
+
+// a warrior draws the warrior's sheets: standing or running
+#[test]
+fn a_warrior_draws_its_own_sheets() {
+    for (running, sheet) in [(false, "warrior_idle"), (true, "warrior_run")] {
+        let mut units = vec![new_unit(0, vec2(300.0, 200.0), running, false)];
+        units[0].kind = UnitKind::Warrior;
+        ` ./unit-sheet.sh ${v}sheet_ `
+        assert_eq!(sheet_names("")[units[0].sheet], sheet, "running {running}");
     }
 }
 EOF

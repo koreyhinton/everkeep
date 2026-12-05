@@ -424,4 +424,105 @@ fn a_building_can_be_sold() {
     world.buildings[0].selected = false;
     assert!(!has_button(&look(&mut world), "Sell"), "Sell shows with nothing selected");
 }
+
+// a finished barracks of the player's, selected
+fn my_barracks(id: u32) -> Building {
+    let mut barracks = Building { id, owner: 0, kind: BuildingKind::Barracks, pos: vec2(600.0, 300.0), hitbox: BARRACKS_HITBOX, ..NEW_BUILDING };
+    barracks.built = BARRACKS_BUILD_TICKS;
+    barracks.selected = true;
+    barracks
+}
+
+// a selected barracks offers Train Warrior, greyed out while it trains or
+// without the gold; the HUD says when it's training
+#[test]
+fn a_barracks_trains_warriors() {
+    let mut world = new_world();
+    world.buildings.push(my_barracks(7));
+    let draws = look(&mut world);
+    assert!(enabled(&draws, "Train Warrior"), "no Train Warrior with a finished barracks selected");
+    assert!(!has_button(&draws, "Train Pawn"), "a barracks offers Train Pawn");
+    let train = button(&draws, "Train Warrior");
+    click(&mut world, train);
+    assert_eq!(world.outbox, vec![Command::TrainWarrior { barracks: 7 }], "Train Warrior didn't order a warrior");
+
+    world.outbox.clear();
+    world.buildings[0].training = WARRIOR_TRAIN_TICKS / 2;
+    let draws = look(&mut world);
+    assert!(!enabled(&draws, "Train Warrior"), "Train Warrior isn't greyed out while training");
+    assert!(texts(&draws).iter().any(|text| text == "Barracks (training a warrior)"), "the HUD doesn't say it's training: {:?}", texts(&draws));
+    click(&mut world, train);
+    assert!(world.outbox.is_empty(), "a greyed-out Train Warrior ordered a warrior");
+
+    world.buildings[0].training = 0;
+    world.gold[0] = WARRIOR_COST - 1;
+    assert!(!enabled(&look(&mut world), "Train Warrior"), "Train Warrior isn't greyed out without the gold");
+    world.gold[0] = START_GOLD;
+    world.buildings[0].built = 0;
+    assert!(!has_button(&look(&mut world), "Train Warrior"), "Train Warrior shows on a barracks still going up");
+}
+
+// a selected fieldhouse offers only Sell (it trains nothing yet)
+#[test]
+fn a_fieldhouse_offers_only_sell() {
+    let mut world = new_world();
+    let mut fieldhouse = my_barracks(7);
+    fieldhouse.kind = BuildingKind::Fieldhouse;
+    fieldhouse.built = FIELDHOUSE_BUILD_TICKS;
+    world.buildings.push(fieldhouse);
+    let draws = look(&mut world);
+    assert!(texts(&draws).iter().any(|text| text == "Training Fieldhouse"), "the HUD doesn't name the fieldhouse: {:?}", texts(&draws));
+    assert!(has_button(&draws, "Sell"), "no Sell for a fieldhouse");
+    assert!(!has_button(&draws, "Train Warrior") && !has_button(&draws, "Train Pawn"), "a fieldhouse offers training");
+}
+
+// warriors take Move but can't build: with only warriors selected there are
+// no Build buttons; with a pawn too there are. The HUD counts them.
+#[test]
+fn warriors_move_but_dont_build() {
+    let mut world = new_world();
+    let pos = vec2(200.0, 450.0);
+    world.units.push(Unit { id: 1, owner: 0, pos, target: pos, kind: UnitKind::Warrior, selected: true, ..NEW_PAWN });
+    let draws = look(&mut world);
+    assert!(has_button(&draws, "Move"), "no Move with a warrior selected");
+    assert!(!has_button(&draws, "Build Main Hall"), "a warrior is offered Build buttons");
+    assert!(texts(&draws).iter().any(|text| text == "1 Warrior"), "the HUD doesn't count the warrior: {:?}", texts(&draws));
+    world.units.push(Unit { id: 2, owner: 0, pos, target: pos, kind: UnitKind::Warrior, selected: true, ..NEW_PAWN });
+    assert!(texts(&look(&mut world)).iter().any(|text| text == "2 Warriors"), "the HUD doesn't count two warriors");
+    world.units[0].selected = true;
+    let draws = look(&mut world);
+    assert!(has_button(&draws, "Build Main Hall") && has_button(&draws, "Move"), "a pawn with warriors isn't offered Build and Move");
+    assert!(texts(&draws).iter().any(|text| text == "3 Units"), "the HUD doesn't count a mixed selection: {:?}", texts(&draws));
+}
+
+// with a pawn selected, all four Build buttons and Move show, in three rows
+// inside the HUD, none overlapping
+#[test]
+fn a_pawn_gets_every_build_button() {
+    let mut world = new_world();
+    world.units[0].selected = true;
+    let draws = look(&mut world);
+    for label in ["Build Main Hall", "Build Village House", "Build Fieldhouse", "Build Barracks", "Move"] {
+        assert!(has_button(&draws, label), "no {label} with a pawn selected");
+    }
+    let rects: Vec<Rect> = draws.iter().filter(|draw| draw.kind == "rect" && draw.rect.y >= SCREEN_H - HUD_H && draw.rect.w < SCREEN_W).map(|draw| draw.rect).collect();
+    assert_eq!(rects.len(), 5, "expected five buttons: {rects:?}");
+    for (i, rect) in rects.iter().enumerate() {
+        assert!(rect.y >= SCREEN_H - HUD_H && rect.bottom() <= SCREEN_H, "{rect:?} isn't inside the HUD");
+        for other in rects[i + 1..].iter() {
+            assert!(!rect.overlaps(other), "buttons {rect:?} and {other:?} overlap");
+        }
+    }
+    // a fieldhouse needs a finished house, and a barracks a finished
+    // fieldhouse
+    world.buildings.push(my_hall(5));
+    world.buildings[0].selected = false;
+    world.gold[0] = 1000;
+    assert!(!enabled(&look(&mut world), "Build Fieldhouse"), "Build Fieldhouse isn't greyed out without a house");
+    world.buildings.push(my_house(6));
+    world.buildings[1].selected = false;
+    let draws = look(&mut world);
+    assert!(enabled(&draws, "Build Fieldhouse"), "Build Fieldhouse is greyed out with a finished house");
+    assert!(!enabled(&draws, "Build Barracks"), "Build Barracks isn't greyed out without a fieldhouse");
+}
 EOF

@@ -55,6 +55,8 @@ cat << EOF
             ${v}building.pos.y.to_bits(),
             ${v}building.built,
             ${v}building.training,
+            ${v}building.level as u32,
+            ${v}building.upgrading,
             ${v}building.variant as u32,
             ${v}building.selling,
             ${v}building.sell_total,

@@ -9,7 +9,7 @@ cat << EOF
     // draw buildings, units, the yards' props, the lairs' props and the map's trees back to
     // front (by the y of their feet or base, or a tree's tile bottom), in
     // screen space. BuildingTextures is per owner, then [Castle, House1,
-    // House2, House3] (BuildingKind::texture_index); PawnTextures is per
+    // House2, House3, Archery, Barracks, Tower] (BUILDING_INFO's texture); PawnTextures is per
     // owner, then UNIT_SHEETS (MONSTER_SHEETS for the monsters, last;
     // unit-sheet.sh picks one, Unit::sheet); LairTextures are by
     // LairPropKind; PropTextures are the
@@ -174,6 +174,21 @@ cat << EOF
                 ${v}building.pos.y + BUILDING_INFO[${v}building.kind as usize].texture_offset.y - ${!view}.y,
                 ${v}tint,
             );
+            // the archer each of its upgrades brought, standing idle
+            for (${v}n, ${v}upgrade) in BUILDING_INFO[${v}building.kind as usize].upgrades[..${v}building.level].iter().enumerate() {
+                let ${v}frame = (${v}sway + ${v}n * 3) % UNIT_SHEETS[ARCHER_SHEET].1 as usize;
+                draw_texture_ex(
+                    &${!pawn_textures}[${v}building.owner.min(1)][ARCHER_SHEET],
+                    ${v}building.pos.x + ${v}upgrade.archer.x - 96.0 - ${!view}.x,
+                    ${v}building.pos.y + ${v}upgrade.archer.y - 128.0 - ${!view}.y,
+                    ${v}tint,
+                    DrawTextureParams {
+                        source: Some(Rect::new(${v}frame as f32 * 192.0, 0.0, 192.0, 192.0)),
+                        flip_x: ${v}upgrade.archer_flip,
+                        ..Default::default()
+                    },
+                );
+            }
         }
     }
 
@@ -201,7 +216,7 @@ cat << EOF
     }
 
     // a progress bar over each of this player's buildings while it's going
-    // up, coming down or training, centered over its footprint. The bar's base is three
+    // up, coming down, upgrading or training, centered over its footprint. The bar's base is three
     // pieces (end caps 16 px wide, a middle that stretches) and its fill a
     // 3 px strip, stretched to how far along it is.
     for ${v}building in ${!buildings}.iter().filter(|building| building.owner == ${!me}) {
@@ -209,6 +224,9 @@ cat << EOF
             Some(1.0 - ${v}building.selling as f32 / ${v}building.sell_total.max(${v}building.selling) as f32)
         } else if ${v}building.built < BUILDING_INFO[${v}building.kind as usize].build_ticks {
             Some(${v}building.built as f32 / BUILDING_INFO[${v}building.kind as usize].build_ticks as f32)
+        } else if ${v}building.upgrading > 0 {
+            let ${v}ticks = BUILDING_INFO[${v}building.kind as usize].upgrades[${v}building.level].ticks;
+            Some(1.0 - ${v}building.upgrading as f32 / ${v}ticks as f32)
         } else if ${v}building.training > 0 {
             Some(1.0 - ${v}building.training as f32 / BUILDING_INFO[${v}building.kind as usize].train_ticks as f32)
         } else {

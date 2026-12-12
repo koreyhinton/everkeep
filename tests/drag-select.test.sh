@@ -144,12 +144,12 @@ fn sheet_names(prefix: &str) -> Vec<String> {
         .collect()
 }
 
-// building textures per owner, [Castle, House1-3, Archery, Barracks], as
+// building textures per owner, [Castle, House1-3, Archery, Barracks, Tower], as
 // "hall", "house1", ...
-fn building_names() -> [[String; 6]; 2] {
+fn building_names() -> [[String; 7]; 2] {
     [
-        ["hall", "house1", "house2", "house3", "fieldhouse", "barracks"].map(String::from),
-        ["red_hall", "red_house1", "red_house2", "red_house3", "red_fieldhouse", "red_barracks"].map(String::from),
+        ["hall", "house1", "house2", "house3", "fieldhouse", "barracks", "tower"].map(String::from),
+        ["red_hall", "red_house1", "red_house2", "red_house3", "red_fieldhouse", "red_barracks", "red_tower"].map(String::from),
     ]
 }
 

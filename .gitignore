@@ -5,7 +5,6 @@
 
 # Third-party art (licenses forbid redistribution) - keep out of the public repo
 assets/*
-!assets/.gitkeep
 !assets/TINY_SWORDS_LICENSE.txt
 
 

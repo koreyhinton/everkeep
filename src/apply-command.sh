@@ -141,6 +141,7 @@ cat << EOF
                     && ${v}building.kind == BuildingKind::MainHall
                     && ${v}building.built >= BUILDING_INFO[${v}building.kind as usize].build_ticks
                     && ${v}building.training == 0
+                    && ${v}building.upgrading == 0
                     && ${v}building.selling == 0;
                 if ${v}ready && ${!gold}[${!player}] >= PAWN_COST {
                     ${!gold}[${!player}] -= PAWN_COST;
@@ -183,9 +184,44 @@ cat << EOF
                 }
             }
         }
+        Command::Upgrade { building: ${v}upgraded } => {
+            // a finished, idle building of this player's with an upgrade
+            // left starts on it (update-buildings.sh finishes it), once the
+            // player has what it needs: a finished building of that kind,
+            // at that level
+            let ${v}next = ${!buildings}
+                .iter()
+                .find(|building| {
+                    building.id == *${v}upgraded
+                        && building.owner == ${!player}
+                        && building.built >= BUILDING_INFO[building.kind as usize].build_ticks
+                        && building.training == 0
+                        && building.upgrading == 0
+                        && building.selling == 0
+                })
+                .and_then(|building| BUILDING_INFO[building.kind as usize].upgrades.get(building.level));
+            if let Some(${v}next) = ${v}next {
+                let ${v}needs_met = ${v}next.needs.is_none_or(|(${v}kind, ${v}level)| {
+                    ${!buildings}.iter().any(|building| {
+                        building.kind == ${v}kind
+                            && building.owner == ${!player}
+                            && building.built >= BUILDING_INFO[building.kind as usize].build_ticks
+                            && building.level >= ${v}level
+                    })
+                });
+                if ${v}needs_met && ${!gold}[${!player}] >= ${v}next.cost {
+                    ${!gold}[${!player}] -= ${v}next.cost;
+                    for ${v}building in ${!buildings}.iter_mut() {
+                        if ${v}building.id == *${v}upgraded {
+                            ${v}building.upgrading = ${v}next.ticks;
+                        }
+                    }
+                }
+            }
+        }
         Command::SellBuilding { building: ${v}sold } => {
-            // a building of this player's, not training or already
-            // coming down, starts coming down (update-buildings.sh sends
+            // a building of this player's, not training, upgrading or
+            // already coming down, starts coming down (update-buildings.sh sends
             // its bought villagers away, takes it away and pays back): its
             // sell_ticks, plus VILLAGER_SELL_TICKS for each villager living
             // there but the free one, who stays until it's down. It stops
@@ -195,6 +231,7 @@ cat << EOF
                 let ${v}sellable = ${v}building.id == *${v}sold
                     && ${v}building.owner == ${!player}
                     && ${v}building.training == 0
+                    && ${v}building.upgrading == 0
                     && ${v}building.selling == 0;
                 if ${v}sellable {
                     ${v}building.selling =

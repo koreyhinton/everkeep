@@ -6,9 +6,9 @@
 
 cat << 'EOF'
 
-    // the world's size, in pixels; the view scrolls over it
-    const WORLD_W: f32 = 3200.0;
-    const WORLD_H: f32 = 2400.0;
+    // the world's size, in pixels (64 x 48 tiles); the view scrolls over it
+    const WORLD_W: f32 = 4096.0;
+    const WORLD_H: f32 = 3072.0;
 
     // the map's tiles, and the pathfinding grid's cells (2 x 2 to a tile)
     const TILE: f32 = 64.0;
@@ -127,10 +127,12 @@ cat << 'EOF'
         // room, or a warrior at a finished barracks (the rival starts with
         // one pawn)
         Train(UnitKind),
+        // a building of this kind's next upgrade
+        Upgrade(BuildingKind),
     }
 
-    // the default map: one spawn spot near each corner of the world, inset
-    // so a hall and its spread fit inside
+    // the default map: one spawn spot toward each corner of the world, with
+    // room to build on every side of it
     const DEFAULT_MAP: Map = Map {
         name: "Winter's Edge",
         final_objective: "Clear the king's forest",
@@ -145,62 +147,71 @@ cat << 'EOF'
              as you go to a place where we cannot.\"",
         ],
         spawns: &[
-            Vec2::new(500.0, 400.0),                     // top-left
-            Vec2::new(WORLD_W - 500.0, 400.0),           // top-right
-            Vec2::new(500.0, WORLD_H - 300.0),           // bottom-left
-            Vec2::new(WORLD_W - 500.0, WORLD_H - 300.0), // bottom-right
+            Vec2::new(700.0, 560.0),                     // top-left
+            Vec2::new(WORLD_W - 700.0, 560.0),           // top-right
+            Vec2::new(700.0, WORLD_H - 520.0),           // bottom-left
+            Vec2::new(WORLD_W - 700.0, WORLD_H - 520.0), // bottom-right
         ],
         // trees along the edges, 2 or 3 deep, clear of the spawn spots, and
         // the king's forest in the middle: a ring of trees around three
         // clearings in a row (a lair in each), with a lane in from each
         // side. It keeps clear of the ground a base needs around every
-        // spawn spot (the rival_script's, wherever its start spreads to):
-        // that leaves rows 15 to 23, and columns 23 to 26 for the north and
-        // south lanes.
+        // spawn spot (the rival_script's, wherever its start spreads to),
+        // with 16 rows or more for a base above it and below it.
         tiles: &[
-            "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
-            "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
-            "TT..............T...T..T.T...T..T.T.............TT",
-            "TTT.............................................TT",
-            "TT..............................................TT",
-            "TT.............................................TTT",
-            "TT..............................................TT",
-            "TTT.............................................TT",
-            "TT.............................................TTT",
-            "TT..............................................TT",
-            "TTT............................................TTT",
-            "TT..............................................TT",
-            "TTT....................T..T.....................TT",
-            "TT.....................T..T.....................TT",
-            "TT.....................T..T....................TTT",
-            "TT...........TTTTTTTTTTT..TTTTTTTTTTT...........TT",
-            "TTT........TTTTTTTTTTTT....TTTTTTTTTTTT.........TT",
-            "TT........TTT......T..........T......TTT.......TTT",
-            "TT........TTT......T..........T......TTT........TT",
-            "TTT............................................TTT",
-            "TT..............................................TT",
-            "TTT.......TTT......T..........T......TTT........TT",
-            "TT.........TTT.....T..........T.....TTT.........TT",
-            "TT...........TTTTTTTTTTT..TTTTTTTTTTT..........TTT",
-            "TT.....................T..T.....................TT",
-            "TTT....................T..T.....................TT",
-            "TT.....................T..T....................TTT",
-            "TT..............................................TT",
-            "TTT............................................TTT",
-            "TT..............................................TT",
-            "TTT.............................................TT",
-            "TT..............................................TT",
-            "TT.............................................TTT",
-            "TT..............................................TT",
-            "TTT.............................................TT",
-            "TT................T..T.T...T..T.T...............TT",
-            "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
-            "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+            "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+            "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+            "TT.................T...T...T..T.T....T...T..T.T...............TT",
+            "TTT...........................................................TT",
+            "TT............................................................TT",
+            "TT...........................................................TTT",
+            "TT............................................................TT",
+            "TTT...........................................................TT",
+            "TT...........................................................TTT",
+            "TT............................................................TT",
+            "TTT..........................................................TTT",
+            "TT............................................................TT",
+            "TTT...........................................................TT",
+            "TT............................................................TT",
+            "TT...........................................................TTT",
+            "TT............................................................TT",
+            "TTT...........................T..T............................TT",
+            "TT............................T..T...........................TTT",
+            "TT............................T..T............................TT",
+            "TTT.................TTTTTTTTTTT..TTTTTTTTTTT.................TTT",
+            "TT................TTTTTTTTTTTT....TTTTTTTTTTTT................TT",
+            "TTT..............TTT......T..........T......TTT...............TT",
+            "TT...............TTT......T..........T......TTT...............TT",
+            "TT...........................................................TTT",
+            "TT............................................................TT",
+            "TTT..............TTT......T..........T......TTT...............TT",
+            "TT................TTT.....T..........T.....TTT...............TTT",
+            "TT..................TTTTTTTTTTT..TTTTTTTTTTT..................TT",
+            "TTT...........................T..T...........................TTT",
+            "TT............................T..T............................TT",
+            "TTT...........................T..T............................TT",
+            "TT............................................................TT",
+            "TT...........................................................TTT",
+            "TT............................................................TT",
+            "TTT...........................................................TT",
+            "TT............................................................TT",
+            "TT............................................................TT",
+            "TTT...........................................................TT",
+            "TT............................................................TT",
+            "TT...........................................................TTT",
+            "TT............................................................TT",
+            "TTT...........................................................TT",
+            "TT...........................................................TTT",
+            "TT............................................................TT",
+            "TTT..........................................................TTT",
+            "TT...............T..T...T.T....T..T....T.T..T.................TT",
+            "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+            "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
         ],
         lairs: &[
             // the goblins' camp, in the west clearing
             Lair {
-                pos: Vec2::new(1024.0, 1240.0),
+                pos: Vec2::new(1472.0, 1496.0),
                 monsters: &[
                     (UnitKind::TorchGoblin, Vec2::new(56.0, -50.0)),
                     (UnitKind::TorchGoblin, Vec2::new(110.0, 40.0)),
@@ -214,7 +225,7 @@ cat << 'EOF'
             },
             // the heart of the forest, around the dead tree
             Lair {
-                pos: Vec2::new(1600.0, 1260.0),
+                pos: Vec2::new(2048.0, 1516.0),
                 monsters: &[
                     (UnitKind::Gnoll, Vec2::new(30.0, -10.0)),
                     (UnitKind::Gnoll, Vec2::new(150.0, -80.0)),
@@ -230,7 +241,7 @@ cat << 'EOF'
             },
             // the bears' cave, in the east clearing
             Lair {
-                pos: Vec2::new(2176.0, 1240.0),
+                pos: Vec2::new(2624.0, 1496.0),
                 monsters: &[
                     (UnitKind::Bear, Vec2::new(-70.0, 40.0)),
                     (UnitKind::Bear, Vec2::new(80.0, 60.0)),
@@ -243,31 +254,40 @@ cat << 'EOF'
             },
         ],
         entrances: &[
-            Vec2::new(640.0, 1280.0),  // west
-            Vec2::new(2560.0, 1280.0), // east
-            Vec2::new(1600.0, 768.0),  // north
-            Vec2::new(1600.0, 1728.0), // south
+            Vec2::new(1088.0, 1536.0),  // west
+            Vec2::new(3008.0, 1536.0), // east
+            Vec2::new(2048.0, 1024.0),  // north
+            Vec2::new(2048.0, 1984.0), // south
         ],
-        // a keep beside its start, a house below it with two villagers (the
+        // A keep beside its start, a house below it with two villagers (the
         // first free with the house), a second pawn, then (after a minute) a
-        // second house and four more villagers (one free), and then a
-        // training fieldhouse, a barracks and a warrior. Train steps count
-        // villagers had, free or bought. Turns are 100 ms. (The keep's row is
-        // 10 px down, clear of the edge's trees wherever it starts.)
+        // second house and four more villagers (one free). Then a training
+        // fieldhouse beside the keep, a barracks below that and a warrior,
+        // and last the archers: the fieldhouse's upgrade, a guard tower
+        // toward the forest, and the keep's two levels. Train steps count
+        // villagers had, free or bought. Turns are 100 ms.
+        // Nothing may stand on a step's site when its turn comes, or the
+        // script waits forever: keep sites clear of where units step out (48
+        // px below a building) and wait.
         rival_script: &[
-            RivalStep { turn: 0, order: RivalOrder::Build(BuildingKind::MainHall, Vec2::new(250.0, 10.0)) },
+            RivalStep { turn: 0, order: RivalOrder::Build(BuildingKind::MainHall, Vec2::new(250.0, 0.0)) },
             RivalStep { turn: 0, order: RivalOrder::Build(BuildingKind::House, Vec2::new(250.0, 330.0)) },
             RivalStep { turn: 0, order: RivalOrder::Train(UnitKind::Villager) },
             RivalStep { turn: 0, order: RivalOrder::Train(UnitKind::Villager) },
             RivalStep { turn: 0, order: RivalOrder::Train(UnitKind::Pawn) },
-            RivalStep { turn: 600, order: RivalOrder::Build(BuildingKind::House, Vec2::new(650.0, 330.0)) },
+            RivalStep { turn: 600, order: RivalOrder::Build(BuildingKind::House, Vec2::new(-170.0, 330.0)) },
             RivalStep { turn: 600, order: RivalOrder::Train(UnitKind::Villager) },
             RivalStep { turn: 600, order: RivalOrder::Train(UnitKind::Villager) },
             RivalStep { turn: 600, order: RivalOrder::Train(UnitKind::Villager) },
             RivalStep { turn: 600, order: RivalOrder::Train(UnitKind::Villager) },
-            RivalStep { turn: 600, order: RivalOrder::Build(BuildingKind::Fieldhouse, Vec2::new(650.0, 10.0)) },
-            RivalStep { turn: 600, order: RivalOrder::Build(BuildingKind::Barracks, Vec2::new(950.0, 10.0)) },
+            RivalStep { turn: 600, order: RivalOrder::Build(BuildingKind::Fieldhouse, Vec2::new(650.0, 0.0)) },
+            RivalStep { turn: 600, order: RivalOrder::Build(BuildingKind::Barracks, Vec2::new(650.0, 330.0)) },
             RivalStep { turn: 600, order: RivalOrder::Train(UnitKind::Warrior) },
+            RivalStep { turn: 600, order: RivalOrder::Upgrade(BuildingKind::Fieldhouse) },
+            RivalStep { turn: 600, order: RivalOrder::Build(BuildingKind::Tower, Vec2::new(950.0, 330.0)) },
+            RivalStep { turn: 600, order: RivalOrder::Upgrade(BuildingKind::Tower) },
+            RivalStep { turn: 600, order: RivalOrder::Upgrade(BuildingKind::MainHall) },
+            RivalStep { turn: 600, order: RivalOrder::Upgrade(BuildingKind::MainHall) },
         ],
     };
 
@@ -287,9 +307,6 @@ cat << 'EOF'
     const HOUSE_HITBOX: Rect = Rect::new(-64.0, -96.0, 128.0, 96.0);
     const HOUSE_TEXTURE_OFFSET: Vec2 = Vec2::new(-64.0, -192.0);
     const HOUSE_TEXTURE_SIZE: Vec2 = Vec2::new(128.0, 192.0);
-    // a house's yard, relative to its bottom-center: room for its tree, gold
-    // stone and sheep, in YARD_SLOTS. It must be clear (in the world, and no
-    // trees or buildings) for the house to go up.
     // a training fieldhouse's and a barracks' footprint, and their 192x256
     // textures (Archery, Barracks)
     const FIELDHOUSE_HITBOX: Rect = Rect::new(-80.0, -112.0, 160.0, 112.0);
@@ -298,6 +315,13 @@ cat << 'EOF'
     const BARRACKS_HITBOX: Rect = Rect::new(-80.0, -112.0, 160.0, 112.0);
     const BARRACKS_TEXTURE_OFFSET: Vec2 = Vec2::new(-96.0, -256.0);
     const BARRACKS_TEXTURE_SIZE: Vec2 = Vec2::new(192.0, 256.0);
+    // a tower's footprint, and its 128x256 texture
+    const TOWER_HITBOX: Rect = Rect::new(-56.0, -96.0, 112.0, 96.0);
+    const TOWER_TEXTURE_OFFSET: Vec2 = Vec2::new(-64.0, -256.0);
+    const TOWER_TEXTURE_SIZE: Vec2 = Vec2::new(128.0, 256.0);
+    // a house's yard, relative to its bottom-center: room for its tree, gold
+    // stone and sheep, in YARD_SLOTS. It must be clear (in the world, and no
+    // trees or buildings) for the house to go up.
     const HOUSE_YARD: Rect = Rect::new(-192.0, -96.0, 384.0, 192.0);
     const YARD_SLOTS: [Vec2; 4] = [
         Vec2::new(-128.0, 0.0),
@@ -321,6 +345,12 @@ cat << 'EOF'
     const FIELDHOUSE_COST: u32 = 250;
     const BARRACKS_COST: u32 = 300;
     const WARRIOR_COST: u32 = 250;
+    const TOWER_COST: u32 = 150;
+    // the upgrades, each with its archer
+    const FIELDHOUSE_UPGRADE_COST: u32 = 200;
+    const MAN_TOWER_COST: u32 = 100;
+    const HALL_2_COST: u32 = 400;
+    const HALL_3_COST: u32 = 600;
     // each villager pays its lord TRIBUTE gold every TRIBUTE_TURNS turns (10 s)
     const TRIBUTE: u32 = 10;
     const TRIBUTE_TURNS: u32 = 100;
@@ -349,6 +379,11 @@ cat << 'EOF'
     const FIELDHOUSE_BUILD_TICKS: u32 = 15 * 60;
     const BARRACKS_BUILD_TICKS: u32 = 20 * 60;
     const WARRIOR_TRAIN_TICKS: u32 = 15 * 60;
+    const TOWER_BUILD_TICKS: u32 = 15 * 60;
+    const FIELDHOUSE_UPGRADE_TICKS: u32 = 10 * 60;
+    const MAN_TOWER_TICKS: u32 = 5 * 60;
+    const HALL_2_TICKS: u32 = 20 * 60;
+    const HALL_3_TICKS: u32 = 25 * 60;
     // a builder works on a building while its feet are this close to the
     // building's footprint
     const BUILD_REACH: f32 = 48.0;
@@ -414,11 +449,12 @@ cat << 'EOF'
         House = 1,      // a village house
         Fieldhouse = 2, // a training fieldhouse
         Barracks = 3,
+        Tower = 4,
     }
 
     // every kind, in the order the HUD's Build buttons list them
-    const BUILDING_KINDS: [BuildingKind; 4] =
-        [BuildingKind::MainHall, BuildingKind::House, BuildingKind::Fieldhouse, BuildingKind::Barracks];
+    const BUILDING_KINDS: [BuildingKind; 5] =
+        [BuildingKind::MainHall, BuildingKind::House, BuildingKind::Fieldhouse, BuildingKind::Barracks, BuildingKind::Tower];
 
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum UnitKind {
@@ -437,8 +473,23 @@ cat << 'EOF'
     // 1. It has no gold, objectives or stats, so it's no index into them.
     const MONSTERS: usize = 2;
 
+    // one of a building's upgrades. A building takes them in order (its
+    // Building::level is how many it has), and each one brings an archer.
+    struct UpgradeInfo {
+        label: &'static str, // its HUD button
+        name: &'static str,  // what the building is called once it's done
+        cost: u32,
+        ticks: u32,
+        // the building its owner needs, finished and at least at this level
+        needs: Option<(BuildingKind, usize)>,
+        // its archer's feet, relative to the building's bottom-center, and
+        // whether it faces left
+        archer: Vec2,
+        archer_flip: bool,
+    }
+
     // what each building kind is: one entry per BuildingKind, indexed by
-    // kind as usize (MainHall 0, House 1, Fieldhouse 2, Barracks 3), so keep
+    // kind as usize (MainHall 0, House 1, Fieldhouse 2, Barracks 3, Tower 4), so keep
     // it in the enum's order
     struct BuildingInfo {
         label: &'static str,
@@ -453,6 +504,7 @@ cat << 'EOF'
         // what it trains (if anything), and how long one takes
         trains: Option<UnitKind>,
         train_ticks: u32,
+        upgrades: &'static [UpgradeInfo],
         // its footprint, relative to its bottom-center position
         hitbox: Rect,
         // the ground it needs clear around it, footprint included
@@ -462,13 +514,13 @@ cat << 'EOF'
         texture_offset: Vec2,
         texture_size: Vec2,
         // its pictures in the building textures, per owner: [Castle, House1,
-        // House2, House3, Archery, Barracks]. The first one, and how many it has; a building's
+        // House2, House3, Archery, Barracks, Tower]. The first one, and how many it has; a building's
         // variant picks one of them.
         texture: usize,
         textures: usize,
     }
 
-    const BUILDING_INFO: [BuildingInfo; 4] = [
+    const BUILDING_INFO: [BuildingInfo; 5] = [
         BuildingInfo {
             label: "Main Hall",
             build_label: "Build Main Hall",
@@ -478,6 +530,27 @@ cat << 'EOF'
             needs: None,
             trains: Some(UnitKind::Pawn),
             train_ticks: PAWN_TRAIN_TICKS,
+            // an archer on the left turret, then on the right one too
+            upgrades: &[
+                UpgradeInfo {
+                    label: "Upgrade to Level 2",
+                    name: "Main Hall Lvl 2",
+                    cost: HALL_2_COST,
+                    ticks: HALL_2_TICKS,
+                    needs: Some((BuildingKind::Fieldhouse, 1)),
+                    archer: Vec2::new(-98.0, -150.0),
+                    archer_flip: true,
+                },
+                UpgradeInfo {
+                    label: "Upgrade to Level 3",
+                    name: "Main Hall Lvl 3",
+                    cost: HALL_3_COST,
+                    ticks: HALL_3_TICKS,
+                    needs: None,
+                    archer: Vec2::new(90.0, -150.0),
+                    archer_flip: false,
+                },
+            ],
             hitbox: HALL_HITBOX,
             clearance: HALL_HITBOX,
             texture_offset: HALL_TEXTURE_OFFSET,
@@ -494,6 +567,7 @@ cat << 'EOF'
             needs: Some(BuildingKind::MainHall),
             trains: Some(UnitKind::Villager),
             train_ticks: VILLAGER_TRAIN_TICKS,
+            upgrades: &[],
             hitbox: HOUSE_HITBOX,
             clearance: HOUSE_YARD,
             texture_offset: HOUSE_TEXTURE_OFFSET,
@@ -510,9 +584,19 @@ cat << 'EOF'
             // a village first, so a player always has an income before the
             // military's costs (a house brings a villager)
             needs: Some(BuildingKind::House),
-            // nothing until its upgrade (an archer)
             trains: None,
             train_ticks: 0,
+            // an archer in its yard, by the targets: it lets archers man
+            // towers and keeps
+            upgrades: &[UpgradeInfo {
+                label: "Upgrade Fieldhouse",
+                name: "Upgraded Fieldhouse",
+                cost: FIELDHOUSE_UPGRADE_COST,
+                ticks: FIELDHOUSE_UPGRADE_TICKS,
+                needs: None,
+                archer: Vec2::new(-31.0, -60.0),
+                archer_flip: false,
+            }],
             hitbox: FIELDHOUSE_HITBOX,
             clearance: FIELDHOUSE_HITBOX,
             texture_offset: FIELDHOUSE_TEXTURE_OFFSET,
@@ -529,11 +613,37 @@ cat << 'EOF'
             needs: Some(BuildingKind::Fieldhouse),
             trains: Some(UnitKind::Warrior),
             train_ticks: WARRIOR_TRAIN_TICKS,
+            upgrades: &[],
             hitbox: BARRACKS_HITBOX,
             clearance: BARRACKS_HITBOX,
             texture_offset: BARRACKS_TEXTURE_OFFSET,
             texture_size: BARRACKS_TEXTURE_SIZE,
             texture: 5,
+            textures: 1,
+        },
+        BuildingInfo {
+            label: "Tower",
+            build_label: "Build Tower",
+            cost: TOWER_COST,
+            build_ticks: TOWER_BUILD_TICKS,
+            sell_ticks: TOWER_BUILD_TICKS / 2,
+            needs: Some(BuildingKind::MainHall),
+            trains: None,
+            train_ticks: 0,
+            upgrades: &[UpgradeInfo {
+                label: "Man Tower",
+                name: "Guard Tower",
+                cost: MAN_TOWER_COST,
+                ticks: MAN_TOWER_TICKS,
+                needs: Some((BuildingKind::Fieldhouse, 1)),
+                archer: Vec2::new(0.0, -148.0),
+                archer_flip: false,
+            }],
+            hitbox: TOWER_HITBOX,
+            clearance: TOWER_HITBOX,
+            texture_offset: TOWER_TEXTURE_OFFSET,
+            texture_size: TOWER_TEXTURE_SIZE,
+            texture: 6,
             textures: 1,
         },
     ];
@@ -594,9 +704,9 @@ cat << 'EOF'
     const RNG_MIX2: u64 = 0x94D049BB133111EB;
 
     // the unit sprite sheets (Units/<color> Units/<name>.png), with their
-    // frame counts: the pawn's, then the warrior's. unit-sheet.sh picks one
+    // frame counts: the pawn's, then the warrior's and the archer's. unit-sheet.sh picks one
     // for a unit (Unit::sheet).
-    const UNIT_SHEETS: [(&str, u32); 22] = [
+    const UNIT_SHEETS: [(&str, u32); 23] = [
         ("Pawn/Pawn_Idle", 8),
         ("Pawn/Pawn_Run", 6),
         ("Pawn/Pawn_Interact Hammer", 3),
@@ -619,7 +729,10 @@ cat << 'EOF'
         ("Pawn/Pawn_Run Meat", 6),
         ("Warrior/Warrior_Idle", 8),
         ("Warrior/Warrior_Run", 6),
+        ("Archer/Archer_Idle", 6),
     ];
+    // the archers on upgraded buildings aren't units, only drawn (draw-world.sh)
+    const ARCHER_SHEET: usize = 22;
 
     // the monsters' sprite sheets (Enemy Pack/<name>.png), with their frame
     // counts and the size of a (square) frame, in UnitKind's order from
@@ -638,6 +751,7 @@ cat << 'EOF'
         TrainPawn(u32),      // at this hall
         TrainWarrior(u32),   // at this barracks
         BuyVillager(u32),    // at this house
+        Upgrade(u32),        // this building, to its next level
         Sell(u32),           // this building
         CancelSell(u32),     // stop taking this building down
         CancelPlacing,       // stop placing a building (there's no right-click on a phone)
@@ -738,6 +852,8 @@ cat << 'EOF'
         seen: bool, // local: this player has seen it (rival buildings stay drawn once seen)
         built: u32,    // construction ticks done; finished at its BUILDING_INFO build_ticks
         training: u32, // ticks left on the unit it's training, 0 when idle
+        level: usize,   // how many of its BUILDING_INFO upgrades it has
+        upgrading: u32, // ticks left on its next upgrade, 0 when there's none under way
         variant: u8,   // which picture, for a kind that has several (a house)
         // ticks left taking it down, once sold (0 when it isn't); when it's
         // down, it's gone and its owner gets back what it cost. A house's
@@ -760,6 +876,8 @@ cat << 'EOF'
         seen: false,
         built: 0,
         training: 0,
+        level: 0,
+        upgrading: 0,
         variant: 0,
         selling: 0,
         sell_total: 0,
@@ -828,7 +946,10 @@ cat << 'EOF'
         TrainPawn { hall: u32 },
         TrainWarrior { barracks: u32 },
         BuyVillager { house: u32 },
-        // take a building down (it's gone, and its cost back, after its
+        // a building's next upgrade: a fieldhouse's, a tower's archer, or a
+        // hall's next level
+        Upgrade { building: u32 },
+        // take a building down (it's gone, and its cost back, its upgrades' too, after its
         // BUILDING_INFO sell_ticks, plus VILLAGER_SELL_TICKS for each of a
         // house's bought villagers, who leave first, one at a time, their
         // cost back too; its free villager goes with it). Its builders stay its builders, idle until it's cancelled.

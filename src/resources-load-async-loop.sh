@@ -25,11 +25,11 @@ cat << EOF
             .map(|info| format!("Enemy Pack/Extra/{}.png", info.picture))
             .map(|path| start_coroutine(async move { load_texture(&path).await }))
             .collect(),
-        // per owner, then [Castle, House1, House2, House3, Archery, Barracks]
+        // per owner, then [Castle, House1, House2, House3, Archery, Barracks, Tower]
         building_cos: ["Blue", "Red"]
             .iter()
             .map(|color| {
-                ["Castle", "House1", "House2", "House3", "Archery", "Barracks"]
+                ["Castle", "House1", "House2", "House3", "Archery", "Barracks", "Tower"]
                     .iter()
                     .map(|name| {
                         let ${v}path = format!("Buildings/{color} Buildings/{name}.png");
@@ -119,7 +119,7 @@ cat << EOF
             .iter()
             .map(|cos| cos.iter().map(|co| co.retrieve().unwrap()).collect::<Result<Vec<_>, _>>())
             .collect::<Result<Vec<_>, _>>()?,
-        // per owner, then [Castle, House1, House2, House3, Archery, Barracks]
+        // per owner, then [Castle, House1, House2, House3, Archery, Barracks, Tower]
         building_textures: ${v}ResCo
             .building_cos
             .iter()

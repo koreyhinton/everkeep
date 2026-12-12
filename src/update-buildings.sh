@@ -18,12 +18,15 @@ cat << EOF
     //   trains steps out just in front of it: a hall's pawn, a barracks'
     //   warrior, or a house's villager, who lives there and gets a random
     //   tool (from Rng), one nobody in the house has yet.
+    // - Upgrading: a building's upgrading counts down, and at 0 it's a level
+    //   up (with that level's archer, which is only drawn).
     // - Selling: a building coming down counts down its selling. A house's
     //   bought villagers leave first, one every VILLAGER_SELL_TICKS (the
     //   last one in Units first), each paying back VILLAGER_COST as it
     //   goes; its free villager (the one left) stays. When it's down it's
     //   gone, with its free villager and its yard's props (their ground
-    //   freed, and its own), and its owner gets back what it cost. Its
+    //   freed, and its own), and its owner gets back what it cost, its
+    //   upgrades too. Its
     //   builders are free again.
     // (A villager's working is its chore's, from update-villagers.sh.)
     for ${v}unit in ${!units}.iter_mut() {
@@ -57,6 +60,8 @@ cat << EOF
             // (its bought villagers have all left by now, and it couldn't
             // train more while coming down); its free villager goes with it
             ${!gold}[${v}gone.owner] += BUILDING_INFO[${v}gone.kind as usize].cost;
+            ${!gold}[${v}gone.owner] +=
+                BUILDING_INFO[${v}gone.kind as usize].upgrades[..${v}gone.level].iter().map(|upgrade| upgrade.cost).sum::<u32>();
             ${!units}.retain(|unit| unit.home != Some(${v}id));
             for ${v}unit in ${!units}.iter_mut() {
                 if ${v}unit.builds == Some(${v}id) {
@@ -129,6 +134,14 @@ cat << EOF
         }
     }
 
+    for ${v}building in ${!buildings}.iter_mut() {
+        if ${v}building.upgrading > 0 {
+            ${v}building.upgrading -= 1;
+            if ${v}building.upgrading == 0 {
+                ${v}building.level += 1;
+            }
+        }
+    }
     for ${v}building in ${!buildings}.iter_mut() {
         if let (true, Some(${v}trains)) = (${v}building.training > 0, BUILDING_INFO[${v}building.kind as usize].trains) {
             ${v}building.training -= 1;

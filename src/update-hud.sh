@@ -17,6 +17,7 @@ cat << EOF
                     HudAction::TrainPawn(${v}hall) => ${!outbox}.push(Command::TrainPawn { hall: ${v}hall }),
                     HudAction::TrainWarrior(${v}barracks) => ${!outbox}.push(Command::TrainWarrior { barracks: ${v}barracks }),
                     HudAction::BuyVillager(${v}house) => ${!outbox}.push(Command::BuyVillager { house: ${v}house }),
+                    HudAction::Upgrade(${v}upgraded) => ${!outbox}.push(Command::Upgrade { building: ${v}upgraded }),
                     HudAction::Sell(${v}sold) => ${!outbox}.push(Command::SellBuilding { building: ${v}sold }),
                     HudAction::CancelSell(${v}kept) => ${!outbox}.push(Command::CancelSell { building: ${v}kept }),
                     HudAction::CancelPlacing => ${!placing} = None,

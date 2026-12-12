@@ -22,7 +22,8 @@
 # crate's test binaries.
 #
 # Usage: tests/mutate.sh [--changed[=<ref>]] [--name <pattern>] [--list]
-#   (no options)      every mutant. This is what CI runs.
+#                       [--shard <k>/<n>]
+#   (no options)      every mutant. CI runs this split into shards.
 #   --changed[=<ref>] only the mutants your changes against <ref> (default
 #                     main, committed or not, new files too) can affect: those
 #                     on a changed src/ file, those on a snippet a changed
@@ -31,6 +32,9 @@
 #   --name <pattern>  only the mutants whose name matches the pattern (an
 #                     extended regex, any case).
 #   --list            print the mutants the other options pick, and stop.
+#   --shard <k>/<n>   only every n-th mutant, starting at mutant k (from 0),
+#                     so n runs side by side (CI's jobs) cover every mutant
+#                     once.
 
 if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
     echo "Error, script must not be sourced. Run it without sourcing it" >&2
@@ -40,6 +44,7 @@ fi
 RN_CHANGED=""
 RN_NAME=""
 RN_LIST=0
+RN_SHARD=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --changed) RN_CHANGED="main" ;;
@@ -51,8 +56,14 @@ while [[ $# -gt 0 ]]; do
             ;;
         --name=*) RN_NAME="${1#--name=}" ;;
         --list) RN_LIST=1 ;;
+        --shard)
+            [[ $# -ge 2 ]] || { echo "--shard needs a value" >&2; exit 2; }
+            RN_SHARD="$2"
+            shift
+            ;;
+        --shard=*) RN_SHARD="${1#--shard=}" ;;
         -h | --help)
-            sed -n '/^# Usage:/,/^# With either option/p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '/^# Usage:/,/^#                     once\./p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         *)
@@ -62,6 +73,11 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
+
+if [[ -n "${RN_SHARD}" ]] && ! [[ "${RN_SHARD}" =~ ^([0-9]+)/([1-9][0-9]*)$ && ${BASH_REMATCH[1]} -lt ${BASH_REMATCH[2]} ]]; then
+    echo "--shard needs <k>/<n> with 0 <= k < n, such as 0/4: ${RN_SHARD}" >&2
+    exit 2
+fi
 
 RN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${RN_DIR}" || exit 1
@@ -88,7 +104,7 @@ mutant() { MT_KINDS+=("$1"); MT_NAMES+=("$2"); MT_FILES+=("$3"); MT_SEDS+=("$4")
 # names its test binaries instead, or "all": every test binary, slow tests
 # included. Those are the integration mutants, caught by the flow tests that
 # play many features together.
-RN_SLOW=(build_a_hall_train_a_pawn_and_move_both_to_a_scrolled_view)
+RN_SLOW=(build_a_hall_train_a_pawn_and_move_both_to_a_scrolled_view the_maps_rival_script_plays_out_from_every_start)
 
 # tests_for <file>: the test binaries (tests/<name>.rs) that cover a file
 tests_for() {
@@ -153,7 +169,7 @@ mutant bug "Train Pawn shows on an unfinished hall" src/hud-buttons.sh \
 mutant bug "Train Pawn isn't greyed out while training" src/hud-buttons.sh \
     's/ \&\& \${v}hall\.training == 0 \&\& / \&\& /'
 mutant bug "the HUD doesn't say a building is going up" src/draw-hud.sh \
-    's/format!("{} (building)", BUILDING_INFO\[\${v}building\.kind as usize\]\.label)/BUILDING_INFO[${v}building.kind as usize].label.to_string()/'
+    's/format!("{} (building)", \${v}name)/${v}name.to_string()/'
 mutant bug "the HUD doesn't show what's selected" src/draw-hud.sh \
     's/^\( *\)"\(1 Pawn\|Main Hall\)"\.to_string()/\1"Nothing selected".to_string()/; s/format!("{} Pawns", \${v}pawns)/"Nothing selected".to_string()/'
 mutant bug "the minimap ignores units" src/draw-minimap.sh \
@@ -369,7 +385,7 @@ mutant bug "Buy Villager shows on an unfinished house" src/hud-buttons.sh \
 mutant bug "Buy Villager orders nothing" src/update-hud.sh \
     's/=> \${!outbox}\.push(Command::BuyVillager { house: \${v}house }),/=> {}/'
 mutant bug "the HUD doesn't count villagers" src/draw-hud.sh \
-    's/BUILDING_INFO\[\${v}building\.kind as usize\]\.label, \${v}living, HOUSE_VILLAGERS/BUILDING_INFO[${v}building.kind as usize].label, 0, HOUSE_VILLAGERS/'
+    's/\${v}name, \${v}living, HOUSE_VILLAGERS/${v}name, 0, HOUSE_VILLAGERS/'
 mutant bug "a drag selects villagers" src/update-select.sh \
     's/ \&\& \${v}hit \&\& \${v}unit\.kind != UnitKind::Villager;/ \&\& ${v}hit;/'
 mutant bug "a click selects a villager" src/update-select.sh \
@@ -422,7 +438,7 @@ mutant bug "a sold house's yard stays" src/update-buildings.sh \
 mutant bug "a building keeps going up while coming down" src/update-buildings.sh \
     's/ \&\& \${v}building\.selling == 0 {/ {/'
 mutant bug "Sell isn't greyed out while training" src/hud-buttons.sh \
-    's/, \${v}sold\.training == 0));/, true));/'
+    's/\${v}sold\.training == 0 && \${v}sold\.upgrading == 0));/${v}sold.upgrading == 0));/'
 mutant bug "Train Pawn isn't greyed out while coming down" src/hud-buttons.sh \
     's/ \&\& \${v}hall\.selling == 0,/,/'
 mutant bug "Sell orders nothing" src/update-hud.sh \
@@ -450,7 +466,7 @@ mutant bug "the checksum ignores a building coming down" src/world-checksum.sh \
 mutant bug "the checksum ignores a take-down's length" src/world-checksum.sh \
     '/^ *\${v}building\.sell_total,$/d'
 mutant bug "the HUD doesn't say a building is coming down" src/draw-hud.sh \
-    's/format!("{} (taking down)", BUILDING_INFO\[\${v}building\.kind as usize\]\.label)/BUILDING_INFO[${v}building.kind as usize].label.to_string()/'
+    's/format!("{} (taking down)", \${v}name)/${v}name.to_string()/'
 mutant bug "no progress bar while coming down" src/draw-world.sh \
     's/let \${v}done = if \${v}building\.selling > 0 {/let ${v}done = if false {/'
 mutant bug "a building coming down is drawn solid" src/draw-world.sh \
@@ -545,12 +561,12 @@ mutant bug "monsters share an id" src/world-reset.sh \
     's/^                id: \${!world}\.next_id,$/                id: 2,/'
 mutant bug "a lair's props don't block the ground" src/world-reset.sh \
     's/if \${v}block\.w > 0\.0 {/if false {/'
-mutant bug "the rival's keep can land on the edge's trees" src/models.sh \
-    's/MainHall, Vec2::new(250\.0, 10\.0)/MainHall, Vec2::new(250.0, 0.0)/' lockstep
+mutant bug "the rival's second house can land on the edge's trees" src/models.sh \
+    's/House, Vec2::new(-170\.0, 330\.0)/House, Vec2::new(-300.0, 330.0)/' lockstep
 mutant bug "the forest grows where the rival builds" src/models.sh \
-    's/"TTT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.T\.\.T\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TT",/"TTT.......TTTTTTTTTTTTTT..T.....................TT",/' lockstep
+    's/"TT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TTT",/"TT..........TTTTTTTT.........................................TTT",/' lockstep
 mutant bug "there's another gap in the forest" src/models.sh \
-    's/"TT\.\.\.\.\.\.\.\.\.\.\.TTTTTTTTTTT\.\.TTTTTTTTTTT\.\.\.\.\.\.\.\.\.\.\.TT",/"TT...........TT..TTTTTTT..TTTTTTTTTTT...........TT",/; s/"TTT\.\.\.\.\.\.\.\.TTTTTTTTTTTT\.\.\.\.TTTTTTTTTTTT\.\.\.\.\.\.\.\.\.TT",/"TTT........TTTT..TTTTTT....TTTTTTTTTTTT.........TT",/' lockstep
+    's/"TTT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TTTTTTTTTTT\.\.TTTTTTTTTTT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TTT",/"TTT.................T..TTTTTTTT..TTTTTTTTTTT.................TTT",/; s/"TT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TTTTTTTTTTTT\.\.\.\.TTTTTTTTTTTT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TT",/"TT................TTT..TTTTTTT....TTTTTTTTTTTT................TT",/' lockstep
 mutant bug "monsters count for the rival's city" src/count-stats.sh \
     's/UnitKind::Bear => {}/UnitKind::Bear => ${!stats}[${v}owner].city_value += PAWN_COST,/'
 mutant bug "monsters draw the pawn's sheets" src/unit-sheet.sh \
@@ -571,6 +587,78 @@ mutant bug "monsters are red on the minimap" src/draw-minimap.sh \
     's/unit\.owner\.min(MONSTERS)/unit.owner.min(1)/'
 mutant bug "the minimap doesn't mark the forest's entrances" src/draw-minimap.sh \
     's/in \${!entrances}\.iter() {/in ${!entrances}.iter().take(0) {/'
+
+# ---- archers and towers ----
+mutant bug "an upgrade is free" src/apply-command.sh \
+    '/-= \${v}next\.cost;/d'
+mutant bug "an upgrade starts without the gold" src/apply-command.sh \
+    's/if \${v}needs_met \&\& \${!gold}\[\${!player}\] >= \${v}next\.cost {/if ${v}needs_met {/'
+mutant bug "archers come without an upgraded fieldhouse" src/apply-command.sh \
+    's/if \${v}needs_met \&\& \${!gold}/if ${!gold}/'
+mutant bug "any fieldhouse gives archers" src/apply-command.sh \
+    '/^ *\&\& building\.level >= \${v}level$/d'
+mutant bug "the rival's fieldhouse gives archers" src/apply-command.sh \
+    '/^ *building\.kind == \${v}kind$/{n;d}'
+mutant bug "a player can upgrade the rival's building" src/apply-command.sh \
+    '/building\.id == \*\${v}upgraded$/{n;d}'
+mutant bug "an unfinished building upgrades" src/apply-command.sh \
+    '/building\.id == \*\${v}upgraded$/{n;n;d}'
+mutant bug "a building upgrades while training" src/apply-command.sh \
+    '/building\.id == \*\${v}upgraded$/,/selling == 0$/{/training == 0$/d}'
+mutant bug "a building upgrades while coming down" src/apply-command.sh \
+    '/building\.id == \*\${v}upgraded$/,/selling == 0$/{/selling == 0$/d}'
+mutant bug "a building restarts its upgrade" src/apply-command.sh \
+    '/building\.id == \*\${v}upgraded$/,/selling == 0$/{/upgrading == 0$/d}'
+mutant bug "a hall trains while it upgrades" src/apply-command.sh \
+    '/BuildingKind::MainHall$/,/>= PAWN_COST {/{/upgrading == 0$/d}'
+mutant bug "an upgrading building can be sold" src/apply-command.sh \
+    '/let \${v}sellable = /,/selling == 0;$/{/upgrading == 0$/d}'
+mutant bug "an upgrade is done at once" src/apply-command.sh \
+    's/\${v}building\.upgrading = \${v}next\.ticks;/${v}building.upgrading = 1;/'
+mutant bug "an upgrade never finishes" src/update-buildings.sh \
+    's/\${v}building\.level += 1;/let _ = ();/'
+mutant bug "selling loses the upgrades' gold" src/update-buildings.sh \
+    's/upgrades\[\.\.\${v}gone\.level\]/upgrades[..0]/'
+mutant bug "the checksum ignores levels and upgrades" src/world-checksum.sh \
+    '/\${v}building\.level as u32,/d; /\${v}building\.upgrading,/d'
+mutant bug "a tower needs no hall" src/models.sh \
+    '/label: "Tower",/,/needs:/s/needs: Some(BuildingKind::MainHall),/needs: None,/' lockstep
+mutant bug "city value leaves out upgrades" src/count-stats.sh \
+    's/upgrades\[\.\.\${v}building\.level\]/upgrades[..0]/'
+mutant bug "the rival never upgrades" src/rival-orders.sh \
+    's/\${!orders}\.push(Command::Upgrade { building: \${v}at\.id });/let _ = ${v}at;/'
+mutant bug "the rival counts every building's upgrades together" src/rival-orders.sh \
+    's/(RivalOrder::Upgrade(\${v}a), RivalOrder::Upgrade(\${v}b)) => \${v}a == \${v}b,/(RivalOrder::Upgrade(_), RivalOrder::Upgrade(_)) => true,/'
+mutant bug "the rival's tower goes where its warrior stands" src/models.sh \
+    's/Tower, Vec2::new(950\.0, 330\.0)/Tower, Vec2::new(650.0, 440.0)/' all
+mutant bug "no upgrade button" src/hud-buttons.sh \
+    '/HudAction::Upgrade(\${v}sold\.id)/d'
+mutant bug "the upgrade button shows on an unfinished building" src/hud-buttons.sh \
+    's/\.filter(|_| \${v}sold\.built >= \${v}info\.build_ticks)//'
+mutant bug "the upgrade button isn't greyed out without the gold" src/hud-buttons.sh \
+    's/\${!gold} >= \${v}next\.cost \&\& //'
+mutant bug "the upgrade button isn't greyed out while busy" src/hud-buttons.sh \
+    's/ \&\& \${v}idle \&\& \${v}needs_met/ \&\& ${v}needs_met/'
+mutant bug "Man Tower isn't greyed out without an upgraded fieldhouse" src/hud-buttons.sh \
+    's/ \&\& \${v}idle \&\& \${v}needs_met/ \&\& ${v}idle/'
+mutant bug "Sell isn't greyed out while upgrading" src/hud-buttons.sh \
+    's/\${v}sold\.training == 0 \&\& \${v}sold\.upgrading == 0)/${v}sold.training == 0)/'
+mutant bug "Train Pawn isn't greyed out while the hall upgrades" src/hud-buttons.sh \
+    's/ \&\& \${v}hall\.upgrading == 0//'
+mutant bug "the upgrade button orders nothing" src/update-hud.sh \
+    's/=> \${!outbox}\.push(Command::Upgrade { building: \${v}upgraded }),/=> {}/'
+mutant bug "the HUD doesn't name a building's level" src/draw-hud.sh \
+    's/if \${v}building\.level > 0 { .* } else { \${v}info\.label };/${v}info.label;/'
+mutant bug "the HUD doesn't say it's upgrading" src/draw-hud.sh \
+    's/} else if \${v}building\.upgrading > 0 {/} else if false {/'
+mutant bug "archers aren't drawn" src/draw-world.sh \
+    's/upgrades\[\.\.\${v}building\.level\]\.iter()/upgrades[..0].iter()/' draw_unit
+mutant bug "every archer is blue" src/draw-world.sh \
+    's/\[\${v}building\.owner\.min(1)\]\[ARCHER_SHEET\]/[0][ARCHER_SHEET]/' draw_unit
+mutant bug "archers don't face outward" src/draw-world.sh \
+    's/flip_x: \${v}upgrade\.archer_flip,/flip_x: false,/' draw_unit
+mutant bug "no progress bar while upgrading" src/draw-world.sh \
+    's/} else if \${v}building\.upgrading > 0 {/} else if false {/' rts_flow
 
 # ---- fog of war ----
 mutant bug "the objective ignores halls' sight" src/update-objectives.sh \
@@ -874,6 +962,13 @@ if [[ -n "${RN_NAME}" ]]; then
     done
     RN_SELECTED=("${rn_kept[@]}")
 fi
+if [[ -n "${RN_SHARD}" ]]; then
+    rn_kept=()
+    for i in "${RN_SELECTED[@]}"; do
+        [[ $((i % ${RN_SHARD#*/})) -eq ${RN_SHARD%/*} ]] && rn_kept+=("${i}")
+    done
+    RN_SELECTED=("${rn_kept[@]}")
+fi
 if [[ ${RN_LIST} -eq 1 ]]; then
     for i in "${RN_SELECTED[@]}"; do
         printf '%-8s %s  (%s; tests: %s)\n' "${MT_KINDS[$i]}" "${MT_NAMES[$i]}" "${MT_FILES[$i]}" "$(mutant_tests "${i}")"
@@ -882,9 +977,9 @@ if [[ ${RN_LIST} -eq 1 ]]; then
     exit 0
 fi
 RN_FILTERED=0
-[[ -n "${RN_CHANGED}${RN_NAME}" ]] && RN_FILTERED=1
+[[ -n "${RN_CHANGED}${RN_NAME}${RN_SHARD}" ]] && RN_FILTERED=1
 if [[ ${RN_FILTERED} -eq 1 ]]; then
-    echo "running ${#RN_SELECTED[@]} of ${#MT_NAMES[@]} mutants${RN_CHANGED:+ (changed against ${RN_CHANGED})}${RN_NAME:+ (name matching ${RN_NAME})}"
+    echo "running ${#RN_SELECTED[@]} of ${#MT_NAMES[@]} mutants${RN_CHANGED:+ (changed against ${RN_CHANGED})}${RN_NAME:+ (name matching ${RN_NAME})}${RN_SHARD:+ (shard ${RN_SHARD})}"
     if [[ ${#RN_SELECTED[@]} -eq 0 ]]; then
         echo "no mutants to run"
         exit 0

@@ -33,19 +33,24 @@ cat << EOF
     } else if ${v}warriors > 1 {
         format!("{} Warriors", ${v}warriors)
     } else if let Some(${v}building) = ${v}building {
+        // what it's called at its level
+        let ${v}info = &BUILDING_INFO[${v}building.kind as usize];
+        let ${v}name = if ${v}building.level > 0 { ${v}info.upgrades[${v}building.level - 1].name } else { ${v}info.label };
         if ${v}building.selling > 0 {
-            format!("{} (taking down)", BUILDING_INFO[${v}building.kind as usize].label)
+            format!("{} (taking down)", ${v}name)
         } else if ${v}building.built < BUILDING_INFO[${v}building.kind as usize].build_ticks {
-            format!("{} (building)", BUILDING_INFO[${v}building.kind as usize].label)
+            format!("{} (building)", ${v}name)
+        } else if ${v}building.upgrading > 0 {
+            format!("{} (upgrading)", ${v}name)
         } else if ${v}building.kind == BuildingKind::House {
             let ${v}living = ${!units}.iter().filter(|unit| unit.home == Some(${v}building.id)).count();
-            format!("{} ({}/{} villagers)", BUILDING_INFO[${v}building.kind as usize].label, ${v}living, HOUSE_VILLAGERS)
+            format!("{} ({}/{} villagers)", ${v}name, ${v}living, HOUSE_VILLAGERS)
         } else if ${v}building.training > 0 && ${v}building.kind == BuildingKind::Barracks {
-            format!("{} (training a warrior)", BUILDING_INFO[${v}building.kind as usize].label)
+            format!("{} (training a warrior)", ${v}name)
         } else if ${v}building.training > 0 {
-            format!("{} (training a pawn)", BUILDING_INFO[${v}building.kind as usize].label)
+            format!("{} (training a pawn)", ${v}name)
         } else {
-            BUILDING_INFO[${v}building.kind as usize].label.to_string()
+            ${v}name.to_string()
         }
     } else {
         "Nothing selected".to_string()

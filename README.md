@@ -12,7 +12,7 @@ https://github.com/user-attachments/assets/e5fbcfe3-342c-4f16-a1ff-845d4024c533
 
 Plan: RTS game using [github.com/koreyhinton/sharecmd](https://github.com/koreyhinton/sharecmd) game server, macroquad game engine, https://pixelfrog-assets.itch.io/tiny-swords game assets.
 
-Art: the game art isn't included in this repo because its license doesn't allow redistribution. Download the free Tiny Swords pack from https://pixelfrog-assets.itch.io/tiny-swords and unzip it into `assets/`.
+Art: the game art isn't included in this repo because its license doesn't allow redistribution. Download the free Tiny Swords pack from https://pixelfrog-assets.itch.io/tiny-swords and unzip it into `assets/`. The monsters come from the paid Enemy Pack, sold on the same page, which the game also needs to start: unzip it and move its `Enemy Pack` folder into `assets/` (so `assets/Enemy Pack/Bear/Bear_Idle.png` exists).
 
 # Gameplay
 
@@ -30,6 +30,7 @@ A starter RTS. Press Space (or Play) to start, and Escape to pause. Before each 
 - **On a phone** (no right-click): with your pawns selected, tap **Move**, then tap the map or the minimap to send them there (tap **Cancel Move** to change your mind). The HUD, the objectives bubble and the stats panel shrink to fit a small screen.
 - **The offline rival** (red) starts like you, with a pawn and 500 gold, and follows the map's build order: on Winter's Edge, a main hall beside where it started, a village house with two villagers, a second pawn, after a minute a second house and four more villagers, and then a fieldhouse, a barracks and a warrior. It pays, waits for what it needs, and lives off its villagers' tribute, just as you do.
 - **Stats:** the **Stats** button in the top-left opens the king's town appraiser's comparison of you and the rival: villagers protected, houses protected, monsters killed (none yet), and city value (what everything you have standing cost, plus 100 a villager). Click anywhere to close it.
+- **The king's forest** fills the middle of Winter's Edge: a ring of trees around three clearings, with a way in from each side (marked on the minimap once you've explored it). Each clearing is a monsters' lair: the goblins' camp in the west, the bears' cave in the east, and gnolls and goblins around the dead tree in the middle. Monsters only show while in sight, like rival units, and as purple dots on the minimap. They stand still for now: the fighting comes next (see `ENEMIES_PLAN.md`).
 - The map is edged with trees. Units walk around trees and halls (A* pathfinding, from orc's pathfinding library), and a unit sent into the trees stops at their edge. A hall can't be built on trees, on a unit, or hanging off the world's edge, and new pawns step out onto open ground.
 - **Fog of war:** ground you've never explored is black, and ground you've explored but can't see right now is dimmed. Your units and halls see 300 px around them, with soft edges. Rival units only show while in sight; rival buildings stay drawn once you've seen them. The minimap shows the same fog.
 - **Objectives** are listed in the bubble in the top-right, under the map's name (the default map is Winter's Edge). The bubble starts closed, showing only the next objective you haven't done; click its **+** to list them all, and **-** to close it again. The first is to build a main hall, checked off once one of yours is finished. The second is to find the rival's main hall: once it comes into the sight of one of your units or halls, it's checked off, for you only. Offline, that's the hall the rival builds near its start. Next comes the path to a warrior: building a village house and buying a villager (checked off as you do them), then a training fieldhouse, a barracks and a warrior, and last the map's own final objective (on Winter's Edge, "Clear the king's forest"). The map's final objective is listed but can't be completed yet (see `ENEMIES_PLAN.md`).
@@ -106,7 +107,7 @@ python3 -m http.server
 
 Then open http://localhost:8000. Opening `index.html` straight from disk won't work because browsers block loading the wasm file from `file://`.
 
-License: code is AGPL-3.0 (see LICENSE). Game art is not covered and remains under its own license.
+License: code is AGPL-3.0 (see LICENSE). Game art is not covered and remains under its own license (see [assets/TINY_SWORDS_LICENSE.txt](assets/TINY_SWORDS_LICENSE.txt)).
 
 ## Macroquad book game
 

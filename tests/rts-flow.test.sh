@@ -204,6 +204,8 @@ export ${v}world_TreeTextures=tree_textures
 export ${v}world_Me=world.me
 export ${v}world_Light=light
 export ${v}world_BarTextures=bar_textures
+export ${v}world_Lairs=lairs
+export ${v}world_LairTextures='lair_names()'
 export ${v}fog_Units=world.units
 export ${v}fog_Buildings=world.buildings
 export ${v}fog_Me=world.me
@@ -225,6 +227,7 @@ export ${v}minimap_Tiles=tiles
 export ${v}minimap_Me=world.me
 export ${v}minimap_Light=light
 export ${v}minimap_FogTexture=fog_texture
+export ${v}minimap_Entrances=entrances
 export ${v}drawhud_Units=world.units
 export ${v}drawhud_Buildings=world.buildings
 export ${v}drawhud_Gold=world.gold[world.me]
@@ -313,6 +316,8 @@ thread_local! {
     static FOG: RefCell<Vec<u8>> = RefCell::new(Vec::new());
     // the map tiles frame() draws (none, unless a test sets some)
     static TILES: RefCell<&'static [&'static str]> = const { RefCell::new(&[]) };
+    // frame() draws the default map's lairs and forest entrances (a test sets it)
+    static FOREST: RefCell<bool> = const { RefCell::new(false) };
 }
 
 fn mouse() -> Mouse {
@@ -489,6 +494,16 @@ fn sheet_names(prefix: &str) -> Vec<String> {
         .collect()
 }
 
+// the monsters' sheets (MONSTER_SHEETS), as "torch_goblin_idle", ...
+fn monster_names() -> Vec<String> {
+    MONSTER_SHEETS.iter().map(|(sheet, ..)| sheet.rsplit('/').next().unwrap().to_lowercase().replace(' ', "_")).collect()
+}
+
+// the lair props, by LairPropKind
+fn lair_names() -> [String; 5] {
+    ["hut", "cave", "dead_tree", "spike", "bones"].map(String::from)
+}
+
 // building textures per owner, [Castle, House1-3, Archery, Barracks], as
 // "hall", "house1", ...
 fn building_names() -> [[String; 6]; 2] {
@@ -513,9 +528,12 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     let prop_textures = prop_names();
     let tree_textures = ["tree1", "tree2", "tree3", "tree4"].map(String::from);
     let tiles: &[&str] = TILES.with(|tiles| *tiles.borrow());
+    let forest = FOREST.with(|forest| *forest.borrow());
+    let lairs: &[Lair] = if forest { DEFAULT_MAP.lairs } else { &[] };
+    let entrances: &[Vec2] = if forest { DEFAULT_MAP.entrances } else { &[] };
     let mut fog_image = FogImage { bytes: vec![0; FOG_W * FOG_H * 4] };
     let fog_texture = FogTexture;
-    let pawn_textures = [sheet_names("pawn_"), sheet_names("red_pawn_")];
+    let pawn_textures = [sheet_names("pawn_"), sheet_names("red_pawn_"), monster_names()];
     let bar_textures = ["bar".to_string(), "bar_fill".to_string()];
 
     // Update
@@ -1486,6 +1504,76 @@ fn the_minimap_shows_trees() {
             && draw.rect.y == minimap.y + TILE * scale),
         "the tree isn't at its tile on the minimap"
     );
+}
+
+// ---- the king's forest ----
+
+// frame(), with the default map's lairs and forest entrances
+fn forest_frame(world: &mut World) -> Vec<Draw> {
+    FOREST.with(|forest| *forest.borrow_mut() = true);
+    let draws = frame(world, hover((SCREEN_W / 2.0, SCREEN_H / 2.0)));
+    FOREST.with(|forest| *forest.borrow_mut() = false);
+    draws
+}
+
+#[test]
+fn a_lairs_props_are_drawn_at_the_lair_back_to_front() {
+    let lair = &DEFAULT_MAP.lairs[0];
+    let (_, hut) = lair.props.iter().find(|(kind, _)| *kind == LairPropKind::GoblinHut).expect("no hut in the goblins' camp");
+    let hut = lair.pos + *hut;
+    let mut world = World::new();
+    world.view = lair.pos - vec2(400.0, 300.0);
+    // a pawn just in front of the hut
+    world.units[0].pos = hut + vec2(0.0, 10.0);
+    world.units[0].target = world.units[0].pos;
+    world.units[0].frame = Rect::new(0.0, 0.0, 192.0, 192.0);
+    let draws: Vec<Draw> = in_phase(&forest_frame(&mut world), "world").into_iter().filter(|draw| draw.kind == "texture").collect();
+    let count: usize = DEFAULT_MAP.lairs.iter().map(|lair| lair.props.len()).sum();
+    assert_eq!(draws.len(), count + 1, "not every lair prop was drawn");
+    let at = draws.iter().position(|draw| draw.texture == "hut").expect("the hut wasn't drawn");
+    let offset = LAIR_PROP_INFO[LairPropKind::GoblinHut as usize].offset;
+    assert_eq!(draws[at].rect.point(), hut + offset - world.view, "the hut isn't at its lair");
+    let pawn = draws.iter().position(|draw| draw.texture.starts_with("pawn")).expect("the pawn wasn't drawn");
+    assert!(pawn > at, "the pawn in front of the hut was drawn behind it");
+}
+
+#[test]
+fn a_monster_shows_only_in_sight() {
+    let mut world = World::new();
+    let pawn = world.units[0].pos;
+    world.units.push(Unit { id: 1, owner: MONSTERS, kind: UnitKind::Bear, ..NEW_PAWN });
+    let mut look = |away: f32| {
+        let at = pawn + vec2(away, 0.0);
+        world.units[1].pos = at;
+        world.units[1].target = at;
+        world.units[1].sheet = UnitKind::Bear as usize - UnitKind::TorchGoblin as usize;
+        world.units[1].frame = Rect::new(0.0, 0.0, 256.0, 256.0);
+        let draws = forest_frame(&mut world);
+        let dots: Vec<Color> = in_phase(&draws, "minimap").iter().filter(|draw| draw.kind == "circle").map(|draw| draw.color).collect();
+        (textures_in(&draws, "world").contains(&"bear_idle".to_string()), dots)
+    };
+    let (drawn, dots) = look(150.0);
+    assert!(drawn, "the bear in sight wasn't drawn");
+    assert_eq!(dots.len(), 2, "the bear in sight isn't on the minimap");
+    // neither player's blue nor red (which have more green than purple does)
+    assert!(dots[1].b > dots[1].g * 2.0 && dots[1].r > dots[1].g * 2.0, "the bear's dot is a player's color: {:?}", dots[1]);
+    let (drawn, dots) = look(SIGHT_RANGE + 200.0);
+    assert!(!drawn, "the bear in the fog was drawn");
+    assert_eq!(dots.len(), 1, "the bear in the fog is on the minimap");
+}
+
+#[test]
+fn the_minimap_marks_the_forests_entrances_under_the_fog() {
+    let mut world = World::new();
+    let minimap = minimap_rect(&mut world);
+    let scale = minimap.w / WORLD_W;
+    let draws = in_phase(&forest_frame(&mut world), "minimap");
+    let fog = draws.iter().position(|draw| draw.texture == "fog").expect("no fog on the minimap");
+    for entrance in DEFAULT_MAP.entrances {
+        let at = minimap.point() + *entrance * scale;
+        let mark = draws.iter().position(|draw| draw.kind == "rect" && draw.rect.w < 10.0 && draw.rect.center().distance(at) < 0.01);
+        assert!(mark.is_some_and(|mark| mark < fog), "the entrance at {entrance:?} isn't marked under the fog");
+    }
 }
 
 // ---- building and training (the HUD's buttons on their own: tests/hud.test.sh) ----

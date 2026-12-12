@@ -11,7 +11,7 @@ Phone play (Rivals PR 6) is done. PR 2 (Combat) adds an Attack button beside its
 
 ## The assets
 
-The Enemy Pack is paid art, so like the free pack it isn't committed. Unzip `assets/purchased/Tiny Swords (Enemy Pack).zip` into `assets/`, and say so in the README.
+The Enemy Pack is paid art, so like the free pack it isn't committed. Its `Enemy Pack` folder goes in `assets/` (see the README).
 
 Each monster is one faction, with no team colors. Each has `_Idle`, `_Run` (or `_Walk`) and `_Attack` sheets, plus an `_Avatar` for the HUD. Some have more:
 - Ranged: the Slingshot Gnome (`Acorn_Projectile`), the Gnoll (`Gnoll_Throw` and `Gnoll_Bone`) and the Hex Shaman (`_Projectile`, `_Explosion`).
@@ -37,9 +37,11 @@ Free-pack pieces:
 ## The king's forest
 
 - **The map:** Winter's Edge gets a forest in the middle. It's a thick ring of trees around a few clearings, with **3 or 4 entry points**: gaps in the ring that the monsters come out through and the player goes in by. Trees already block walking and building (`'T'` tiles), so the ring and gaps are just tile rows.
+- **Room for the bases:** the forest keeps clear of the ground the rival's build order uses from every spawn spot, rather than the build order bending around the forest. Moving the rival's buildings in would free only a sliver of ground (its houses' yards are what reach furthest), and a player starts at the same spots and needs the same room. A lockstep test checks it, so a new `rival_script` step has to fit too.
 - **New `Map` fields:**
   - `lairs`: the monster camps inside the forest. Each is a position, a list of monsters, and props such as a goblin hut, a cave, skulls and dead trees.
   - `entrances`: the gaps' positions, for raid routes and the minimap.
+- **The lairs so far:** the goblins' camp (west), the bears' cave (east), and gnolls and goblins around a dead tree in the middle, where the Troll goes in PR 5.
 - **A third side:** monsters are units owned by `MONSTERS` (2), next to players 0 and 1. They run in the same lockstep sim, so every machine agrees on them. Gold and objectives stay per player.
 - **Fog:** monsters show only in sight, like rival units, and lairs stay drawn once seen.
 
@@ -57,7 +59,7 @@ Free-pack pieces:
   - **Idle** (no order, or arrived): attack monsters that come in reach, and fight back when hit.
   - **On a phone:** two HUD buttons, Move and Attack, each followed by a tap on the map or minimap (Attack on a monster attacks it; on the ground, it's an attack-move). Still no gestures. This replaces Phone play's planned single Move/Attack button.
   - Each is a `Command` (`Move`, and an `Attack { units, target }` or `AttackMove { units, x, y }`), applied in `apply-command.sh` like the rest.
-  - **Sneaking:** a lair wakes up when any player unit comes within its alert radius (see Raids), so Move means "don't start fights", not "unseen". To make sneaking past a lair a real tactic, units under a Move order could count with a smaller alert radius (say half). Undecided: see Open questions.
+  - **Sneaking:** Move means "don't start fights", not "unseen", but a unit walking under a Move order wakes a lair only from half its alert radius (see Raids), so a careful path can slip past one.
 - **Archers** on guard towers and on keep levels 2 and 3 shoot the nearest monster in range by themselves. Archer units, if any, do the same.
 - **Pawns and villagers** don't fight. Near a monster, villagers flee to their house.
 - **Villagers die only with their house.** A player can't select or order a villager, so they couldn't protect one, and killing a player's first villager early would cut off their only income. Monsters can chase villagers and scare them home, but can't hurt them: they attack the house instead. When a house is destroyed, every villager living there dies with it. Raids threaten a player's income through their houses, which warriors and towers can defend.
@@ -70,7 +72,7 @@ Free-pack pieces:
 
 Monsters sit in their lairs until one of two things happens:
 
-1. **They're bothered.** A player unit or building comes within a lair's alert radius, or one of its monsters is hit. The whole lair then attacks the nearest of that player's units in sight. Monsters that chase too far from their lair lose interest and go back, so pulling a few at a time works.
+1. **They're bothered.** A player unit or building comes within a lair's alert radius (250 px, or 125 px for a unit walking under a Move order), or one of its monsters is hit. The whole lair then attacks the nearest of that player's units in sight. Monsters that chase too far from their lair lose interest and go back, so pulling a few at a time works.
 2. **A raid begins.** Each map has a **raid script**, a list of `(tick, lair, how many, target)`. When a raid comes due, that many monsters leave the lair through the nearest entrance. They head for the nearest player village house (or the keep, once there are no houses) and fight what they meet. Raids get bigger as the game goes on, so the player can't wait forever.
 
 Timed raids are the simpler of the two, and they make sure the monsters come to the player. The "bothered" rule is what lets the player go into the forest and fight on their own terms. Both are per tick and deterministic.
@@ -83,23 +85,40 @@ Timed raids are the simpler of the two, and they make sure the monsters come to 
 - **Losing:** a player whose main hall (every hall) is destroyed is out. Online, the other player plays on. The game is lost if both are out, or offline if you are.
 - **The end screen:** Rivals PR 5's stats screen, with **monsters killed** filled in. That's counted per player, for the player whose warrior or archer struck the killing blow. Houses and villagers protected count only those still standing.
 
+## Map files
+
+Maps should become files of their own, so that new ones could be added without a new build, and perhaps sold as DLC if the game is published. **What a DLC map sells is the map itself:** its layout, and what's set on it (its lairs, raids, story and objective). It never sells access to enemies: every monster, building and lair prop is part of the game for everyone, and a DLC map only arranges them. Everything about a map is already in one `Map` value (name, preamble, spawns, tiles, lairs, entrances, rival script, final objective), but Winter's Edge is a constant in `src/models.sh` and `main.sh` names `DEFAULT_MAP` throughout. Two steps:
+
+1. **A source file per map** (PR 5, with the second map), still compiled in. Nothing changes in play.
+2. **Data files, loaded while the game runs** (PR 6), such as JSON. It waits for Raids and the second map, which still change what a map holds.
+   - `Map`'s fields are `&'static` today, so they become owned (`String`, `Vec`).
+   - **Online,** the lockstep sims only agree if both players have the identical map, so the match settles on a map and compares a hash of each player's copy before it starts.
+   - **The limits of a map file:** it can only use the monsters, lair props and buildings the game already has. A new kind needs code and art, so it comes to everyone in a new version of the game, never as part of a DLC map.
+   - **The art's license** (`assets/TINY_SWORDS_LICENSE.txt`) allows commercial projects, but not redistributing, reselling or repackaging the assets. So a map file holds only map data and names the game's own art, never a copy of the packs' pictures.
+   - **In the browser,** a map file is fetched like the art, so it loads before the game starts.
+
 ## PR checklist
 
 Check a row off when its PR merges. Each PR comes with its tests (fast unit tests for each new snippet, so `tests/mutate.sh` stays quick), a mutant for each new rule, and README updates.
 
 | Done | PR | Scope |
 | --- | --- | --- |
-| [ ] | 1. The king's forest | <ul><li>Load the Enemy Pack, with README steps for unzipping it.</li><li>Winter's Edge's forest: a ring of trees around clearings, with 3–4 entrances.</li><li>`Map::lairs` and `Map::entrances`.</li><li>The `MONSTERS` side: monsters placed at their lairs at reset, idle-animated, under the fog, and on the minimap.</li><li>Lair props.</li><li>No fighting yet.</li></ul> |
-| [ ] | 2. Combat | <ul><li>`hp` for units, buildings and monsters, with health bars.</li><li>Attacks: damage, reach and cooldown, melee and ranged.</li><li>Projectiles in the sim: arrows, acorns, bones.</li><li>Death and destruction (freed grid cells, fire).</li><li>Warriors' orders: Move (no fighting on the way), Attack (right-click a monster), attack-move (the Attack button, or A then a click), and attacking in reach when idle. On a phone, an Attack button beside Move.</li><li>Archers on towers and keeps shoot.</li><li>Monsters fight back when bothered (alert radius, being hit), and give up and go home past a leash distance.</li><li>Villagers flee to their house, and die only with it.</li><li>"Monsters killed" counted.</li></ul> |
+| [x] | 1. The king's forest | <ul><li>Load the Enemy Pack, with README steps for unzipping it.</li><li>Winter's Edge's forest: a ring of trees around clearings, with 3–4 entrances.</li><li>`Map::lairs` and `Map::entrances`.</li><li>The `MONSTERS` side: monsters placed at their lairs at reset, idle-animated, under the fog, and on the minimap.</li><li>Lair props.</li><li>No fighting yet.</li></ul> |
+| [ ] | 2. Combat | <ul><li>`hp` for units, buildings and monsters, with health bars.</li><li>Attacks: damage, reach and cooldown, melee and ranged.</li><li>Projectiles in the sim: arrows, acorns, bones.</li><li>Death and destruction (freed grid cells, fire).</li><li>Warriors' orders: Move (no fighting on the way), Attack (right-click a monster), attack-move (the Attack button, or A then a click), and attacking in reach when idle. On a phone, an Attack button beside Move.</li><li>Archers on towers and keeps shoot.</li><li>Monsters fight back when bothered (alert radius, being hit), and give up and go home past a leash distance. The alert radius is 250 px, halved for units under a Move order.</li><li>Villagers flee to their house, and die only with it.</li><li>"Monsters killed" counted.</li></ul> |
 | [ ] | 3. Raids | <ul><li>Each map's raid script: `(tick, lair, count, target)`.</li><li>Raiders leave through the nearest entrance and march on the nearest village house, then the keep.</li><li>Raids grow over time.</li><li>Online, raids alternate targets between the players.</li><li>A warning when a raid starts: a HUD message and a minimap ping.</li></ul> |
 | [ ] | 4. Victory and defeat | <ul><li>Objective 8 completes when every monster is dead, and the game ends in victory.</li><li>A player whose halls are all destroyed is out; the game is lost when no player is left.</li><li>The end screen shows Rivals PR 5's stats with monsters killed.</li><li>The offline rival's build order also defends itself.</li></ul> |
-| [ ] | 5. The boss and more monsters | <ul><li>The Troll boss (windup, attack, recovery) in the forest's heart.</li><li>The Hex Shaman (spell projectile and explosion) and the Slingshot Gnome.</li><li>Tuning: hp, damage and raid sizes.</li><li>A second map with a different final objective and layout (for example "Fend off the monsters who have breached the outer gates": lairs outside a walled town, raids through its gates) to check the map fields hold up.</li></ul> |
+| [ ] | 5. The boss and more monsters | <ul><li>The Troll boss (windup, attack, recovery) in the forest's heart.</li><li>The Hex Shaman (spell projectile and explosion) and the Slingshot Gnome.</li><li>Tuning: hp, damage and raid sizes.</li><li>A second map with a different final objective and layout (for example "Fend off the monsters who have breached the outer gates": lairs outside a walled town, raids through its gates) to check the map fields hold up.</li><li>Each map in its own source file (Winter's Edge moves from `src/models.sh` to `src/maps/winters-edge.sh`), still compiled in: step 1 of Map files.</li></ul> |
+| [ ] | 6. Map files | <ul><li>Maps loaded from data files while the game runs (step 2 of Map files), so a new map needs no new build.</li><li>A map picker before a game, and `main.sh` using the picked map instead of `DEFAULT_MAP`.</li><li>A map file is checked when it's loaded: a bad one is refused with a message, never a crash.</li><li>Online, both players agree on the map, and the match is refused if their copies differ.</li></ul> |
 
-## Open questions
+## Decisions
 
-- **Rebuilding:** can a destroyed house be rebuilt, and do its villagers come back?
-- **Villager deaths:** answered: monsters can't kill a villager on its own, only by destroying its house, which takes all its villagers with it. "Villagers protected" counts the villagers still living, so a lost house's villagers no longer count. Nothing extra is subtracted.
+Nothing is open right now. Add new questions here as they come up.
+
+- **Rebuilding:** a destroyed house's ground is free again, and a new house there (or anywhere) is an ordinary one: it costs the usual gold and brings its one free villager. The villagers who died don't come back; the rest are bought again.
+- **Villager deaths:** monsters can't kill a villager on its own, only by destroying its house, which takes all its villagers with it. "Villagers protected" counts the villagers still living, so a lost house's villagers no longer count. Nothing extra is subtracted.
 - **Losing every house:** a player whose houses are all destroyed, with under a house's cost in gold, has no income left and can't rebuild. That's a way to lose to the monsters (not a build-order mistake), so no stipend: the player still plays on with what they have.
-- **Sneaking:** should units under a Move order have a smaller alert radius (say half) when passing a lair, so a careful path can slip by? Or does every unit wake a lair the same, so Move only avoids starting fights?
-- **Friendly fire:** none, assumed: archers and warriors never hurt either player's units.
+- **Sneaking:** yes: units walking under a Move order count with half the alert radius. Units attacking, attack-moving or standing idle, and buildings, count with all of it.
+- **Alert radius:** 250 px, to tune. The rival's closest house can stand about 270 px from a monster, so much more than 250 would let its ordinary base wake the goblins' camp.
+- **Paths through the forest:** units take the shortest path, even through the lairs. The clearings connect, so a long Move between opposite corners can cross them: that's the player's risk, avoided by moving in steps around the forest. No pathfinding changes.
+- **Friendly fire:** none: archers and warriors never hurt either player's units.
 - **Difficulty:** one setting for now, tuned on Winter's Edge. Easy and hard can come later.

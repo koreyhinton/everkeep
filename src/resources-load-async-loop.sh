@@ -7,18 +7,23 @@ v=$1
 cat << EOF
 
     let ${v}ResCo = ResourceCoroutines {
-        // per owner (blue, red), then UNIT_SHEETS
+        // per owner: blue's and red's UNIT_SHEETS, then MONSTER_SHEETS
         pawn_cos: ["Blue", "Red"]
             .iter()
-            .map(|color| {
-                UNIT_SHEETS
-                    .iter()
-                    .map(|(sheet, _)| {
-                        let ${v}path = format!("Units/{color} Units/{sheet}.png");
-                        start_coroutine(async move { load_texture(&${v}path).await })
-                    })
+            .map(|color| UNIT_SHEETS.iter().map(|(sheet, _)| format!("Units/{color} Units/{sheet}.png")).collect())
+            .chain([MONSTER_SHEETS.iter().map(|(sheet, ..)| format!("Enemy Pack/{sheet}.png")).collect()])
+            .map(|paths: Vec<String>| {
+                paths
+                    .into_iter()
+                    .map(|path| start_coroutine(async move { load_texture(&path).await }))
                     .collect()
             })
+            .collect(),
+        // by LairPropKind
+        lair_cos: LAIR_PROP_INFO
+            .iter()
+            .map(|info| format!("Enemy Pack/Extra/{}.png", info.picture))
+            .map(|path| start_coroutine(async move { load_texture(&path).await }))
             .collect(),
         // per owner, then [Castle, House1, House2, House3, Archery, Barracks]
         building_cos: ["Blue", "Red"]
@@ -60,6 +65,7 @@ cat << EOF
             && ${v}ResCo.pawn_cos.iter().flatten().all(|co| co.is_done())
             && ${v}ResCo.building_cos.iter().flatten().all(|co| co.is_done())
             && ${v}ResCo.prop_cos.iter().all(|co| co.is_done())
+            && ${v}ResCo.lair_cos.iter().all(|co| co.is_done())
             && ${v}ResCo.bar_cos.iter().all(|co| co.is_done())
             && ${v}ResCo.paper_co.is_done()
             && ${v}ResCo.grass_co.is_done()
@@ -107,7 +113,7 @@ cat << EOF
         .build();
 
     let ${!resources} = Resources {
-        // per owner (blue, red), then UNIT_SHEETS
+        // per owner: blue's and red's UNIT_SHEETS, then MONSTER_SHEETS
         pawn_textures: ${v}ResCo
             .pawn_cos
             .iter()
@@ -121,6 +127,8 @@ cat << EOF
             .collect::<Result<Vec<_>, _>>()?,
         // the six gold stones, then the sheep
         prop_textures: ${v}ResCo.prop_cos.iter().map(|co| co.retrieve().unwrap()).collect::<Result<Vec<_>, _>>()?,
+        // by LairPropKind
+        lair_textures: ${v}ResCo.lair_cos.iter().map(|co| co.retrieve().unwrap()).collect::<Result<Vec<_>, _>>()?,
         // the progress bar's [base, fill]
         bar_textures: [
             ${v}ResCo.bar_cos[0].retrieve().unwrap()?,
@@ -146,7 +154,7 @@ cat << EOF
     for ${v}texture in ${!resources}.pawn_textures.iter().flatten() {
         ${v}texture.set_filter(FilterMode::Nearest);
     }
-    for ${v}texture in ${!resources}.building_textures.iter().flatten().chain(${!resources}.prop_textures.iter()) {
+    for ${v}texture in ${!resources}.building_textures.iter().flatten().chain(${!resources}.prop_textures.iter()).chain(${!resources}.lair_textures.iter()) {
         ${v}texture.set_filter(FilterMode::Nearest);
     }
     ${!resources}.grass_texture.set_filter(FilterMode::Nearest);

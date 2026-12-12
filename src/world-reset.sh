@@ -12,7 +12,9 @@ cat << EOF
     // player sees the same layout: player 0 starts at the first spot, player
     // 1 at the second, each spread up to 100 px (World::start). The random
     // numbers (models.sh's SplitMix64 steps) carry on in World::rng, for the
-    // sim's later picks. The pathfinding grid starts from the Map's trees.
+    // sim's later picks. The pathfinding grid starts from the Map's trees
+    // and its lairs' huts, caves and dead trees. The monsters stand at their
+    // lairs, after the players' pawns.
     ${!world}.units.clear();
     ${!world}.buildings.clear();
     ${!world}.props.clear();
@@ -35,6 +37,20 @@ cat << EOF
             for ${v}cy in ${v}row * ${v}per_tile..(${v}row + 1) * ${v}per_tile {
                 for ${v}cx in ${v}col * ${v}per_tile..(${v}col + 1) * ${v}per_tile {
                     if ${v}tile == 'T' && ${v}cx < GRID_W && ${v}cy < GRID_H {
+                        ${!world}.grid.blocked[${v}cy * GRID_W + ${v}cx] = true;
+                    }
+                }
+            }
+        }
+    }
+    // and the lairs' props that block the ground
+    for ${v}lair in ${!map}.lairs.iter() {
+        for (${v}kind, ${v}offset) in ${v}lair.props.iter() {
+            let ${v}block = LAIR_PROP_INFO[*${v}kind as usize].block;
+            let ${v}at = ${v}lair.pos + *${v}offset + ${v}block.point();
+            if ${v}block.w > 0.0 {
+                for ${v}cy in (${v}at.y / CELL) as usize..((${v}at.y + ${v}block.h) / CELL).ceil() as usize {
+                    for ${v}cx in (${v}at.x / CELL) as usize..((${v}at.x + ${v}block.w) / CELL).ceil() as usize {
                         ${!world}.grid.blocked[${v}cy * GRID_W + ${v}cx] = true;
                     }
                 }
@@ -71,6 +87,23 @@ cat << EOF
         ${!world}.start[${v}owner] = ${v}pos;
         ${!world}.units.push(Unit { id: ${!world}.next_id, owner: ${v}owner, pos: ${v}pos, target: ${v}pos, ..NEW_PAWN });
         ${!world}.next_id += 1;
+    }
+
+    // the monsters at their lairs, each facing its lair's middle
+    for ${v}lair in ${!map}.lairs.iter() {
+        for (${v}kind, ${v}offset) in ${v}lair.monsters.iter() {
+            let ${v}pos = ${v}lair.pos + *${v}offset;
+            ${!world}.units.push(Unit {
+                id: ${!world}.next_id,
+                owner: MONSTERS,
+                kind: *${v}kind,
+                pos: ${v}pos,
+                target: ${v}pos,
+                flip: ${v}offset.x > 0.0,
+                ..NEW_PAWN
+            });
+            ${!world}.next_id += 1;
+        }
     }
 
     ${!world}.rng = ${v}rng;

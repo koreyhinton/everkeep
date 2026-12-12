@@ -2,15 +2,17 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units Buildings Props View BuildingTextures PawnTextures PropTextures Tiles TreeTextures Me Light BarTextures
+. ${NSMAP}/bind ${v} Units Buildings Props View BuildingTextures PawnTextures PropTextures Tiles TreeTextures Me Light BarTextures Lairs LairTextures
 
 cat << EOF
 
-    // draw buildings, units, the yards' props and the map's trees back to
+    // draw buildings, units, the yards' props, the lairs' props and the map's trees back to
     // front (by the y of their feet or base, or a tree's tile bottom), in
     // screen space. BuildingTextures is per owner, then [Castle, House1,
     // House2, House3] (BuildingKind::texture_index); PawnTextures is per
-    // owner, then UNIT_SHEETS (unit-sheet.sh picks one, Unit::sheet); PropTextures are the
+    // owner, then UNIT_SHEETS (MONSTER_SHEETS for the monsters, last;
+    // unit-sheet.sh picks one, Unit::sheet); LairTextures are by
+    // LairPropKind; PropTextures are the
     // six gold stones, then the sheep's 6 idle frames of 128 px; TreeTextures
     // are 4 kinds of 8-frame swaying trees, 192 px wide (a yard's tree is
     // Tree3 or Tree4). BarTextures are the progress bar's [base, fill].
@@ -18,6 +20,7 @@ cat << EOF
     let ${v}unit = 1u8;
     let ${v}tree = 2u8;
     let ${v}prop = 3u8;
+    let ${v}lair = 4u8;
     let mut ${v}order: Vec<(f32, u8, usize)> = vec![]; // (y, kind, index)
     // under the fog: a rival building once seen, a rival unit only while the
     // fog cell at its feet is at least half lit (Light, from update-fog.sh)
@@ -43,6 +46,13 @@ cat << EOF
         let ${v}in_sight = ${!light}.get(${v}cell).copied().unwrap_or(0.0) >= 0.5;
         if ${v}u.owner == ${!me} || ${v}in_sight {
             ${v}order.push((${v}u.pos.y, ${v}unit, ${v}i));
+        }
+    }
+    // the lairs' props, like the trees: always there, under the fog, so
+    // they stay in view once explored; index: lair * 256 + prop
+    for (${v}i, ${v}camp) in ${!lairs}.iter().enumerate() {
+        for (${v}j, (_, ${v}offset)) in ${v}camp.props.iter().enumerate() {
+            ${v}order.push((${v}camp.pos.y + ${v}offset.y, ${v}lair, ${v}i * 256 + ${v}j));
         }
     }
     // trees near the screen (a tree's picture reaches past its tile on each
@@ -83,6 +93,22 @@ cat << EOF
                     ..Default::default()
                 },
             );
+        } else if *${v}kind == ${v}lair {
+            let ${v}camp = &${!lairs}[*${v}i / 256];
+            let (${v}prop_kind, ${v}offset) = ${v}camp.props[*${v}i % 256];
+            let ${v}info = &LAIR_PROP_INFO[${v}prop_kind as usize];
+            let ${v}at = ${v}camp.pos + ${v}offset + ${v}info.offset - ${!view};
+            let ${v}frame = ${v}sway % ${v}info.frames as usize;
+            draw_texture_ex(
+                &${!lair_textures}[${v}prop_kind as usize],
+                ${v}at.x,
+                ${v}at.y,
+                WHITE,
+                DrawTextureParams {
+                    source: Some(Rect::new(${v}frame as f32 * ${v}info.size.x, 0.0, ${v}info.size.x, ${v}info.size.y)),
+                    ..Default::default()
+                },
+            );
         } else if *${v}kind == ${v}prop {
             let ${v}p = &${!props}[*${v}i];
             let ${v}frame = (${v}sway + *${v}i * 3) % 8;
@@ -120,14 +146,15 @@ cat << EOF
             }
         } else if *${v}kind == ${v}unit {
             let ${v}unit = &${!units}[*${v}i];
-            // feet sit at (96, 128) in each 192x192 frame. No frame until
+            // feet sit halfway across its square frame and two thirds down
+            // it, at (96, 128) in a 192 px one. No frame until
             // the unit's sprite has animated once, so skip it until then.
             if ${v}unit.frame.w > 0.0 {
                 // its sheet, from unit-sheet.sh: what it's doing, with its tool
                 draw_texture_ex(
-                    &${!pawn_textures}[${v}unit.owner.min(1)][${v}unit.sheet],
-                    ${v}unit.pos.x - 96.0 - ${!view}.x,
-                    ${v}unit.pos.y - 128.0 - ${!view}.y,
+                    &${!pawn_textures}[${v}unit.owner.min(MONSTERS)][${v}unit.sheet],
+                    ${v}unit.pos.x - ${v}unit.frame.w / 2.0 - ${!view}.x,
+                    ${v}unit.pos.y - (${v}unit.frame.h * 2.0 / 3.0).round() - ${!view}.y,
                     WHITE,
                     DrawTextureParams {
                         source: Some(${v}unit.frame),

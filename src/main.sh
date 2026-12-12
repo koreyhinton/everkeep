@@ -158,6 +158,8 @@ export ${v}world_TreeTextures=resources.tree_textures
 export ${v}world_Me=world.me
 export ${v}world_Light=light
 export ${v}world_BarTextures=resources.bar_textures
+export ${v}world_Lairs=DEFAULT_MAP.lairs
+export ${v}world_LairTextures=resources.lair_textures
 export ${v}fog_Units=world.units
 export ${v}fog_Buildings=world.buildings
 export ${v}fog_Me=world.me
@@ -180,6 +182,7 @@ export ${v}minimap_Tiles=DEFAULT_MAP.tiles
 export ${v}minimap_Me=world.me
 export ${v}minimap_Light=light
 export ${v}minimap_FogTexture=fog_texture
+export ${v}minimap_Entrances=DEFAULT_MAP.entrances
 export ${v}drawhud_Units=world.units
 export ${v}drawhud_Buildings=world.buildings
 export ${v}drawhud_Gold=world.gold[world.me]
@@ -255,9 +258,10 @@ cat << EOF
     }
 
     struct Resources {
-        pawn_textures: Vec<Vec<Texture2D>>,     // per owner, then UNIT_SHEETS
+        pawn_textures: Vec<Vec<Texture2D>>,     // per owner, then UNIT_SHEETS (MONSTER_SHEETS for the monsters)
         building_textures: Vec<Vec<Texture2D>>, // per owner, then [Castle, House1-3, Archery, Barracks]
         prop_textures: Vec<Texture2D>,          // gold stones 1-6, then the sheep
+        lair_textures: Vec<Texture2D>,          // by LairPropKind
         bar_textures: [Texture2D; 2],
         paper_texture: Texture2D,
         tree_textures: [Texture2D; 4],
@@ -269,6 +273,7 @@ cat << EOF
         pawn_cos: Vec<Vec<Coroutine<Result<Texture2D, Error>>>>,
         building_cos: Vec<Vec<Coroutine<Result<Texture2D, Error>>>>,
         prop_cos: Vec<Coroutine<Result<Texture2D, Error>>>,
+        lair_cos: Vec<Coroutine<Result<Texture2D, Error>>>,
         bar_cos: [Coroutine<Result<Texture2D, Error>>; 2],
         paper_co: Coroutine<Result<Texture2D, Error>>,
         grass_co: Coroutine<Result<Texture2D, Error>>,
@@ -312,6 +317,12 @@ cat << EOF
         let pawn_animations: Vec<Animation> = UNIT_SHEETS
             .iter()
             .map(|(sheet, frames)| Animation { id: sheet.to_string(), row: 0, frames: *frames, fps: 10.0 })
+            .collect();
+
+        // and one per monster sheet
+        let monster_animations: Vec<Animation> = MONSTER_SHEETS
+            .iter()
+            .map(|(sheet, frames, _)| Animation { id: sheet.to_string(), row: 0, frames: *frames, fps: 10.0 })
             .collect();
 
         // one sprite per unit, by the unit's id (units come and go)
@@ -610,17 +621,22 @@ cat << EOF
                 // (working, carrying, running or idle, with its tool)
                 pawn_sprites.retain(|id, _| world.units.iter().any(|unit| unit.id == *id));
                 for unit in world.units.iter_mut() {
+                    ` ./unit-sheet.sh ${v}sheet_ `
+                    let (animation, frame_size) = if unit.owner == MONSTERS {
+                        (&monster_animations[unit.sheet], MONSTER_SHEETS[unit.sheet].2)
+                    } else {
+                        (&pawn_animations[unit.sheet], 192.0)
+                    };
                     let pawn_sprite = pawn_sprites.entry(unit.id).or_insert_with(|| AnimatedSprite {
-                        w: 192.0,
-                        h: 192.0,
+                        w: frame_size,
+                        h: frame_size,
                         frame: 0,
                         frame_time: 0.0,
-                        animation: &pawn_animations[0],
+                        animation,
                         last_animation_id: String::new(),
                         paint_frame: None,
                     });
-                    ` ./unit-sheet.sh ${v}sheet_ `
-                    pawn_sprite.animation = &pawn_animations[unit.sheet];
+                    pawn_sprite.animation = animation;
                     pawn_sprite.frame_time += t;
                     ` ${ORC_ANIMATE}/snippets/macroquad/animate-sprite.sh ${v}anim_ `
                     ` ./update-unit-frame.sh ${v}frame_ `

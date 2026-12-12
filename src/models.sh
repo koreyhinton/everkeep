@@ -33,9 +33,81 @@ cat << 'EOF'
         // 'T' is a tree (blocks walking and building), anything else grass.
         // Tiles past the world's edge are ignored.
         tiles: &'static [&'static str],
+        // the monsters' camps. Their monsters are there from the start
+        // (world-reset.sh)
+        lairs: &'static [Lair],
+        // the ways into the forest, where monsters come out and players go
+        // in (marked on the minimap)
+        entrances: &'static [Vec2],
         // the offline rival's build order, in order (rival-orders.sh)
         rival_script: &'static [RivalStep],
     }
+
+    // a monsters' camp: what's in it, by how far from its middle
+    struct Lair {
+        pos: Vec2, // its middle, world space
+        monsters: &'static [(UnitKind, Vec2)],
+        props: &'static [(LairPropKind, Vec2)], // by their bottom-center
+    }
+
+    // its index into LAIR_PROP_INFO (kind as usize)
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum LairPropKind {
+        GoblinHut = 0,
+        Cave = 1,
+        DeadTree = 2,
+        SkullSpike = 3,
+        Bones = 4,
+    }
+
+    // what each lair prop is: one entry per LairPropKind, in its order
+    struct LairPropInfo {
+        picture: &'static str, // Enemy Pack/Extra/<picture>.png
+        frames: u32,           // side by side in the picture
+        // a frame's top-left, relative to the prop's bottom-center, and size
+        offset: Vec2,
+        size: Vec2,
+        // the ground it blocks, relative to its bottom-center (none if empty)
+        block: Rect,
+    }
+
+    const LAIR_PROP_INFO: [LairPropInfo; 5] = [
+        LairPropInfo {
+            picture: "Goblin Hut/Goblin Hut",
+            frames: 16,
+            offset: Vec2::new(-96.0, -230.0),
+            size: Vec2::new(192.0, 256.0),
+            block: Rect::new(-64.0, -64.0, 128.0, 64.0),
+        },
+        LairPropInfo {
+            picture: "Cave/Cave_Idle",
+            frames: 8,
+            offset: Vec2::new(-96.0, -170.0),
+            size: Vec2::new(192.0, 192.0),
+            block: Rect::new(-64.0, -64.0, 128.0, 64.0),
+        },
+        LairPropInfo {
+            picture: "Dead Tree/Dead Tree",
+            frames: 1,
+            offset: Vec2::new(-192.0, -290.0),
+            size: Vec2::new(384.0, 320.0),
+            block: Rect::new(-96.0, -96.0, 192.0, 96.0),
+        },
+        LairPropInfo {
+            picture: "Skull decorations/Skull Spike_02",
+            frames: 1,
+            offset: Vec2::new(-32.0, -105.0),
+            size: Vec2::new(64.0, 128.0),
+            block: Rect::new(0.0, 0.0, 0.0, 0.0),
+        },
+        LairPropInfo {
+            picture: "Skull decorations/Bones_01",
+            frames: 1,
+            offset: Vec2::new(-32.0, -48.0),
+            size: Vec2::new(64.0, 64.0),
+            block: Rect::new(0.0, 0.0, 0.0, 0.0),
+        },
+    ];
 
     // a step of the offline rival's build order: from turn on, rival-orders.sh
     // gives the order each turn until it's done (it waits on gold, on what
@@ -78,7 +150,13 @@ cat << 'EOF'
             Vec2::new(500.0, WORLD_H - 300.0),           // bottom-left
             Vec2::new(WORLD_W - 500.0, WORLD_H - 300.0), // bottom-right
         ],
-        // trees along the edges, 2 or 3 deep, clear of the spawn spots
+        // trees along the edges, 2 or 3 deep, clear of the spawn spots, and
+        // the king's forest in the middle: a ring of trees around three
+        // clearings in a row (a lair in each), with a lane in from each
+        // side. It keeps clear of the ground a base needs around every
+        // spawn spot (the rival_script's, wherever its start spreads to):
+        // that leaves rows 15 to 23, and columns 23 to 26 for the north and
+        // south lanes.
         tiles: &[
             "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
             "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
@@ -92,21 +170,21 @@ cat << 'EOF'
             "TT..............................................TT",
             "TTT............................................TTT",
             "TT..............................................TT",
-            "TTT.............................................TT",
-            "TT..............................................TT",
-            "TT.............................................TTT",
-            "TT..............................................TT",
-            "TTT.............................................TT",
-            "TT.............................................TTT",
-            "TT..............................................TT",
+            "TTT....................T..T.....................TT",
+            "TT.....................T..T.....................TT",
+            "TT.....................T..T....................TTT",
+            "TT...........TTTTTTTTTTT..TTTTTTTTTTT...........TT",
+            "TTT........TTTTTTTTTTTT....TTTTTTTTTTTT.........TT",
+            "TT........TTT......T..........T......TTT.......TTT",
+            "TT........TTT......T..........T......TTT........TT",
             "TTT............................................TTT",
             "TT..............................................TT",
-            "TTT.............................................TT",
-            "TT..............................................TT",
-            "TT.............................................TTT",
-            "TT..............................................TT",
-            "TTT.............................................TT",
-            "TT.............................................TTT",
+            "TTT.......TTT......T..........T......TTT........TT",
+            "TT.........TTT.....T..........T.....TTT.........TT",
+            "TT...........TTTTTTTTTTT..TTTTTTTTTTT..........TTT",
+            "TT.....................T..T.....................TT",
+            "TTT....................T..T.....................TT",
+            "TT.....................T..T....................TTT",
             "TT..............................................TT",
             "TTT............................................TTT",
             "TT..............................................TT",
@@ -119,13 +197,65 @@ cat << 'EOF'
             "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
             "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
         ],
+        lairs: &[
+            // the goblins' camp, in the west clearing
+            Lair {
+                pos: Vec2::new(1024.0, 1240.0),
+                monsters: &[
+                    (UnitKind::TorchGoblin, Vec2::new(56.0, -50.0)),
+                    (UnitKind::TorchGoblin, Vec2::new(110.0, 40.0)),
+                    (UnitKind::SpearGoblin, Vec2::new(-40.0, 60.0)),
+                ],
+                props: &[
+                    (LairPropKind::GoblinHut, Vec2::new(-64.0, -56.0)),
+                    (LairPropKind::SkullSpike, Vec2::new(-150.0, -40.0)),
+                    (LairPropKind::Bones, Vec2::new(40.0, 90.0)),
+                ],
+            },
+            // the heart of the forest, around the dead tree
+            Lair {
+                pos: Vec2::new(1600.0, 1260.0),
+                monsters: &[
+                    (UnitKind::Gnoll, Vec2::new(30.0, -10.0)),
+                    (UnitKind::Gnoll, Vec2::new(150.0, -80.0)),
+                    (UnitKind::TorchGoblin, Vec2::new(-30.0, 80.0)),
+                    (UnitKind::SpearGoblin, Vec2::new(210.0, 50.0)),
+                ],
+                props: &[
+                    (LairPropKind::DeadTree, Vec2::new(-160.0, 20.0)),
+                    (LairPropKind::SkullSpike, Vec2::new(-60.0, -100.0)),
+                    (LairPropKind::SkullSpike, Vec2::new(250.0, -100.0)),
+                    (LairPropKind::Bones, Vec2::new(90.0, 40.0)),
+                ],
+            },
+            // the bears' cave, in the east clearing
+            Lair {
+                pos: Vec2::new(2176.0, 1240.0),
+                monsters: &[
+                    (UnitKind::Bear, Vec2::new(-70.0, 40.0)),
+                    (UnitKind::Bear, Vec2::new(80.0, 60.0)),
+                ],
+                props: &[
+                    (LairPropKind::Cave, Vec2::new(0.0, -56.0)),
+                    (LairPropKind::Bones, Vec2::new(130.0, 0.0)),
+                    (LairPropKind::Bones, Vec2::new(10.0, 80.0)),
+                ],
+            },
+        ],
+        entrances: &[
+            Vec2::new(640.0, 1280.0),  // west
+            Vec2::new(2560.0, 1280.0), // east
+            Vec2::new(1600.0, 768.0),  // north
+            Vec2::new(1600.0, 1728.0), // south
+        ],
         // a keep beside its start, a house below it with two villagers (the
         // first free with the house), a second pawn, then (after a minute) a
         // second house and four more villagers (one free), and then a
         // training fieldhouse, a barracks and a warrior. Train steps count
-        // villagers had, free or bought. Turns are 100 ms.
+        // villagers had, free or bought. Turns are 100 ms. (The keep's row is
+        // 10 px down, clear of the edge's trees wherever it starts.)
         rival_script: &[
-            RivalStep { turn: 0, order: RivalOrder::Build(BuildingKind::MainHall, Vec2::new(250.0, 0.0)) },
+            RivalStep { turn: 0, order: RivalOrder::Build(BuildingKind::MainHall, Vec2::new(250.0, 10.0)) },
             RivalStep { turn: 0, order: RivalOrder::Build(BuildingKind::House, Vec2::new(250.0, 330.0)) },
             RivalStep { turn: 0, order: RivalOrder::Train(UnitKind::Villager) },
             RivalStep { turn: 0, order: RivalOrder::Train(UnitKind::Villager) },
@@ -135,8 +265,8 @@ cat << 'EOF'
             RivalStep { turn: 600, order: RivalOrder::Train(UnitKind::Villager) },
             RivalStep { turn: 600, order: RivalOrder::Train(UnitKind::Villager) },
             RivalStep { turn: 600, order: RivalOrder::Train(UnitKind::Villager) },
-            RivalStep { turn: 600, order: RivalOrder::Build(BuildingKind::Fieldhouse, Vec2::new(650.0, 0.0)) },
-            RivalStep { turn: 600, order: RivalOrder::Build(BuildingKind::Barracks, Vec2::new(950.0, 0.0)) },
+            RivalStep { turn: 600, order: RivalOrder::Build(BuildingKind::Fieldhouse, Vec2::new(650.0, 10.0)) },
+            RivalStep { turn: 600, order: RivalOrder::Build(BuildingKind::Barracks, Vec2::new(950.0, 10.0)) },
             RivalStep { turn: 600, order: RivalOrder::Train(UnitKind::Warrior) },
         ],
     };
@@ -295,7 +425,17 @@ cat << 'EOF'
         Pawn,     // the player's builder: selectable, takes orders
         Villager, // works around its house on its own and pays tribute
         Warrior,  // selectable and takes orders like a pawn, but doesn't build
+        // the monsters, owned by MONSTERS: they stand at their lairs (no
+        // fighting yet). In MONSTER_SHEETS's order.
+        TorchGoblin,
+        SpearGoblin,
+        Gnoll,
+        Bear,
     }
+
+    // the monsters' side: the owner of every monster, next to players 0 and
+    // 1. It has no gold, objectives or stats, so it's no index into them.
+    const MONSTERS: usize = 2;
 
     // what each building kind is: one entry per BuildingKind, indexed by
     // kind as usize (MainHall 0, House 1, Fieldhouse 2, Barracks 3), so keep
@@ -481,6 +621,16 @@ cat << 'EOF'
         ("Warrior/Warrior_Run", 6),
     ];
 
+    // the monsters' sprite sheets (Enemy Pack/<name>.png), with their frame
+    // counts and the size of a (square) frame, in UnitKind's order from
+    // TorchGoblin. A monster's Unit::sheet is an index into this.
+    const MONSTER_SHEETS: [(&str, u32, f32); 4] = [
+        ("Torch Goblin/Torch Goblin_Idle", 8, 192.0),
+        ("Spear Goblin/Spear Goblin_Idle", 8, 256.0),
+        ("Gnoll/Gnoll_Idle", 6, 192.0),
+        ("Bear/Bear_Idle", 8, 256.0),
+    ];
+
     // what a HUD button does when clicked
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum HudAction {
@@ -519,7 +669,7 @@ cat << 'EOF'
 
     struct Unit {
         id: u32,
-        owner: usize, // player 0 (blue) or 1 (red)
+        owner: usize, // player 0 (blue) or 1 (red), or MONSTERS
         pos: Vec2,    // feet, world space
         target: Vec2,
         dir: Vec2,
@@ -529,7 +679,7 @@ cat << 'EOF'
         flip: bool,
         running: bool,
         frame: Rect, // source rect in the sprite sheet; zero-sized until animated
-        sheet: usize, // local: the sheet it draws (UNIT_SHEETS), from unit-sheet.sh
+        sheet: usize, // local: the sheet it draws (UNIT_SHEETS, or MONSTER_SHEETS), from unit-sheet.sh
         // the waypoints to walk through before target, from apply-path.sh
         path: Vec<Vec2>,
         repath: bool, // target changed: main.sh finds a new path this turn
@@ -551,7 +701,7 @@ cat << 'EOF'
     //     Unit { id, owner, pos, target: pos, ..NEW_PAWN }
     // A warrior is one with kind: UnitKind::Warrior. Pawns and warriors are
     // selectable and take orders (villagers work on their own); only pawns
-    // build.
+    // build. A monster is one with its kind and owner: MONSTERS.
     const NEW_PAWN: Unit = Unit {
         id: 0,
         owner: 0,

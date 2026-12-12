@@ -146,7 +146,7 @@ fn building(id: u32, owner: usize, kind: BuildingKind, finished: bool) -> Buildi
 // each player's own: villagers living, finished houses, monsters killed, and
 // what everything standing cost (an unfinished house or barracks too, and a
 // warrior), plus
-// VILLAGER_APPRAISAL a villager
+// VILLAGER_APPRAISAL a villager. Monsters are nobody's.
 #[test]
 fn stats_count_each_players_own() {
     let world = World {
@@ -158,6 +158,7 @@ fn stats_count_each_players_own() {
             unit(5, 0, UnitKind::Villager, Some(11)),
             unit(6, 1, UnitKind::Pawn, None),
             unit(7, 1, UnitKind::Warrior, None),
+            unit(8, MONSTERS, UnitKind::Bear, None),
         ],
         buildings: vec![
             building(10, 0, BuildingKind::MainHall, true),

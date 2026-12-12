@@ -22,7 +22,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../src" || exit 1
 v=mn_
 # maps
 export ${v}reset_World=world
-export ${v}reset_Map=DEFAULT_MAP
+export ${v}reset_Map=map
 export ${v}reset_Seed=seed
 export ${v}canapply_Kind=*site_kind
 export ${v}canapply_Pos=site_pos
@@ -109,7 +109,26 @@ fn screen_height() -> f32 {
     600.0
 }
 
+// the default map with nothing in the middle: trees along the edges, no
+// forest and no monsters. For tests about the game's rules, which shouldn't
+// depend on how a map is laid out.
+const OPEN_ROWS: [&str; 38] = {
+    let mut rows = ["TT..............................................TT"; 38];
+    rows[0] = "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT";
+    rows[1] = rows[0];
+    rows[36] = rows[0];
+    rows[37] = rows[0];
+    rows
+};
+const OPEN_GROUND: Map = Map { tiles: &OPEN_ROWS, lairs: &[], entrances: &[], ..DEFAULT_MAP };
+
+// a new game on open ground
 fn new_world(seed: u64) -> World {
+    new_world_on(&OPEN_GROUND, seed)
+}
+
+// a new game on this map
+fn new_world_on(map: &Map, seed: u64) -> World {
     let mut world = NEW_WORLD;
     ` ./world-reset.sh ${v}reset_ `
     world
@@ -1449,7 +1468,7 @@ fn the_rival_puts_its_keep_beside_its_start_toward_the_middle() {
         run_rival(&mut world, DEFAULT_MAP.rival_script, 0, 1);
         let hall = world.buildings.iter().find(|building| building.owner == 1).expect("the rival placed no keep");
         assert_eq!(hall.kind, BuildingKind::MainHall);
-        assert_eq!(hall.pos, rival_spot(&world, vec2(250.0, 0.0)), "seed {seed}: the keep isn't toward the middle");
+        assert_eq!(hall.pos, rival_spot(&world, vec2(250.0, 10.0)), "seed {seed}: the keep isn't toward the middle");
         assert_eq!(world.gold[1], START_GOLD - HALL_COST, "the rival's keep wasn't paid for");
         let pawn = world.units.iter().find(|unit| unit.owner == 1).unwrap();
         assert_eq!(pawn.builds, Some(hall.id), "the rival's pawn wasn't sent to build its keep");
@@ -1563,7 +1582,7 @@ fn the_rival_counts_what_its_training() {
 #[test]
 fn the_maps_rival_script_plays_out() {
     let play = |seed: u64| {
-        let mut world = new_world(seed);
+        let mut world = new_world_on(&DEFAULT_MAP, seed);
         let mut turn = 0;
         let done = |world: &World| {
             let count = |kind: BuildingKind| world.buildings.iter().filter(|building| {
@@ -1615,15 +1634,119 @@ fn move_unit(id: u32, to: Vec2) -> BTreeMap<u32, [Vec<Command>; 2]> {
 
 #[test]
 fn the_grid_has_the_maps_trees() {
-    let world = new_world(3);
+    // (without its lairs, whose props block the ground too)
+    let map = Map { lairs: &[], ..DEFAULT_MAP };
+    let world = new_world_on(&map, 3);
     assert_eq!((world.grid.w, world.grid.h), (GRID_W, GRID_H));
-    for (row, line) in DEFAULT_MAP.tiles.iter().enumerate() {
+    for (row, line) in map.tiles.iter().enumerate() {
         for (col, tile) in line.chars().enumerate() {
             let center = vec2((col as f32 + 0.5) * TILE, (row as f32 + 0.5) * TILE);
             if center.y < WORLD_H {
                 assert_eq!(blocked_at(&world, center), tile == 'T', "tile ({col}, {row}) is '{tile}'");
             }
         }
+    }
+}
+
+// ---- the king's forest ----
+
+// where a map's lairs' monsters and props stand, world space
+fn lair_spots<T: Copy + 'static>(lairs: &[Lair], of: impl Fn(&Lair) -> &'static [(T, Vec2)]) -> Vec<(T, Vec2)> {
+    lairs.iter().flat_map(|lair| of(lair).iter().map(|(kind, offset)| (*kind, lair.pos + *offset)).collect::<Vec<_>>()).collect()
+}
+
+// the cells reachable from a point, stepping to the sides (not diagonally)
+fn reachable(world: &World, from: Vec2) -> Vec<bool> {
+    let mut seen = vec![false; GRID_W * GRID_H];
+    let mut todo = vec![((from.x / CELL) as usize, (from.y / CELL) as usize)];
+    while let Some((cx, cy)) = todo.pop() {
+        let open = cx < GRID_W && cy < GRID_H && !world.grid.blocked[cy * GRID_W + cx] && !seen[cy * GRID_W + cx];
+        if open {
+            seen[cy * GRID_W + cx] = true;
+            todo.extend([(cx + 1, cy), (cx.wrapping_sub(1), cy), (cx, cy + 1), (cx, cy.wrapping_sub(1))]);
+        }
+    }
+    seen
+}
+
+fn cell_of(pos: Vec2) -> usize {
+    (pos.y / CELL) as usize * GRID_W + (pos.x / CELL) as usize
+}
+
+// the map's monsters are there from the start, theirs alone, on open ground,
+// and stay put
+#[test]
+fn monsters_stand_at_their_lairs() {
+    let mut world = new_world_on(&DEFAULT_MAP, 4);
+    let expected = lair_spots(DEFAULT_MAP.lairs, |lair| lair.monsters);
+    assert!(!expected.is_empty(), "the default map has no monsters");
+    let monsters = |world: &World| -> Vec<(UnitKind, Vec2)> {
+        world.units.iter().filter(|unit| unit.owner == MONSTERS).map(|unit| (unit.kind, unit.pos)).collect()
+    };
+    assert_eq!(monsters(&world), expected);
+    for (kind, pos) in &expected {
+        assert!(!blocked_at(&world, *pos), "the {kind:?} at {pos:?} stands in a tree or a lair's prop");
+    }
+    let mut ids: Vec<u32> = world.units.iter().map(|unit| unit.id).collect();
+    ids.dedup();
+    assert_eq!(ids, (0..world.next_id).collect::<Vec<u32>>(), "units share ids, or the next one is taken");
+    run_turns(&mut world, BTreeMap::new(), 50);
+    assert_eq!(monsters(&world), expected, "monsters wandered off");
+}
+
+#[test]
+fn a_lairs_hut_cave_and_dead_tree_block_the_ground() {
+    let world = new_world_on(&DEFAULT_MAP, 4);
+    for (kind, pos) in lair_spots(DEFAULT_MAP.lairs, |lair| lair.props) {
+        let blocks = matches!(kind, LairPropKind::GoblinHut | LairPropKind::Cave | LairPropKind::DeadTree);
+        assert_eq!(blocked_at(&world, pos - vec2(0.0, 8.0)), blocks, "the {kind:?} at {pos:?}");
+    }
+}
+
+// The forest keeps clear of the ground the rival builds on, wherever it
+// starts: every Build step of its script, from every spawn spot, however far
+// the start spreads (world-reset.sh's 100 px each way). A player starts at
+// the same spots, so it keeps the same room for them.
+#[test]
+fn the_forest_leaves_every_start_room_for_the_rivals_base() {
+    let world = new_world_on(&DEFAULT_MAP, 4);
+    for spawn in DEFAULT_MAP.spawns {
+        for spread in (0..11 * 11).map(|i| vec2((i % 11) as f32 * 20.0 - 100.0, (i / 11) as f32 * 20.0 - 100.0)) {
+            let start = *spawn + spread;
+            let flip = vec2(if start.x > WORLD_W / 2.0 { -1.0 } else { 1.0 }, if start.y > WORLD_H / 2.0 { -1.0 } else { 1.0 });
+            for step in DEFAULT_MAP.rival_script {
+                if let RivalOrder::Build(kind, offset) = step.order {
+                    let at = start + offset * flip + BUILDING_INFO[kind as usize].clearance.point();
+                    let size = BUILDING_INFO[kind as usize].clearance.size();
+                    let clear = ((at.y / CELL) as usize..((at.y + size.y) / CELL).ceil() as usize)
+                        .all(|cy| ((at.x / CELL) as usize..((at.x + size.x) / CELL).ceil() as usize).all(|cx| !world.grid.blocked[cy * GRID_W + cx]));
+                    assert!(clear, "started at {start:?}, the rival's {kind:?} has something in its way");
+                }
+            }
+        }
+    }
+}
+
+// every lair can be walked to from every spawn spot, but only through the
+// map's entrances
+#[test]
+fn the_forests_entrances_are_the_only_ways_in() {
+    let mut world = new_world_on(&DEFAULT_MAP, 4);
+    let monsters = lair_spots(DEFAULT_MAP.lairs, |lair| lair.monsters);
+    for spawn in DEFAULT_MAP.spawns {
+        let open = reachable(&world, *spawn);
+        assert!(monsters.iter().all(|(_, pos)| open[cell_of(*pos)]), "a lair can't be reached from {spawn:?}");
+        assert!(DEFAULT_MAP.entrances.iter().all(|pos| open[cell_of(*pos)]), "an entrance can't be reached from {spawn:?}");
+    }
+    // each entrance is a gap of 2 tiles: closed off, the lairs are shut in
+    for entrance in DEFAULT_MAP.entrances {
+        for i in 0..16 {
+            world.grid.blocked[cell_of(*entrance + vec2((i % 4) as f32 - 1.5, (i / 4) as f32 - 1.5) * CELL)] = true;
+        }
+    }
+    for spawn in DEFAULT_MAP.spawns {
+        let open = reachable(&world, *spawn);
+        assert!(monsters.iter().all(|(_, pos)| !open[cell_of(*pos)]), "there's another way into the forest from {spawn:?}");
     }
 }
 

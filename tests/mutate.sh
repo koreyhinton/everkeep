@@ -536,6 +536,42 @@ mutant bug "trees ignore the view" src/draw-world.sh \
 mutant bug "the minimap leaves out trees" src/draw-minimap.sh \
     "s/if \${v}tile == 'T' \&\& \${v}x < WORLD_W/if false \&\& \${v}x < WORLD_W/"
 
+# ---- the king's forest ----
+mutant bug "the lairs are empty" src/world-reset.sh \
+    's/in \${v}lair\.monsters\.iter() {/in ${v}lair.monsters.iter().take(0) {/'
+mutant bug "monsters belong to the rival" src/world-reset.sh \
+    's/owner: MONSTERS,/owner: 1,/'
+mutant bug "monsters share an id" src/world-reset.sh \
+    's/^                id: \${!world}\.next_id,$/                id: 2,/'
+mutant bug "a lair's props don't block the ground" src/world-reset.sh \
+    's/if \${v}block\.w > 0\.0 {/if false {/'
+mutant bug "the rival's keep can land on the edge's trees" src/models.sh \
+    's/MainHall, Vec2::new(250\.0, 10\.0)/MainHall, Vec2::new(250.0, 0.0)/' lockstep
+mutant bug "the forest grows where the rival builds" src/models.sh \
+    's/"TTT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.T\.\.T\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TT",/"TTT.......TTTTTTTTTTTTTT..T.....................TT",/' lockstep
+mutant bug "there's another gap in the forest" src/models.sh \
+    's/"TT\.\.\.\.\.\.\.\.\.\.\.TTTTTTTTTTT\.\.TTTTTTTTTTT\.\.\.\.\.\.\.\.\.\.\.TT",/"TT...........TT..TTTTTTT..TTTTTTTTTTT...........TT",/; s/"TTT\.\.\.\.\.\.\.\.TTTTTTTTTTTT\.\.\.\.TTTTTTTTTTTT\.\.\.\.\.\.\.\.\.TT",/"TTT........TTTT..TTTTTT....TTTTTTTTTTTT.........TT",/' lockstep
+mutant bug "monsters count for the rival's city" src/count-stats.sh \
+    's/UnitKind::Bear => {}/UnitKind::Bear => ${!stats}[${v}owner].city_value += PAWN_COST,/'
+mutant bug "monsters draw the pawn's sheets" src/unit-sheet.sh \
+    's/if \${!unit}\.owner == MONSTERS {/if false {/'
+mutant bug "a monster draws the goblin's sheet" src/unit-sheet.sh \
+    's/\${!unit}\.kind as usize - UnitKind::TorchGoblin as usize/0/'
+mutant bug "a big monster's feet are off the ground" src/draw-world.sh \
+    's/(\${v}unit\.frame\.h \* 2\.0 \/ 3\.0)\.round()/128.0/'
+mutant bug "monsters are drawn as the rival's units" src/draw-world.sh \
+    's/unit\.owner\.min(MONSTERS)/unit.owner.min(1)/' draw_unit
+mutant bug "lairs' props aren't drawn" src/draw-world.sh \
+    's/in \${v}camp\.props\.iter()\.enumerate() {/in ${v}camp.props.iter().enumerate().take(0) {/'
+mutant bug "lairs' props ignore the view" src/draw-world.sh \
+    's/\${v}info\.offset - \${!view};/${v}info.offset;/'
+mutant bug "lairs' props aren't drawn back to front" src/draw-world.sh \
+    's/(\${v}camp\.pos\.y + \${v}offset\.y, \${v}lair,/(WORLD_H, ${v}lair,/'
+mutant bug "monsters are red on the minimap" src/draw-minimap.sh \
+    's/unit\.owner\.min(MONSTERS)/unit.owner.min(1)/'
+mutant bug "the minimap doesn't mark the forest's entrances" src/draw-minimap.sh \
+    's/in \${!entrances}\.iter() {/in ${!entrances}.iter().take(0) {/'
+
 # ---- fog of war ----
 mutant bug "the objective ignores halls' sight" src/update-objectives.sh \
     's/if \${v}building\.owner == \${v}player {/if false {/'
@@ -570,7 +606,7 @@ mutant bug "selection rects ignore the view" src/draw-world.sh \
 mutant bug "running units draw the idle sheet" src/unit-sheet.sh \
     's/^        \${!unit}\.running as usize$/        0/' draw_unit
 mutant bug "every unit draws in blue" src/draw-world.sh \
-    's/pawn_textures}\[\${v}unit\.owner\.min(1)\]/pawn_textures}[0]/'
+    's/pawn_textures}\[\${v}unit\.owner\.min(MONSTERS)\]/pawn_textures}[0]/'
 mutant bug "units ignore flip" src/draw-world.sh \
     's/flip_x: \${v}unit\.flip,/flip_x: false,/'
 mutant bug "a unit never takes its sprite's frame" src/update-unit-frame.sh \

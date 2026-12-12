@@ -6,7 +6,8 @@ v=$1
 
 cat << EOF
 
-    // the sheet the Unit draws (Unit::sheet, an index into UNIT_SHEETS): a
+    // the sheet the Unit draws (Unit::sheet, an index into UNIT_SHEETS, or
+    // into MONSTER_SHEETS for a monster, which only stands). A
     // warrior runs or stands. A pawn or villager working uses its tool (a
     // builder hammers); carrying, it holds its load; otherwise it runs or
     // stands, holding its tool if it has one
@@ -16,7 +17,9 @@ cat << EOF
         Tool::Axe => 1,     // wood
         _ => 2,             // meat
     };
-    ${!unit}.sheet = if ${!unit}.kind == UnitKind::Warrior {
+    ${!unit}.sheet = if ${!unit}.owner == MONSTERS {
+        ${!unit}.kind as usize - UnitKind::TorchGoblin as usize
+    } else if ${!unit}.kind == UnitKind::Warrior {
         20 + ${!unit}.running as usize
     } else if ${!unit}.working {
         match ${!unit}.tool {

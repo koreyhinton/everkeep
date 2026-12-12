@@ -21,6 +21,8 @@ cat << EOF
             }
             UnitKind::Warrior => ${!stats}[${v}owner].city_value += WARRIOR_COST,
             UnitKind::Pawn => ${!stats}[${v}owner].city_value += PAWN_COST,
+            // the monsters are nobody's
+            UnitKind::TorchGoblin | UnitKind::SpearGoblin | UnitKind::Gnoll | UnitKind::Bear => {}
         }
     }
     for ${v}building in ${!buildings}.iter() {

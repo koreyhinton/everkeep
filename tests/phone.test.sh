@@ -205,14 +205,14 @@ fn hall() -> Building {
 
 // ---- tests ----
 
-// with a pawn selected the HUD has the most buttons (the four Build buttons
+// with a pawn selected the HUD has the most buttons (the five Build buttons
 // and Move, in three rows); placing and moving add a hint line
 #[test]
 fn the_hud_fits_a_phone_with_a_pawn_selected() {
     for size in PHONES {
         let mut world = World { units: vec![pawn()], buildings: vec![hall()], ..NEW_WORLD };
         let frame = overlays(&world, size);
-        assert_eq!(frame.buttons.len(), 5, "a pawn should show the four Build buttons and Move");
+        assert_eq!(frame.buttons.len(), 6, "a pawn should show the five Build buttons and Move");
         assert_hud_fits(&frame, size, "a pawn");
         world.placing = Some(BuildingKind::House);
         assert_hud_fits(&overlays(&world, size), size, "placing");
@@ -237,6 +237,19 @@ fn the_hud_fits_a_phone_with_a_house_selected() {
         };
         let world = World { buildings: vec![hall(), house], ..NEW_WORLD };
         assert_hud_fits(&overlays(&world, size), size, "a house");
+    }
+}
+
+// a hall has the longest upgrade labels, beside Train Pawn and Sell
+#[test]
+fn the_hud_fits_a_phone_with_a_hall_selected() {
+    for size in PHONES {
+        for (level, upgrading) in [(0, 0), (1, 0), (1, 5)] {
+            let world = World { buildings: vec![Building { selected: true, level, upgrading, ..hall() }], ..NEW_WORLD };
+            let frame = overlays(&world, size);
+            assert_eq!(frame.buttons.len(), 3, "a hall should show Train Pawn, its upgrade and Sell");
+            assert_hud_fits(&frame, size, "a hall");
+        }
     }
 }
 

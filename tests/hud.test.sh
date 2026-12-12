@@ -462,9 +462,12 @@ fn a_barracks_trains_warriors() {
     assert!(!has_button(&look(&mut world), "Train Warrior"), "Train Warrior shows on a barracks still going up");
 }
 
-// a selected fieldhouse offers only Sell (it trains nothing yet)
+// a selected fieldhouse offers its upgrade and Sell (it trains nothing). The
+// upgrade is greyed out without the gold, and neither can be pressed while
+// it's under way; once it's done there's no more, and the HUD's name for the
+// fieldhouse changes.
 #[test]
-fn a_fieldhouse_offers_only_sell() {
+fn a_fieldhouse_offers_its_upgrade() {
     let mut world = new_world();
     let mut fieldhouse = my_barracks(7);
     fieldhouse.kind = BuildingKind::Fieldhouse;
@@ -474,6 +477,63 @@ fn a_fieldhouse_offers_only_sell() {
     assert!(texts(&draws).iter().any(|text| text == "Training Fieldhouse"), "the HUD doesn't name the fieldhouse: {:?}", texts(&draws));
     assert!(has_button(&draws, "Sell"), "no Sell for a fieldhouse");
     assert!(!has_button(&draws, "Train Warrior") && !has_button(&draws, "Train Pawn"), "a fieldhouse offers training");
+    assert!(enabled(&draws, "Upgrade Fieldhouse"), "Upgrade Fieldhouse is greyed out");
+    let upgrade = button(&draws, "Upgrade Fieldhouse");
+    click(&mut world, upgrade);
+    assert_eq!(world.outbox, vec![Command::Upgrade { building: 7 }], "Upgrade Fieldhouse didn't order the upgrade");
+    world.gold[0] = FIELDHOUSE_UPGRADE_COST - 1;
+    assert!(!enabled(&look(&mut world), "Upgrade Fieldhouse"), "the upgrade isn't greyed out without the gold");
+    world.gold[0] = START_GOLD;
+
+    world.buildings[0].upgrading = 5;
+    let draws = look(&mut world);
+    assert!(!enabled(&draws, "Upgrade Fieldhouse"), "the upgrade isn't greyed out while it's under way");
+    assert!(!enabled(&draws, "Sell"), "Sell isn't greyed out while upgrading");
+    assert!(texts(&draws).iter().any(|text| text == "Training Fieldhouse (upgrading)"), "the HUD doesn't say it's upgrading: {:?}", texts(&draws));
+
+    world.buildings[0].upgrading = 0;
+    world.buildings[0].level = 1;
+    let draws = look(&mut world);
+    assert!(!has_button(&draws, "Upgrade Fieldhouse"), "an upgraded fieldhouse offers another upgrade");
+    assert!(texts(&draws).iter().any(|text| text == "Upgraded Fieldhouse"), "the HUD doesn't name the upgraded fieldhouse: {:?}", texts(&draws));
+
+    world.buildings[0].level = 0;
+    world.buildings[0].built = 0;
+    assert!(!has_button(&look(&mut world), "Upgrade Fieldhouse"), "a fieldhouse still going up offers its upgrade");
+}
+
+// a hall's levels and a tower's archer are greyed out until this player has
+// an upgraded fieldhouse, and a hall trains no pawns while it upgrades
+#[test]
+fn archers_wait_for_an_upgraded_fieldhouse() {
+    let mut world = new_world();
+    world.gold[0] = 5000;
+    let mut tower = my_hall(3);
+    tower.kind = BuildingKind::Tower;
+    let mut fieldhouse = my_hall(4);
+    fieldhouse.kind = BuildingKind::Fieldhouse;
+    fieldhouse.selected = false;
+    world.buildings = vec![my_hall(2), tower, fieldhouse];
+    for (selected, label) in [(0, "Upgrade to Level 2"), (1, "Man Tower")] {
+        world.buildings[0].selected = selected == 0;
+        world.buildings[1].selected = selected == 1;
+        world.buildings[2].level = 0;
+        assert!(!enabled(&look(&mut world), label), "{label} isn't greyed out without an upgraded fieldhouse");
+        world.buildings[2].level = 1;
+        world.buildings[2].owner = 1;
+        assert!(!enabled(&look(&mut world), label), "the rival's fieldhouse let this player {label}");
+        world.buildings[2].owner = 0;
+        assert!(enabled(&look(&mut world), label), "{label} is greyed out with an upgraded fieldhouse");
+    }
+    world.buildings[0].selected = true;
+    world.buildings[1].selected = false;
+    world.buildings[0].upgrading = 5;
+    assert!(!enabled(&look(&mut world), "Train Pawn"), "Train Pawn isn't greyed out while the hall upgrades");
+    world.buildings[0].upgrading = 0;
+    world.buildings[0].level = 1;
+    let draws = look(&mut world);
+    assert!(enabled(&draws, "Upgrade to Level 3"), "a level 2 hall doesn't offer level 3");
+    assert!(texts(&draws).iter().any(|text| text == "Main Hall Lvl 2"), "the HUD doesn't show the hall's level: {:?}", texts(&draws));
 }
 
 // warriors take Move but can't build: with only warriors selected there are
@@ -495,18 +555,18 @@ fn warriors_move_but_dont_build() {
     assert!(texts(&draws).iter().any(|text| text == "3 Units"), "the HUD doesn't count a mixed selection: {:?}", texts(&draws));
 }
 
-// with a pawn selected, all four Build buttons and Move show, in three rows
+// with a pawn selected, all five Build buttons and Move show, in three rows
 // inside the HUD, none overlapping
 #[test]
 fn a_pawn_gets_every_build_button() {
     let mut world = new_world();
     world.units[0].selected = true;
     let draws = look(&mut world);
-    for label in ["Build Main Hall", "Build Village House", "Build Fieldhouse", "Build Barracks", "Move"] {
+    for label in ["Build Main Hall", "Build Village House", "Build Fieldhouse", "Build Barracks", "Build Tower", "Move"] {
         assert!(has_button(&draws, label), "no {label} with a pawn selected");
     }
     let rects: Vec<Rect> = draws.iter().filter(|draw| draw.kind == "rect" && draw.rect.y >= SCREEN_H - HUD_H && draw.rect.w < SCREEN_W).map(|draw| draw.rect).collect();
-    assert_eq!(rects.len(), 5, "expected five buttons: {rects:?}");
+    assert_eq!(rects.len(), 6, "expected six buttons: {rects:?}");
     for (i, rect) in rects.iter().enumerate() {
         assert!(rect.y >= SCREEN_H - HUD_H && rect.bottom() <= SCREEN_H, "{rect:?} isn't inside the HUD");
         for other in rects[i + 1..].iter() {

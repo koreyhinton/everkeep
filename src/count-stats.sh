@@ -9,7 +9,8 @@ cat << EOF
     // each player's end-game statistics (Stats, per player), from the sim's
     // state: villagers protected (living), houses protected (standing and
     // finished), monsters killed, and the city's value: what everything
-    // still standing cost, buildings (finished or not) and units, plus
+    // still standing cost, buildings (finished or not, and their finished
+    // upgrades) and units, plus
     // VILLAGER_APPRAISAL a villager
     ${!stats} = [Stats::default(); 2];
     for ${v}unit in ${!units}.iter() {
@@ -32,6 +33,7 @@ cat << EOF
             ${!stats}[${v}owner].houses += 1;
         }
         ${!stats}[${v}owner].city_value += ${v}info.cost;
+        ${!stats}[${v}owner].city_value += ${v}info.upgrades[..${v}building.level].iter().map(|upgrade| upgrade.cost).sum::<u32>();
     }
     for ${v}player in 0..2 {
         ${!stats}[${v}player].monsters_killed = ${!monsters_killed}[${v}player];

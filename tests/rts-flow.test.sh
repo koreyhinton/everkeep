@@ -504,12 +504,12 @@ fn lair_names() -> [String; 5] {
     ["hut", "cave", "dead_tree", "spike", "bones"].map(String::from)
 }
 
-// building textures per owner, [Castle, House1-3, Archery, Barracks], as
+// building textures per owner, [Castle, House1-3, Archery, Barracks, Tower], as
 // "hall", "house1", ...
-fn building_names() -> [[String; 6]; 2] {
+fn building_names() -> [[String; 7]; 2] {
     [
-        ["hall", "house1", "house2", "house3", "fieldhouse", "barracks"].map(String::from),
-        ["red_hall", "red_house1", "red_house2", "red_house3", "red_fieldhouse", "red_barracks"].map(String::from),
+        ["hall", "house1", "house2", "house3", "fieldhouse", "barracks", "tower"].map(String::from),
+        ["red_hall", "red_house1", "red_house2", "red_house3", "red_fieldhouse", "red_barracks", "red_tower"].map(String::from),
     ]
 }
 
@@ -1630,6 +1630,11 @@ fn a_progress_bar_shows_while_building_or_training() {
     assert!(!bars(&frame(&mut world, hover((0.0, 0.0)))).is_empty(), "no bar while training");
 
     world.buildings[0].training = 0;
+    // a quarter of the way through its first upgrade
+    world.buildings[0].upgrading = HALL_2_TICKS * 3 / 4;
+    let fill = bars(&frame(&mut world, hover((0.0, 0.0)))).into_iter().find(|draw| draw.texture == "bar_fill").expect("no bar while upgrading");
+    assert!((fill.rect.w - quarter).abs() < 1.0, "the upgrade's fill is {} wide, not a quarter ({quarter})", fill.rect.w);
+    world.buildings[0].upgrading = 0;
     // a quarter of the way down a take-down longer than its sell_ticks (as a
     // house with villagers has): the bar is over the whole take-down
     world.buildings[0].selling = HALL_BUILD_TICKS * 3 / 4;

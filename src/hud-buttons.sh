@@ -18,8 +18,11 @@ cat << EOF
     // - a finished barracks of theirs: Train Warrior
     // - a finished house of theirs: Buy Villager, greyed out once it holds
     //   HOUSE_VILLAGERS
+    // - a finished building of theirs with an upgrade left: that upgrade,
+    //   greyed out until they have what it needs (a manned tower needs an
+    //   upgraded fieldhouse)
     // - any building of theirs (and no units): Sell, greyed out while it's
-    //   training; while it's coming down, Cancel Sell instead
+    //   training or upgrading; while it's coming down, Cancel Sell instead
     // A button is also greyed out without the gold, while placing, or while
     // its building is busy (or coming down). They stack up from the HUD's
     // bottom-right corner, two to a column (three, shorter, when there are
@@ -63,7 +66,7 @@ cat << EOF
             ${v}wanted.push((
                 "Train Pawn",
                 HudAction::TrainPawn(${v}hall.id),
-                ${!gold} >= PAWN_COST && ${v}hall.training == 0 && ${v}hall.selling == 0,
+                ${!gold} >= PAWN_COST && ${v}hall.training == 0 && ${v}hall.upgrading == 0 && ${v}hall.selling == 0,
             ));
         }
         if let Some(${v}barracks) = ${v}barracks {
@@ -82,10 +85,23 @@ cat << EOF
             ));
         }
         if let Some(${v}sold) = ${!buildings}.iter().find(|building| building.selected && building.owner == ${!me}) {
+            let ${v}info = &BUILDING_INFO[${v}sold.kind as usize];
+            if let Some(${v}next) = ${v}info.upgrades.get(${v}sold.level).filter(|_| ${v}sold.built >= ${v}info.build_ticks) {
+                let ${v}needs_met = ${v}next.needs.is_none_or(|(${v}kind, ${v}level)| {
+                    ${!buildings}.iter().any(|building| {
+                        building.kind == ${v}kind
+                            && building.owner == ${!me}
+                            && building.built >= BUILDING_INFO[building.kind as usize].build_ticks
+                            && building.level >= ${v}level
+                    })
+                });
+                let ${v}idle = ${v}sold.training == 0 && ${v}sold.upgrading == 0 && ${v}sold.selling == 0;
+                ${v}wanted.push((${v}next.label, HudAction::Upgrade(${v}sold.id), ${!gold} >= ${v}next.cost && ${v}idle && ${v}needs_met));
+            }
             if ${v}sold.selling > 0 {
                 ${v}wanted.push(("Cancel Sell", HudAction::CancelSell(${v}sold.id), true));
             } else {
-                ${v}wanted.push(("Sell", HudAction::Sell(${v}sold.id), ${v}sold.training == 0));
+                ${v}wanted.push(("Sell", HudAction::Sell(${v}sold.id), ${v}sold.training == 0 && ${v}sold.upgrading == 0));
             }
         }
     }

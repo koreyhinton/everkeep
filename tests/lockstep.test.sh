@@ -112,12 +112,12 @@ fn screen_height() -> f32 {
 // the default map with nothing in the middle: trees along the edges, no
 // forest and no monsters. For tests about the game's rules, which shouldn't
 // depend on how a map is laid out.
-const OPEN_ROWS: [&str; 38] = {
-    let mut rows = ["TT..............................................TT"; 38];
-    rows[0] = "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT";
+const OPEN_ROWS: [&str; 48] = {
+    let mut rows = ["TT............................................................TT"; 48];
+    rows[0] = "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT";
     rows[1] = rows[0];
-    rows[36] = rows[0];
-    rows[37] = rows[0];
+    rows[46] = rows[0];
+    rows[47] = rows[0];
     rows
 };
 const OPEN_GROUND: Map = Map { tiles: &OPEN_ROWS, lairs: &[], entrances: &[], ..DEFAULT_MAP };
@@ -465,7 +465,7 @@ fn walking_to_the_rival_hall_completes_the_objective() {
     // a few turns in, the pawn is still on its way
     run_turns(&mut world, confirmed, 5);
     assert_eq!(world.objectives[0] & OBJ_FIND_RIVAL_HALL, 0, "found the hall before getting near it");
-    run_turns(&mut world, BTreeMap::new(), 150);
+    run_turns(&mut world, BTreeMap::new(), 250);
     assert_eq!(world.units[0].pos, world.units[0].target, "the pawn didn't arrive");
     assert_ne!(world.objectives[0] & OBJ_FIND_RIVAL_HALL, 0, "walking to the rival hall didn't find it");
     assert_eq!(world.objectives[1] & OBJ_FIND_RIVAL_HALL, 0, "the rival found its own hall");
@@ -743,6 +743,12 @@ fn the_checksum_covers_building_and_training() {
     let mut changed = rival_hall_world(7);
     changed.buildings[0].training = 3;
     assert_ne!(checksum_of(&changed), before, "a building's training isn't in the checksum");
+    let mut changed = rival_hall_world(7);
+    changed.buildings[0].level = 1;
+    assert_ne!(checksum_of(&changed), before, "a building's level isn't in the checksum");
+    let mut changed = rival_hall_world(7);
+    changed.buildings[0].upgrading = 3;
+    assert_ne!(checksum_of(&changed), before, "a building's upgrade isn't in the checksum");
     let mut changed = rival_hall_world(7);
     changed.units[0].builds = Some(1);
     assert_ne!(checksum_of(&changed), before, "a unit's building isn't in the checksum");
@@ -1380,7 +1386,7 @@ fn a_barracks_trains_a_warrior() {
     assert!(distance < 200.0, "the warrior is {distance} px from the barracks, not alongside it");
 }
 
-// a fieldhouse trains nothing (until its upgrade), even if it's told to
+// a fieldhouse trains nothing (its upgrade's archer isn't a unit), even if it's told to
 #[test]
 fn a_fieldhouse_trains_nothing() {
     let mut world = rival_hall_world(7);
@@ -1440,6 +1446,149 @@ fn the_warrior_path_completes_its_objectives() {
     assert_eq!(world.objectives[1] & path, 0, "the rival got player 0's warrior path");
 }
 
+// ---- archers and towers ----
+
+fn building(world: &mut World, id: u32) -> &mut Building {
+    world.buildings.iter_mut().find(|building| building.id == id).unwrap()
+}
+
+fn upgrade(building: u32) -> BTreeMap<u32, [Vec<Command>; 2]> {
+    orders(vec![Command::Upgrade { building }])
+}
+
+// the turns an upgrade of this many ticks takes, and one more
+fn turns_for(ticks: u32) -> u32 {
+    ticks / TICKS_PER_TURN + 1
+}
+
+#[test]
+fn a_tower_needs_a_finished_main_hall() {
+    let mut world = rival_hall_world(7);
+    let towers = |world: &World| world.buildings.iter().filter(|building| building.kind == BuildingKind::Tower).count();
+    run_turns(&mut world, orders(vec![place_kind(BuildingKind::Tower, 1600, 1200, &[0])]), 1);
+    assert_eq!(towers(&world), 0, "a tower went up without a hall");
+    finished_hall(&mut world, 0, vec2(1000.0, 1200.0));
+    run_turns(&mut world, orders(vec![place_kind(BuildingKind::Tower, 1600, 1200, &[0])]), 1);
+    assert_eq!(towers(&world), 1, "a tower didn't go up with a finished hall");
+    assert_eq!(world.gold[0], START_GOLD - TOWER_COST, "the tower wasn't paid for");
+}
+
+// an upgrade is paid for once, takes its ticks, and puts the building a
+// level up; there's no more after the last one
+#[test]
+fn a_fieldhouse_upgrades_once() {
+    let mut world = rival_hall_world(7);
+    world.gold[0] = 5000;
+    let fieldhouse = finished(&mut world, 0, BuildingKind::Fieldhouse, vec2(1600.0, 1200.0));
+    let mut up_at: Option<u32> = None;
+    let mut tick = 0;
+    let twice = orders(vec![Command::Upgrade { building: fieldhouse }, Command::Upgrade { building: fieldhouse }]);
+    run_turns_watching(&mut world, twice, turns_for(FIELDHOUSE_UPGRADE_TICKS), |world| {
+        tick += 1;
+        if up_at.is_none() && world.buildings.iter().any(|building| building.id == fieldhouse && building.level == 1) {
+            up_at = Some(tick);
+        }
+    });
+    assert_eq!(up_at, Some(FIELDHOUSE_UPGRADE_TICKS), "the upgrade should take FIELDHOUSE_UPGRADE_TICKS");
+    assert_eq!(world.gold[0], 5000 - FIELDHOUSE_UPGRADE_COST, "the upgrade wasn't paid for once");
+    run_turns(&mut world, upgrade(fieldhouse), turns_for(FIELDHOUSE_UPGRADE_TICKS));
+    assert_eq!(building(&mut world, fieldhouse).level, 1, "a fieldhouse upgraded past its last level");
+    assert_eq!(world.gold[0], 5000 - FIELDHOUSE_UPGRADE_COST, "an upgrade past the last level was paid for");
+}
+
+// only the player's own finished building, with the gold
+#[test]
+fn an_upgrade_needs_a_finished_building_of_the_players_and_the_gold() {
+    let mut world = rival_hall_world(7);
+    let rivals = finished(&mut world, 1, BuildingKind::Fieldhouse, vec2(2400.0, 1800.0));
+    let mine = finished(&mut world, 0, BuildingKind::Fieldhouse, vec2(1600.0, 1200.0));
+    run_turns(&mut world, upgrade(rivals), 1);
+    assert_eq!(building(&mut world, rivals).upgrading, 0, "a player upgraded the rival's building");
+    building(&mut world, mine).built = 0;
+    run_turns(&mut world, upgrade(mine), 1);
+    assert_eq!(building(&mut world, mine).upgrading, 0, "an unfinished building started upgrading");
+    building(&mut world, mine).built = FIELDHOUSE_BUILD_TICKS;
+    world.gold[0] = FIELDHOUSE_UPGRADE_COST - 1;
+    run_turns(&mut world, upgrade(mine), 1);
+    assert_eq!(building(&mut world, mine).upgrading, 0, "an upgrade started without the gold");
+    world.gold[0] = FIELDHOUSE_UPGRADE_COST;
+    run_turns(&mut world, upgrade(mine), 1);
+    assert_ne!(building(&mut world, mine).upgrading, 0, "an upgrade with just enough gold didn't start");
+}
+
+// a tower's archer, and a hall's, come from an upgraded fieldhouse of the
+// player's own
+#[test]
+fn archers_need_an_upgraded_fieldhouse() {
+    for kind in [BuildingKind::Tower, BuildingKind::MainHall] {
+        let mut world = rival_hall_world(7);
+        world.gold[0] = 5000;
+        let archers = finished(&mut world, 0, kind, vec2(1600.0, 1200.0));
+        let fieldhouse = finished(&mut world, 0, BuildingKind::Fieldhouse, vec2(1600.0, 800.0));
+        let rivals = finished(&mut world, 1, BuildingKind::Fieldhouse, vec2(2400.0, 1800.0));
+        building(&mut world, rivals).level = 1;
+        run_turns(&mut world, upgrade(archers), 1);
+        assert_eq!(building(&mut world, archers).upgrading, 0, "a {kind:?} got an archer without an upgraded fieldhouse of the player's");
+        building(&mut world, fieldhouse).level = 1;
+        run_turns(&mut world, upgrade(archers), 1);
+        assert_ne!(building(&mut world, archers).upgrading, 0, "a {kind:?} got no archer with an upgraded fieldhouse");
+    }
+}
+
+#[test]
+fn a_hall_has_three_levels() {
+    let mut world = rival_hall_world(7);
+    world.gold[0] = 5000;
+    let hall = finished_hall(&mut world, 0, vec2(1600.0, 1200.0));
+    let fieldhouse = finished(&mut world, 0, BuildingKind::Fieldhouse, vec2(1600.0, 800.0));
+    building(&mut world, fieldhouse).level = 1;
+    run_turns(&mut world, upgrade(hall), turns_for(HALL_2_TICKS));
+    assert_eq!((building(&mut world, hall).level, world.gold[0]), (1, 5000 - HALL_2_COST));
+    run_turns(&mut world, upgrade(hall), turns_for(HALL_3_TICKS));
+    assert_eq!((building(&mut world, hall).level, world.gold[0]), (2, 5000 - HALL_2_COST - HALL_3_COST));
+    run_turns(&mut world, upgrade(hall), 1);
+    assert_eq!(building(&mut world, hall).upgrading, 0, "a level 3 hall started a fourth");
+}
+
+// a building does one thing at a time: while it upgrades it doesn't train or
+// come down, and while it does either it doesn't upgrade
+#[test]
+fn a_busy_building_doesnt_upgrade_and_an_upgrading_one_is_busy() {
+    let start = |world: &mut World| {
+        world.gold[0] = 5000;
+        let fieldhouse = finished(world, 0, BuildingKind::Fieldhouse, vec2(1600.0, 800.0));
+        building(world, fieldhouse).level = 1;
+        finished_hall(world, 0, vec2(1600.0, 1200.0))
+    };
+    let mut world = rival_hall_world(7);
+    let hall = start(&mut world);
+    let all = vec![Command::Upgrade { building: hall }, Command::TrainPawn { hall }, Command::SellBuilding { building: hall }];
+    run_turns(&mut world, orders(all), 1);
+    let busy = building(&mut world, hall);
+    assert!(busy.upgrading > 0 && busy.training == 0 && busy.selling == 0, "an upgrading hall did something else too");
+    for other in [Command::TrainPawn { hall: 0 }, Command::SellBuilding { building: 0 }] {
+        let mut world = rival_hall_world(7);
+        let hall = start(&mut world);
+        let other = match other {
+            Command::TrainPawn { .. } => Command::TrainPawn { hall },
+            _ => Command::SellBuilding { building: hall },
+        };
+        run_turns(&mut world, orders(vec![other.clone(), Command::Upgrade { building: hall }]), 1);
+        assert_eq!(building(&mut world, hall).upgrading, 0, "a hall upgraded during {other:?}");
+    }
+}
+
+#[test]
+fn selling_a_building_pays_back_its_upgrades() {
+    let mut world = rival_hall_world(7);
+    let fieldhouse = finished(&mut world, 0, BuildingKind::Fieldhouse, vec2(1600.0, 1200.0));
+    building(&mut world, fieldhouse).level = 1;
+    let sell = orders(vec![Command::SellBuilding { building: fieldhouse }]);
+    run_turns(&mut world, sell, turns_for(BUILDING_INFO[BuildingKind::Fieldhouse as usize].sell_ticks));
+    assert!(world.buildings.iter().all(|building| building.id != fieldhouse), "the fieldhouse didn't come down");
+    assert_eq!(world.gold[0], START_GOLD + FIELDHOUSE_COST + FIELDHOUSE_UPGRADE_COST);
+}
+
 // ---- the offline rival ----
 
 // the rival (player 1) follows script from from_turn, for turns
@@ -1468,7 +1617,7 @@ fn the_rival_puts_its_keep_beside_its_start_toward_the_middle() {
         run_rival(&mut world, DEFAULT_MAP.rival_script, 0, 1);
         let hall = world.buildings.iter().find(|building| building.owner == 1).expect("the rival placed no keep");
         assert_eq!(hall.kind, BuildingKind::MainHall);
-        assert_eq!(hall.pos, rival_spot(&world, vec2(250.0, 10.0)), "seed {seed}: the keep isn't toward the middle");
+        assert_eq!(hall.pos, rival_spot(&world, vec2(250.0, 0.0)), "seed {seed}: the keep isn't toward the middle");
         assert_eq!(world.gold[1], START_GOLD - HALL_COST, "the rival's keep wasn't paid for");
         let pawn = world.units.iter().find(|unit| unit.owner == 1).unwrap();
         assert_eq!(pawn.builds, Some(hall.id), "the rival's pawn wasn't sent to build its keep");
@@ -1577,7 +1726,8 @@ fn the_rival_counts_what_its_training() {
 
 // the map's whole script plays out: a keep, two houses with six villagers
 // between them (no more than HOUSE_VILLAGERS a house), a second pawn, a
-// training fieldhouse, a barracks and a warrior, paid for (in time) by the
+// training fieldhouse, a barracks and a warrior, and a
+// tower, paid for (in time) by the
 // villagers' tribute. It's deterministic.
 #[test]
 fn the_maps_rival_script_plays_out() {
@@ -1593,6 +1743,7 @@ fn the_maps_rival_script_plays_out() {
                 && count(BuildingKind::House) == 2
                 && count(BuildingKind::Fieldhouse) == 1
                 && count(BuildingKind::Barracks) == 1
+                && count(BuildingKind::Tower) == 1
                 && units(UnitKind::Pawn) == 2
                 && units(UnitKind::Villager) == 6
                 && units(UnitKind::Warrior) == 1
@@ -1606,7 +1757,7 @@ fn the_maps_rival_script_plays_out() {
             let living = world.units.iter().filter(|unit| unit.home == Some(house.id)).count();
             assert!(living <= HOUSE_VILLAGERS, "a rival house holds {living} villagers");
         }
-        let second = rival_spot(&world, vec2(650.0, 330.0));
+        let second = rival_spot(&world, vec2(-170.0, 330.0));
         assert!(world.buildings.iter().any(|building| building.pos == second), "the second house isn't where the script puts it");
         assert_ne!(world.objectives[1] & OBJ_BUY_VILLAGER, 0, "the rival's villagers don't count for its objectives");
         assert_ne!(world.objectives[1] & OBJ_TRAIN_WARRIOR, 0, "the rival's warrior doesn't count for its objectives");
@@ -1614,6 +1765,54 @@ fn the_maps_rival_script_plays_out() {
         (turn, checksum_of(&world))
     };
     assert_eq!(play(2), play(2), "the rival's script isn't deterministic");
+}
+
+// an Upgrade step orders that building's next upgrade until it's had as many
+// as the script asks for, each kind counted on its own
+#[test]
+fn the_rival_upgrades_until_each_step_is_done() {
+    const ARCHERS: &[RivalStep] = &[
+        RivalStep { turn: 0, order: RivalOrder::Upgrade(BuildingKind::Fieldhouse) },
+        RivalStep { turn: 0, order: RivalOrder::Upgrade(BuildingKind::MainHall) },
+        RivalStep { turn: 0, order: RivalOrder::Upgrade(BuildingKind::MainHall) },
+    ];
+    let mut world = rival_hall_world(7);
+    world.gold[1] = 5000;
+    let hall = world.buildings[0].id;
+    let fieldhouse = finished(&mut world, 1, BuildingKind::Fieldhouse, vec2(1600.0, 1200.0));
+    run_rival(&mut world, ARCHERS, 0, 2);
+    assert!(building(&mut world, fieldhouse).upgrading > 0, "the rival didn't start its first upgrade");
+    assert_eq!(building(&mut world, hall).upgrading, 0, "the hall upgraded before its archers had a fieldhouse");
+    run_rival(&mut world, ARCHERS, 2, turns_for(FIELDHOUSE_UPGRADE_TICKS) + turns_for(HALL_2_TICKS) + turns_for(HALL_3_TICKS) + 5);
+    assert_eq!((building(&mut world, fieldhouse).level, building(&mut world, hall).level), (1, 2));
+    assert_eq!(world.gold[1], 5000 - FIELDHOUSE_UPGRADE_COST - HALL_2_COST - HALL_3_COST);
+
+    // asked for one of the hall's two levels, it stops there: the
+    // fieldhouse's upgrade doesn't count toward the hall's
+    let mut world = rival_hall_world(7);
+    world.gold[1] = 5000;
+    let hall = world.buildings[0].id;
+    finished(&mut world, 1, BuildingKind::Fieldhouse, vec2(1600.0, 1200.0));
+    run_rival(&mut world, &ARCHERS[..2], 0, turns_for(FIELDHOUSE_UPGRADE_TICKS) + turns_for(HALL_2_TICKS) + turns_for(HALL_3_TICKS) + 5);
+    assert_eq!(building(&mut world, hall).level, 1, "the rival didn't stop at the level it was asked for");
+}
+
+// The whole script, archers and all, from starts all over the map's spread:
+// nothing the rival has built or trained may get in the way of a later step.
+// (Slow: tests/mutate.sh runs it only for a mutant marked "all".)
+#[test]
+fn the_maps_rival_script_plays_out_from_every_start() {
+    for seed in 0..6 {
+        let mut world = new_world_on(&DEFAULT_MAP, seed);
+        let mut turn = 0;
+        let level = |world: &World, kind: BuildingKind| world.buildings.iter().find(|building| building.kind == kind).map_or(0, |building| building.level);
+        while level(&world, BuildingKind::MainHall) < 2 && turn < 9000 {
+            run_rival(&mut world, DEFAULT_MAP.rival_script, turn, 100);
+            turn += 100;
+        }
+        let levels = [BuildingKind::Fieldhouse, BuildingKind::Tower, BuildingKind::MainHall].map(|kind| level(&world, kind));
+        assert_eq!(levels, [1, 1, 2], "seed {seed}, started at {:?}: the script got stuck with {} buildings", world.start[1], world.buildings.len());
+    }
 }
 
 // ---- terrain and pathfinding ----

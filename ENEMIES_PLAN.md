@@ -7,7 +7,7 @@ This comes after `RIVALS_PLAN.md`'s PRs 3, 4a and 5, with 4b (archers and towers
 - warriors (PR 4a) and archers (PR 4b) to fight with
 - the end-game stats (PR 5), which "monsters killed" belongs to
 
-Phone play (Rivals PR 6) is done. PR 2 (Combat) adds an Attack button beside its Move button, once warriors can fight (see Combat's orders).
+Phone play (Rivals PR 6) is done. PR 2b (Combat) adds an Attack button beside its Move button, once warriors can fight (see Combat's orders).
 
 ## The assets
 
@@ -37,13 +37,24 @@ Free-pack pieces:
 ## The king's forest
 
 - **The map:** Winter's Edge gets a forest in the middle. It's a thick ring of trees around a few clearings, with **3 or 4 entry points**: gaps in the ring that the monsters come out through and the player goes in by. Trees already block walking and building (`'T'` tiles), so the ring and gaps are just tile rows.
-- **Room for the bases:** the forest keeps clear of the ground the rival's build order uses from every spawn spot, rather than the build order bending around the forest. Moving the rival's buildings in would free only a sliver of ground (its houses' yards are what reach furthest), and a player starts at the same spots and needs the same room. A lockstep test checks it, so a new `rival_script` step has to fit too.
+- **Room for the bases:** the forest keeps clear of the ground the rival's build order uses from every spawn spot, rather than the build order bending around the forest. Moving the rival's buildings in would free only a sliver of ground (its houses' yards are what reach furthest), and a player starts at the same spots and needs the same room. A lockstep test checks it, so a new `rival_script` step has to fit too. The map grew to 64 x 48 tiles in Rivals PR 4b, with the forest kept its size, which leaves 16 rows or more for a base above and below it.
 - **New `Map` fields:**
   - `lairs`: the monster camps inside the forest. Each is a position, a list of monsters, and props such as a goblin hut, a cave, skulls and dead trees.
   - `entrances`: the gaps' positions, for raid routes and the minimap.
 - **The lairs so far:** the goblins' camp (west), the bears' cave (east), and gnolls and goblins around a dead tree in the middle, where the Troll goes in PR 5.
 - **A third side:** monsters are units owned by `MONSTERS` (2), next to players 0 and 1. They run in the same lockstep sim, so every machine agrees on them. Gold and objectives stay per player.
 - **Fog:** monsters show only in sight, like rival units, and lairs stay drawn once seen.
+
+## Units take up space
+
+Today units ignore each other: each walks straight along its path, through and onto any other unit. Fights need bodies, so this comes before Combat. Monsters stay in the same `world.units` list, so one rule covers every side.
+
+- **Keeping apart:** a new sim snippet runs after `update-units.sh` each tick. It pushes overlapping units apart, in a fixed order (so it's lockstep), and never into a blocked cell.
+- **Enemies are solid:** units can't walk through the other side's units or monsters. Units on the same side push past each other, so a group can't jam one of the forest's 2-tile lanes.
+- **Finding paths:** enemies standing still block their cells, but only in a copy of the grid used for finding paths. `world.grid` stays terrain and buildings: moving units never go in a grid, or every step would mean new paths for everyone.
+- **Never pushed:** villagers, and pawns busy building.
+- **Melee** units (PR 2b) stop at their reach instead of walking onto their target.
+- **Tests:** determinism, no overlap after a group's move (and no jitter: it comes to rest), a group getting through a forest lane, and the rival's script still finishing from every start.
 
 ## Combat
 
@@ -104,7 +115,8 @@ Check a row off when its PR merges. Each PR comes with its tests (fast unit test
 | Done | PR | Scope |
 | --- | --- | --- |
 | [x] | 1. The king's forest | <ul><li>Load the Enemy Pack, with README steps for unzipping it.</li><li>Winter's Edge's forest: a ring of trees around clearings, with 3–4 entrances.</li><li>`Map::lairs` and `Map::entrances`.</li><li>The `MONSTERS` side: monsters placed at their lairs at reset, idle-animated, under the fog, and on the minimap.</li><li>Lair props.</li><li>No fighting yet.</li></ul> |
-| [ ] | 2. Combat | <ul><li>`hp` for units, buildings and monsters, with health bars.</li><li>Attacks: damage, reach and cooldown, melee and ranged.</li><li>Projectiles in the sim: arrows, acorns, bones.</li><li>Death and destruction (freed grid cells, fire).</li><li>Warriors' orders: Move (no fighting on the way), Attack (right-click a monster), attack-move (the Attack button, or A then a click), and attacking in reach when idle. On a phone, an Attack button beside Move.</li><li>Archers on towers and keeps shoot.</li><li>Monsters fight back when bothered (alert radius, being hit), and give up and go home past a leash distance. The alert radius is 250 px, halved for units under a Move order.</li><li>Villagers flee to their house, and die only with it.</li><li>"Monsters killed" counted.</li></ul> |
+| [ ] | 2a. Units take up space | <ul><li>Units are pushed apart when they overlap, and the other side's units and monsters can't be walked through.</li><li>Paths go around enemies standing still.</li><li>No fighting yet.</li></ul> |
+| [ ] | 2b. Combat | <ul><li>`hp` for units, buildings and monsters, with health bars.</li><li>Attacks: damage, reach and cooldown, melee and ranged.</li><li>Projectiles in the sim: arrows, acorns, bones.</li><li>Death and destruction (freed grid cells, fire).</li><li>Warriors' orders: Move (no fighting on the way), Attack (right-click a monster), attack-move (the Attack button, or A then a click), and attacking in reach when idle. On a phone, an Attack button beside Move.</li><li>Archers on towers and keeps shoot.</li><li>Monsters fight back when bothered (alert radius, being hit), and give up and go home past a leash distance. The alert radius is 250 px, halved for units under a Move order.</li><li>Villagers flee to their house, and die only with it.</li><li>"Monsters killed" counted.</li></ul> |
 | [ ] | 3. Raids | <ul><li>Each map's raid script: `(tick, lair, count, target)`.</li><li>Raiders leave through the nearest entrance and march on the nearest village house, then the keep.</li><li>Raids grow over time.</li><li>Online, raids alternate targets between the players.</li><li>A warning when a raid starts: a HUD message and a minimap ping.</li></ul> |
 | [ ] | 4. Victory and defeat | <ul><li>Objective 8 completes when every monster is dead, and the game ends in victory.</li><li>A player whose halls are all destroyed is out; the game is lost when no player is left.</li><li>The end screen shows Rivals PR 5's stats with monsters killed.</li><li>The offline rival's build order also defends itself.</li></ul> |
 | [ ] | 5. The boss and more monsters | <ul><li>The Troll boss (windup, attack, recovery) in the forest's heart.</li><li>The Hex Shaman (spell projectile and explosion) and the Slingshot Gnome.</li><li>Tuning: hp, damage and raid sizes.</li><li>A second map with a different final objective and layout (for example "Fend off the monsters who have breached the outer gates": lairs outside a walled town, raids through its gates) to check the map fields hold up.</li><li>Each map in its own source file (Winter's Edge moves from `src/models.sh` to `src/maps/winters-edge.sh`), still compiled in: step 1 of Map files.</li></ul> |

@@ -150,12 +150,12 @@ fn sheet_names(prefix: &str) -> Vec<String> {
         .collect()
 }
 
-// building textures per owner, [Castle, House1-3, Archery, Barracks], as
+// building textures per owner, [Castle, House1-3, Archery, Barracks, Tower], as
 // "hall", "house1", ...
-fn building_names() -> [[String; 6]; 2] {
+fn building_names() -> [[String; 7]; 2] {
     [
-        ["hall", "house1", "house2", "house3", "fieldhouse", "barracks"].map(String::from),
-        ["red_hall", "red_house1", "red_house2", "red_house3", "red_fieldhouse", "red_barracks"].map(String::from),
+        ["hall", "house1", "house2", "house3", "fieldhouse", "barracks", "tower"].map(String::from),
+        ["red_hall", "red_house1", "red_house2", "red_house3", "red_fieldhouse", "red_barracks", "red_tower"].map(String::from),
     ]
 }
 
@@ -168,7 +168,7 @@ fn no_props() -> Vec<Prop> {
     vec![]
 }
 
-fn textures() -> ([[String; 6]; 2], [Vec<String>; 3]) {
+fn textures() -> ([[String; 7]; 2], [Vec<String>; 3]) {
     let monsters = MONSTER_SHEETS.iter().map(|(sheet, ..)| sheet.to_string()).collect();
     (building_names(), [sheet_names(""), sheet_names("red_"), monsters])
 }
@@ -353,6 +353,35 @@ fn a_monster_draws_its_own_sheet_from_its_feet() {
         let drawn = drawn();
         assert_eq!(drawn.len(), 1);
         assert_eq!((drawn[0].texture.as_str(), drawn[0].x, drawn[0].y), (sheet, at.x, at.y), "{kind:?}");
+    }
+}
+
+// each of a building's upgrades draws an archer in its owner's color, on its
+// spot: none, one, then two on a hall's turrets, facing outward
+#[test]
+fn upgraded_buildings_show_their_archers() {
+    let cases = [
+        (BuildingKind::Tower, 0, vec![]),
+        (BuildingKind::Tower, 1, vec![(vec2(0.0, -148.0), false)]),
+        (BuildingKind::Fieldhouse, 1, vec![(vec2(-31.0, -60.0), false)]),
+        (BuildingKind::MainHall, 1, vec![(vec2(-98.0, -150.0), true)]),
+        (BuildingKind::MainHall, 2, vec![(vec2(-98.0, -150.0), true), (vec2(90.0, -150.0), false)]),
+    ];
+    for (owner, texture) in [(0, "archer_idle"), (1, "red_archer_idle")] {
+        for (kind, level, archers) in cases.iter() {
+            let (hall_textures, pawn_textures) = textures();
+            let units: Vec<Unit> = vec![];
+            let pos = vec2(500.0, 600.0);
+            let buildings = vec![Building { owner, kind: *kind, level: *level, pos, built: 100000, seen: true, ..NEW_BUILDING }];
+            let view = vec2(100.0, 50.0);
+            ` ./draw-world.sh ${v}world_ `
+            let drawn: Vec<(String, Vec2, bool)> = drawn().into_iter().map(|draw| (draw.texture, vec2(draw.x, draw.y), draw.flip_x)).collect();
+            let expected: Vec<(String, Vec2, bool)> = archers
+                .iter()
+                .map(|(at, flip)| (texture.to_string(), pos + *at - vec2(96.0, 128.0) - view, *flip))
+                .collect();
+            assert_eq!(drawn, expected, "{kind:?} at level {level}");
+        }
     }
 }
 EOF

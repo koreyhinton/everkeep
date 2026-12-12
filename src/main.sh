@@ -259,7 +259,7 @@ cat << EOF
 
     struct Resources {
         pawn_textures: Vec<Vec<Texture2D>>,     // per owner, then UNIT_SHEETS (MONSTER_SHEETS for the monsters)
-        building_textures: Vec<Vec<Texture2D>>, // per owner, then [Castle, House1-3, Archery, Barracks]
+        building_textures: Vec<Vec<Texture2D>>, // per owner, then [Castle, House1-3, Archery, Barracks, Tower]
         prop_textures: Vec<Texture2D>,          // gold stones 1-6, then the sheep
         lair_textures: Vec<Texture2D>,          // by LairPropKind
         bar_textures: [Texture2D; 2],

@@ -53,7 +53,10 @@ export ${v}vill_Units=world.units
 export ${v}vill_Buildings=world.buildings
 export ${v}vill_Props=world.props
 export ${v}vill_Gold=world.gold
-export ${v}path_Grid=world.grid
+export ${v}enemies_Units=world.units
+export ${v}enemies_Grid=world.grid
+export ${v}enemies_Owner=world.units[unit_i].owner
+export ${v}path_Grid=${v}enemies_Blocked
 export ${v}path_Start=path_start
 export ${v}path_Goal=path_goal
 export ${v}path_Path=path_cells
@@ -61,9 +64,12 @@ export ${v}path_Found=path_found
 export ${v}applypath_Unit=world.units[unit_i]
 export ${v}applypath_Cells=path_cells
 export ${v}applypath_Found=path_found
-export ${v}applypath_Grid=world.grid
+export ${v}applypath_Grid=${v}enemies_Blocked
 export ${v}units_Units=world.units
 export ${v}units_DeltaT=TICK_SECS
+export ${v}units_Grid=world.grid
+export ${v}sep_Units=world.units
+export ${v}sep_Grid=world.grid
 export ${v}bld_Units=world.units
 export ${v}bld_Buildings=world.buildings
 export ${v}bld_Grid=world.grid
@@ -209,6 +215,7 @@ fn run_turns_with_rival(
             ` ./update-villagers.sh ${v}vill_ `
             for unit_i in 0..world.units.len() {
                 if world.units[unit_i].repath {
+                ` ./block-enemies.sh ${v}enemies_ `
                     let unit_pos = world.units[unit_i].pos;
                     let unit_target = world.units[unit_i].target;
                     let path_start = ((unit_pos.x / CELL) as usize, (unit_pos.y / CELL) as usize);
@@ -219,6 +226,7 @@ fn run_turns_with_rival(
             }
         }
         ` ./update-units.sh ${v}units_ `
+        ` ./separate-units.sh ${v}sep_ `
         ` ./update-buildings.sh ${v}bld_ `
         ` ./update-objectives.sh ${v}obj_ `
         watch(world);
@@ -2118,5 +2126,113 @@ fn server_messages_start_confirm_turns_and_end() {
     assert_eq!(started, Some((1, 99)));
     assert_eq!(confirmed.get(&3), Some(&[vec![place(5, 6, &[0])], vec![]]));
     assert_eq!(end_reason, Some("player 0 left".to_string()));
+}
+
+// ---- units take up space ----
+
+// open ground with a wall of trees across row 20, but for a 2-tile gap in
+// its middle, like the forest's entrances
+const WALL_ROWS: [&str; 48] = {
+    let mut rows = OPEN_ROWS;
+    rows[20] = "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT..TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT";
+    rows
+};
+const WALL_GROUND: Map = Map { tiles: &WALL_ROWS, ..OPEN_GROUND };
+
+// a world on map with only these units, ids from 0
+fn world_with(map: &Map, units: &[(usize, UnitKind, Vec2)]) -> World {
+    let mut world = new_world_on(map, 3);
+    world.units.clear();
+    for (i, (owner, kind, pos)) in units.iter().enumerate() {
+        world.units.push(Unit { id: i as u32, owner: *owner, kind: *kind, pos: *pos, target: *pos, ..NEW_PAWN });
+    }
+    world.next_id = units.len() as u32;
+    world
+}
+
+fn group_move(units: Vec<u32>, x: i32, y: i32) -> BTreeMap<u32, [Vec<Command>; 2]> {
+    let mut confirmed = BTreeMap::new();
+    confirmed.insert(0, [vec![Command::Move { units, x, y }], vec![]]);
+    confirmed
+}
+
+#[test]
+fn a_path_goes_around_a_standing_monster() {
+    // the bear stands right on the warrior's straight line
+    let bear = vec2(1600.0, 1200.0);
+    let mut world = world_with(&OPEN_GROUND, &[
+        (0, UnitKind::Warrior, vec2(1200.0, 1200.0)),
+        (MONSTERS, UnitKind::Bear, bear),
+    ]);
+    let mut closest = f32::MAX;
+    run_turns_watching(&mut world, group_move(vec![0], 2000 + MOVE_SPACING as i32, 1200), 80, |world| {
+        closest = closest.min(world.units[0].pos.distance(world.units[1].pos));
+    });
+    assert_eq!(world.units[0].pos, vec2(2000.0, 1200.0), "the warrior didn't get there");
+    // it went around the bear, never into it
+    assert!(closest > 2.0 * UNIT_RADIUS - 0.01, "came within {closest} of the bear");
+    assert_eq!(world.units[1].pos, bear);
+}
+
+#[test]
+fn a_group_squeezes_through_a_two_tile_gap() {
+    // six units bunched together, jostling through the gap: they all get
+    // through, never pushed into the trees, and come to rest
+    let y = 16.0 * TILE;
+    let at = |i: usize| vec2(1990.0 + 12.0 * (i % 3) as f32, y + 12.0 * (i / 3) as f32);
+    let mut world = world_with(&WALL_GROUND, &[
+        (0, UnitKind::Warrior, at(0)),
+        (0, UnitKind::Warrior, at(1)),
+        (0, UnitKind::Warrior, at(2)),
+        (0, UnitKind::Pawn, at(3)),
+        (1, UnitKind::Pawn, at(4)),
+        (1, UnitKind::Pawn, at(5)),
+    ]);
+    let mut confirmed = group_move((0..4).collect(), 2048, 26 * TILE as i32);
+    confirmed.get_mut(&0).unwrap()[1] = vec![Command::Move { units: vec![4, 5], x: 2048, y: 26 * TILE as i32 + 96 }];
+    let mut in_trees = vec![];
+    run_turns_watching(&mut world, confirmed, 60, |world| {
+        for unit in world.units.iter() {
+            if world.grid.blocked[(unit.pos.y / CELL) as usize * GRID_W + (unit.pos.x / CELL) as usize] {
+                in_trees.push(unit.id);
+            }
+        }
+    });
+    assert!(in_trees.is_empty(), "pushed into the trees: {in_trees:?}");
+    for unit in world.units.iter() {
+        assert!(unit.pos.y > 21.0 * TILE, "unit {} is stuck at {}", unit.id, unit.pos);
+        assert!(!unit.running, "unit {} hasn't come to rest", unit.id);
+    }
+}
+
+#[test]
+fn units_taking_up_space_is_lockstep() {
+    // both players' groups cross through each other and by a goblin, two
+    // of them starting on the same spot
+    let start = |seed| {
+        let mut world = world_with(&OPEN_GROUND, &[
+            (0, UnitKind::Warrior, vec2(1200.0, 1000.0)),
+            (0, UnitKind::Pawn, vec2(1210.0, 1040.0)),
+            (0, UnitKind::Pawn, vec2(1210.0, 1040.0)),
+            (1, UnitKind::Warrior, vec2(2000.0, 1010.0)),
+            (1, UnitKind::Pawn, vec2(2010.0, 1050.0)),
+            (MONSTERS, UnitKind::TorchGoblin, vec2(1600.0, 1030.0)),
+        ]);
+        world.rng = seed;
+        let mut confirmed = BTreeMap::new();
+        confirmed.insert(0, [
+            vec![Command::Move { units: vec![0, 1, 2], x: 2000, y: 1000 }],
+            vec![Command::Move { units: vec![3, 4], x: 1200, y: 1040 }],
+        ]);
+        (world, confirmed)
+    };
+    let (mut a, confirmed_a) = start(5);
+    let (mut b, confirmed_b) = start(5);
+    let mut seen_a: Vec<Vec<Vec2>> = vec![];
+    let mut seen_b: Vec<Vec<Vec2>> = vec![];
+    run_turns_watching(&mut a, confirmed_a, 40, |world| seen_a.push(world.units.iter().map(|unit| unit.pos).collect()));
+    run_turns_watching(&mut b, confirmed_b, 40, |world| seen_b.push(world.units.iter().map(|unit| unit.pos).collect()));
+    assert!(seen_a == seen_b);
+    assert_eq!(checksum_of(&a), checksum_of(&b));
 }
 EOF

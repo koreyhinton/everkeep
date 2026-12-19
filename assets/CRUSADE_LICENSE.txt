@@ -1,0 +1,11 @@
+"Crusade" Kevin MacLeod (incompetech.com)
+Licensed under Creative Commons: By Attribution 4.0 License
+http://creativecommons.org/licenses/by/4.0/
+
+Track page: https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100884
+ISRC: USUAN1100884
+
+EverKeep plays this track, unmodified, as the music for its main menu and the king's
+message (assets/Music/Crusade.ogg, converted from the MP3 download to Ogg Vorbis,
+a format change only). The track isn't included in this repo: download it from the
+page above.

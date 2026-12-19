@@ -109,10 +109,12 @@ RN_SLOW=(build_a_hall_train_a_pawn_and_move_both_to_a_scrolled_view the_maps_riv
 # tests_for <file>: the test binaries (tests/<name>.rs) that cover a file
 tests_for() {
     case "$1" in
-        src/apply-command.sh | src/update-units.sh | src/update-buildings.sh | src/world-reset.sh | \
+        src/apply-command.sh | src/update-buildings.sh | src/world-reset.sh | \
             src/world-checksum.sh | src/apply-path.sh | src/update-objectives.sh | src/net-recv.sh | \
             src/net-turn-msg.sh | src/update-villagers.sh) echo lockstep ;;
         src/can-place.sh | src/rival-orders.sh) echo lockstep ;;
+        src/separate-units.sh | src/block-enemies.sh) echo units ;;
+        src/update-units.sh) echo lockstep units ;;
         src/count-stats.sh | src/update-stats.sh) echo stats ;;
         src/draw-stats.sh) echo stats phone ;;
         src/draw-objectives.sh | src/hud-layout.sh) echo rts_flow phone ;;
@@ -133,7 +135,8 @@ for snippet in hud-layout update-hud update-placement update-select update-order
     draw-hud update-unit-frame world-reset world-checksum net-recv net-turn-msg \
     update-objectives draw-objectives draw-drag-box update-minimap-view apply-path \
     update-fog draw-fog update-quests update-buildings hud-buttons draw-preamble update-villagers \
-    can-place unit-sheet rival-orders count-stats update-stats draw-stats; do
+    can-place unit-sheet rival-orders count-stats update-stats draw-stats separate-units \
+    block-enemies; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
 mutant missing "orc websockets not wired in" "orc-env.sh build-web.sh src/main.sh" '/ORC_WS/d'
@@ -245,7 +248,7 @@ mutant bug "a player can train at the other player's hall" src/apply-command.sh 
 mutant bug "a new pawn appears far from its hall" src/update-buildings.sh \
     's/\${v}building\.pos + vec2(\${v}spread \* 40\.0, 48\.0)/${v}building.pos + vec2(400.0, 0.0)/'
 mutant bug "units never move" src/update-units.sh \
-    '/\${v}unit\.pos += /d'
+    '/\${v}unit\.pos = \${v}try;/d'
 mutant bug "units overshoot instead of stopping at their target" src/update-units.sh \
     '/\${v}unit\.pos = \${v}next;/d'
 mutant bug "the view doesn't scroll right" src/update-scroll.sh \
@@ -539,6 +542,49 @@ mutant bug "units ignore their waypoints" src/update-units.sh \
     's/let \${v}next = \${v}unit\.path\.first()\.copied()\.unwrap_or(\${v}unit\.target);/let ${v}next = ${v}unit.target;/'
 mutant bug "the checksum ignores paths" src/world-checksum.sh \
     '/\${v}unit\.path\.len() as u32,/d; /\${v}words\.extend(\[\${v}point\.x/d'
+# ---- units take up space ----
+mutant bug "teammates are pushed apart all at once" src/separate-units.sh \
+    's/let \${v}part = if \${v}enemies { 1\.0 } else { TEAM_PUSH };/let ${v}part = 1.0;/' 'units lockstep'
+mutant bug "rivals' units block each other" src/separate-units.sh \
+    's/let \${v}enemies = .*;/let ${v}enemies = ${!units}[${v}i].owner != ${!units}[${v}j].owner;/'
+mutant bug "a walker gives way to a teammate standing still" src/separate-units.sh \
+    's/!(\${v}walking_\([ij]\) \&\& !\${v}walking_[ij])/true/' 'units lockstep'
+mutant bug "a standing monster can be walked through" src/separate-units.sh \
+    's/\${v}anchored_\([ij]\) || !(!\${v}walking_[ij] \&\& \${v}walking_[ij])/true/' 'units lockstep'
+mutant bug "villagers are pushed" src/separate-units.sh \
+    's/\${!units}\[\${v}\([ij]\)\]\.kind == UnitKind::Villager || //'
+mutant bug "working pawns are pushed" src/separate-units.sh \
+    's/ || \${!units}\[\${v}\([ij]\)\]\.working;/;/'
+mutant bug "units are pushed into blocked cells" src/separate-units.sh \
+    '/\&\& !\${!grid}\.blocked\[/d; s/let \${v}open = \${v}inside$/let ${v}open = ${v}inside;/' 'units lockstep'
+mutant bug "a unit pushed while standing walks back" src/separate-units.sh \
+    '/\${v}unit\.target = \${v}to;/d' 'units lockstep'
+mutant bug "a unit sent to build is moved off its site" src/separate-units.sh \
+    's/if \${v}unit\.builds\.is_none() \&\& /if /'
+mutant bug "units on the same spot never part" src/separate-units.sh \
+    's/} else { Vec2::X };/} else { Vec2::ZERO };/'
+mutant bug "units on the same spot part a different way on each machine" src/separate-units.sh \
+    's/} else { Vec2::X };/} else { Vec2::from_angle((Box::into_raw(Box::new(0u8)) as usize % 628) as f32 \/ 100.0) };/' lockstep
+mutant bug "teammates are solid" src/separate-units.sh \
+    's/let \${v}enemies = .*;/let ${v}enemies = true;/' 'units lockstep'
+mutant bug "a crowd never comes to rest" src/separate-units.sh \
+    's/(\${v}standing || \${v}near)/${v}standing/' 'units lockstep'
+mutant bug "units walk into blocked cells" src/update-units.sh \
+    's/if !\${v}moved \&\& (\${v}open || !\${v}from_open) {/if !${v}moved {/'
+mutant bug "a unit in a blocked cell can't walk out" src/update-units.sh \
+    's/(\${v}open || !\${v}from_open)/${v}open/'
+mutant bug "units don't slide along a blocked cell" src/update-units.sh \
+    's/let \${v}tries = \[\${v}from + \${v}step, .*\];/let ${v}tries = [${v}from + ${v}step];/'
+mutant bug "a unit wedged in a corner never asks for a new path" src/update-units.sh \
+    '/\${v}unit\.repath = true;/d'
+mutant bug "paths go through standing monsters" src/block-enemies.sh \
+    's/if \${v}enemy \&\& \${v}unit\.dir == Vec2::ZERO {/if false {/' 'units lockstep'
+mutant bug "walking monsters block paths" src/block-enemies.sh \
+    's/if \${v}enemy \&\& \${v}unit\.dir == Vec2::ZERO {/if ${v}enemy {/'
+mutant bug "rivals' units block each other's paths" src/block-enemies.sh \
+    's/let \${v}enemy = .*;/let ${v}enemy = ${v}unit.owner != ${!owner};/'
+mutant bug "only the cell under a monster's feet blocks paths" src/block-enemies.sh \
+    's/ [-+] UNIT_RADIUS)/)/g'
 mutant bug "trees off the screen's top-left are drawn" src/draw-world.sh \
     '/^ *\&\& \${v}left > -2\.0 \* TILE$/d; /^ *\&\& \${v}bottom > -TILE$/d'
 mutant bug "a unit is drawn before its sprite has a frame" src/draw-world.sh \

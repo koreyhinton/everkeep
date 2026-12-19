@@ -88,7 +88,10 @@ export ${v}vill_Units=world.units
 export ${v}vill_Buildings=world.buildings
 export ${v}vill_Props=world.props
 export ${v}vill_Gold=world.gold
-export ${v}path_Grid=world.grid
+export ${v}enemies_Units=world.units
+export ${v}enemies_Grid=world.grid
+export ${v}enemies_Owner=world.units[unit_i].owner
+export ${v}path_Grid=${v}enemies_Blocked
 export ${v}path_Start=path_start
 export ${v}path_Goal=path_goal
 export ${v}path_Path=path_cells
@@ -96,9 +99,12 @@ export ${v}path_Found=path_found
 export ${v}applypath_Unit=world.units[unit_i]
 export ${v}applypath_Cells=path_cells
 export ${v}applypath_Found=path_found
-export ${v}applypath_Grid=world.grid
+export ${v}applypath_Grid=${v}enemies_Blocked
 export ${v}units_Units=world.units
 export ${v}units_DeltaT=TICK_SECS
+export ${v}units_Grid=world.grid
+export ${v}sep_Units=world.units
+export ${v}sep_Grid=world.grid
 export ${v}bld_Units=world.units
 export ${v}bld_Buildings=world.buildings
 export ${v}bld_Grid=world.grid
@@ -227,6 +233,7 @@ cat << EOF
 
     use macroquad::experimental::coroutines::{start_coroutine, Coroutine};
     use macroquad::Error;
+    use macroquad::audio::{load_sound, play_sound, stop_sound, PlaySoundParams, Sound};
     use macroquad::ui::{hash, root_ui, widgets::Window, Skin};
     use macroquad::prelude::*;
     use std::collections::BTreeMap;
@@ -266,6 +273,7 @@ cat << EOF
         paper_texture: Texture2D,
         tree_textures: [Texture2D; 4],
         grass_texture: Texture2D,
+        music: [Option<Sound>; 2], // [the story's, the battle's], each if its file is in assets/
         ui_skin: Skin,
     }
 
@@ -278,6 +286,7 @@ cat << EOF
         paper_co: Coroutine<Result<Texture2D, Error>>,
         grass_co: Coroutine<Result<Texture2D, Error>>,
         tree_cos: [Coroutine<Result<Texture2D, Error>>; 4],
+        music_cos: [Coroutine<Result<Sound, Error>>; 2],
     }
 
     #[macroquad::main("EverKeep")]
@@ -336,6 +345,8 @@ cat << EOF
 
         root_ui().push_skin(&resources.ui_skin);
         let window_size = vec2(370.0, 360.0);
+        let mut music_playing: Option<usize> = None; // which of resources.music is looping
+        let music_volumes = [0.5, 0.3]; // [the story's, the battle's]: the battle's is louder, so it's turned down
 
         loop {
             let t = get_frame_time();
@@ -576,9 +587,11 @@ cat << EOF
                                 // villagers go about their rounds (and pay)
                                 ` ./update-villagers.sh ${v}vill_ `
                                 // new orders (or a new hall in the way): find
-                                // those units' paths, in unit order
+                                // those units' paths, in unit order, around
+                                // the other side's units standing still
                                 for unit_i in 0..world.units.len() {
                                     if world.units[unit_i].repath {
+                                        ` ./block-enemies.sh ${v}enemies_ `
                                         let unit_pos = world.units[unit_i].pos;
                                         let unit_target = world.units[unit_i].target;
                                         let path_start = ((unit_pos.x / CELL) as usize, (unit_pos.y / CELL) as usize);
@@ -599,6 +612,7 @@ cat << EOF
                     }
                     if !stalled {
                         ` ./update-units.sh ${v}units_ `
+                        ` ./separate-units.sh ${v}sep_ `
                         ` ./update-buildings.sh ${v}bld_ `
                         ` ./update-objectives.sh ${v}obj_ `
                         tick += 1;
@@ -667,6 +681,19 @@ cat << EOF
             // input, for draw-hud.sh to draw (update-hud.sh clicked the ones
             // drawn last frame)
             ` ./hud-buttons.sh ${v}hbtndraw_ `
+
+            // Local: the story's music on the menu and under the king's
+            // message, then the battle's once it's closed, each looping
+            let music_wanted = if matches!(game_state, GameState::MainMenu | GameState::Briefing) { 0 } else { 1 };
+            if music_playing != Some(music_wanted) {
+                if let Some(music) = music_playing.and_then(|i| resources.music[i].as_ref()) {
+                    stop_sound(music);
+                }
+                if let Some(music) = &resources.music[music_wanted] {
+                    play_sound(music, PlaySoundParams { looped: true, volume: music_volumes[music_wanted] });
+                }
+                music_playing = Some(music_wanted);
+            }
 
             // Draw
             clear_background(BLACK);

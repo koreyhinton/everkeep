@@ -296,6 +296,15 @@ cat << 'EOF'
     const UNIT_SPEED: f32 = 200.0;
     // spacing between units in a group move
     const MOVE_SPACING: f32 = 48.0;
+    // a unit's body, for keeping units apart (separate-units.sh): two units
+    // closer than twice this overlap. Under half MOVE_SPACING, so a group's
+    // spots don't overlap.
+    const UNIT_RADIUS: f32 = 20.0;
+    // how much of an overlap between two units on the same side (both
+    // players' units, or two monsters) is pushed apart each tick: a part of
+    // it, so they slide past each other. The other side's units are pushed
+    // apart all the way, so they can't be walked through.
+    const TEAM_PUSH: f32 = 0.25;
 
     // a main hall's footprint, relative to its bottom-center position, and
     // its 320x256 texture's offset from that position

@@ -56,6 +56,11 @@ cat << EOF
             start_coroutine(load_texture("Terrain/Resources/Wood/Trees/Tree3.png")),
             start_coroutine(load_texture("Terrain/Resources/Wood/Trees/Tree4.png")),
         ],
+        // the story's music, then the battle's
+        music_cos: [
+            start_coroutine(load_sound("Music/Crusade.ogg")),
+            start_coroutine(load_sound("Music/Epic_Battle.ogg")),
+        ],
     };
 
     let ${v}load_start = get_time();
@@ -69,7 +74,8 @@ cat << EOF
             && ${v}ResCo.bar_cos.iter().all(|co| co.is_done())
             && ${v}ResCo.paper_co.is_done()
             && ${v}ResCo.grass_co.is_done()
-            && ${v}ResCo.tree_cos.iter().all(|co| co.is_done());
+            && ${v}ResCo.tree_cos.iter().all(|co| co.is_done())
+            && ${v}ResCo.music_cos.iter().all(|co| co.is_done());
         ${v}loading = !${v}loaded;
         if ${v}loading {
             clear_background(BLACK);
@@ -142,6 +148,11 @@ cat << EOF
             ${v}ResCo.tree_cos[1].retrieve().unwrap()?,
             ${v}ResCo.tree_cos[2].retrieve().unwrap()?,
             ${v}ResCo.tree_cos[3].retrieve().unwrap()?,
+        ],
+        // optional: the game plays on without a missing track's file
+        music: [
+            ${v}ResCo.music_cos[0].retrieve().unwrap().ok(),
+            ${v}ResCo.music_cos[1].retrieve().unwrap().ok(),
         ],
         ui_skin: Skin {
             window_style: ${v}window_style,

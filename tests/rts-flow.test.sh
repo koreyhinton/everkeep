@@ -56,7 +56,8 @@
 #                        each PlaceBuilding order before it's applied).
 #   apply-command.sh     Command Player Units Buildings Gold NextId SitePos
 #                        Placeable: one order.
-#   update-units.sh      Units DeltaT: walks units toward their targets.
+#   update-units.sh      Units DeltaT Grid: walks units toward their targets,
+#                        never stepping into a blocked cell.
 #   update-buildings.sh  Units Buildings Grid NextId: builders build, halls
 #                        train, a tick (frame) at a time.
 #   update-scroll.sh     Units View Me: scrolls the view (the world position
@@ -171,7 +172,10 @@ export ${v}vill_Units=world.units
 export ${v}vill_Buildings=world.buildings
 export ${v}vill_Props=world.props
 export ${v}vill_Gold=world.gold
-export ${v}path_Grid=world.grid
+export ${v}enemies_Units=world.units
+export ${v}enemies_Grid=world.grid
+export ${v}enemies_Owner=world.units[unit_i].owner
+export ${v}path_Grid=${v}enemies_Blocked
 export ${v}path_Start=path_start
 export ${v}path_Goal=path_goal
 export ${v}path_Path=path_cells
@@ -179,7 +183,7 @@ export ${v}path_Found=path_found
 export ${v}applypath_Unit=world.units[unit_i]
 export ${v}applypath_Cells=path_cells
 export ${v}applypath_Found=path_found
-export ${v}applypath_Grid=world.grid
+export ${v}applypath_Grid=${v}enemies_Blocked
 export ${v}bld_Units=world.units
 export ${v}bld_Buildings=world.buildings
 export ${v}bld_Grid=world.grid
@@ -189,6 +193,9 @@ export ${v}bld_Gold=world.gold
 export ${v}bld_Rng=world.rng
 export ${v}units_Units=world.units
 export ${v}units_DeltaT=t
+export ${v}units_Grid=world.grid
+export ${v}sep_Units=world.units
+export ${v}sep_Grid=world.grid
 export ${v}scroll_Units=world.units
 export ${v}scroll_View=world.view
 export ${v}scroll_Me=world.me
@@ -578,6 +585,7 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     ` ./update-villagers.sh ${v}vill_ `
     for unit_i in 0..world.units.len() {
         if world.units[unit_i].repath {
+            ` ./block-enemies.sh ${v}enemies_ `
             let unit_pos = world.units[unit_i].pos;
             let unit_target = world.units[unit_i].target;
             let path_start = ((unit_pos.x / CELL) as usize, (unit_pos.y / CELL) as usize);
@@ -587,6 +595,7 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
         }
     }
     ` ./update-units.sh ${v}units_ `
+    ` ./separate-units.sh ${v}sep_ `
     ` ./update-buildings.sh ${v}bld_ `
     ` ./update-scroll.sh ${v}scroll_ `
 

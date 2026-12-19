@@ -3,9 +3,11 @@
 .\#*
 *~
 
-# Third-party art (licenses forbid redistribution) - keep out of the public repo
+# Third-party art and music (licenses forbid or limit redistribution) - keep out of the public repo
 assets/*
 !assets/TINY_SWORDS_LICENSE.txt
+!assets/EPIC_BATTLE_LICENSE.txt
+!assets/CRUSADE_LICENSE.txt
 
 
 # Added by cargo

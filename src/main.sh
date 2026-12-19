@@ -124,7 +124,29 @@ export ${v}frame_Unit=unit
 export ${v}frame_Sprite=pawn_sprite
 
 export ${v}srv_Server=server
+export ${v}press_MenuButtons=menu_buttons
+export ${v}press_Held=menu_held
+export ${v}press_Pressed=menu_pressed
+export ${v}code_Pressed=menu_pressed
+export ${v}code_Code=join_code
+export ${v}code_CodeError=code_error
+export ${v}url_Server=server
+export ${v}url_JoinBy=join_by
+export ${v}url_Code=join_code
+export ${v}url_Url=join_url
 export ${v}join_Url=join_url
+export ${v}reply_Body=join_post.body
+export ${v}reply_JoinBy=join_by
+export ${v}cancel_Ws=ws
+export ${v}leave_Ws=ws
+export ${v}mpbtn_MenuButtons=menu_buttons
+export ${v}codebtn_Code=join_code
+export ${v}codebtn_MenuButtons=menu_buttons
+export ${v}notebtn_MenuButtons=menu_buttons
+export ${v}btndraw_MenuButtons=menu_buttons
+export ${v}codedraw_Code=join_code
+export ${v}codedraw_CodeError=code_error
+export ${v}codedraw_MenuButtons=menu_buttons
 export ${v}poll_Post=join_post
 export ${v}conn_Url=ws_url
 export ${v}rd_Ws=ws
@@ -222,7 +244,6 @@ export ${v}statsdraw_StatsToggle=stats_toggle
 export ${v}uipress_Ui=ui
 export ${v}uipress_GameState=game_state
 export ${v}uipress_Server=server
-export ${v}uipress_JoinSent=join_sent
 export ${v}uipress_BriefingOnline=briefing_online
 export ${v}brief_Preamble=DEFAULT_MAP.preamble
 export ${v}brief_PaperTexture=resources.paper_texture
@@ -253,9 +274,17 @@ ${ORC_PATHFINDING}/models.sh "${ORC_PATHFINDING_VERSION}" || exit 1
 
 cat << EOF
 
+    // index.html's plugin: closes orc ws's websocket
+    #[cfg(target_arch = "wasm32")]
+    unsafe extern "C" {
+        fn everkeep_ws_close();
+    }
+
     enum GameState {
         MainMenu,
+        Multiplayer, // the multiplayer menu: a quick match, or one with a friend
         Briefing,   // the map's preamble; briefing_online says what comes next
+        EnterCode,  // typing a friend's join code
         Starting,   // a new offline game
         Joining,    // waiting for the server's reply to POST /match
         Connecting, // websocket open, waiting for the match to start
@@ -294,6 +323,14 @@ cat << EOF
         let mut game_state = GameState::MainMenu;
         // after the briefing: join a match (true) or start an offline game
         let mut briefing_online = false;
+
+        // the multiplayer screens
+        let mut join_by = JoinBy::Quick;
+        let mut join_code = String::new(); // the code typed on the Enter code screen
+        let mut code_error = String::new(); // what was wrong with it
+        let mut waiting_code = String::new(); // the code a friend needs, while waiting for them
+        let mut menu_buttons: Vec<MenuButton> = vec![]; // as drawn last frame
+        let mut menu_held: Option<MenuAction> = None;
 
         let mut world = NEW_WORLD;
 
@@ -353,6 +390,7 @@ cat << EOF
             ` ./hud-layout.sh ${v}layout_ `
 
             // Update
+            ` ./press-button.sh ${v}press_ `
             match game_state {
                 GameState::MainMenu => {
                     #[cfg(not(target_arch = "wasm32"))]
@@ -379,12 +417,43 @@ cat << EOF
                     ` ./update-menu.sh ${v}uipress_ `
                     window.end(&mut *ui);
                 }
+                GameState::Multiplayer => {
+                    if let Some(MenuAction::Join(picked)) = menu_pressed {
+                        join_by = picked;
+                        briefing_online = true;
+                        game_state = GameState::Briefing;
+                    }
+                    if menu_pressed == Some(MenuAction::Back) || is_key_pressed(KeyCode::Escape) {
+                        game_state = GameState::MainMenu;
+                    }
+                }
                 GameState::Briefing => {
                     let dismissed = is_mouse_button_pressed(MouseButton::Left)
                         || is_key_pressed(KeyCode::Space)
                         || is_key_pressed(KeyCode::Enter);
                     if dismissed {
-                        game_state = if briefing_online { GameState::Joining } else { GameState::Starting };
+                        join_sent = false;
+                        join_code.clear();
+                        code_error.clear();
+                        // keys pressed before now aren't the code's
+                        clear_input_queue();
+                        game_state = if !briefing_online {
+                            GameState::Starting
+                        } else if join_by == JoinBy::Code {
+                            GameState::EnterCode
+                        } else {
+                            GameState::Joining
+                        };
+                    }
+                }
+                GameState::EnterCode => {
+                    ` ./update-code.sh ${v}code_ `
+                    if ${v}code_Submit {
+                        join_sent = false;
+                        game_state = GameState::Joining;
+                    }
+                    if menu_pressed == Some(MenuAction::Back) || is_key_pressed(KeyCode::Escape) {
+                        game_state = GameState::Multiplayer;
                     }
                 }
                 GameState::Starting => {
@@ -402,45 +471,56 @@ cat << EOF
                 }
                 GameState::Joining => {
                     if !join_sent {
-                        let join_url = format!("{}/match", server.clone().unwrap_or_default());
+                        ` ./match-url.sh ${v}url_ `
                         ` ${ORC_WS}/snippets/post.sh ${v}join_ `
                         join_post = ${v}join_Post;
                         join_sent = true;
                     }
                     ` ${ORC_WS}/snippets/post-poll.sh ${v}poll_ `
                     if join_post.done {
-                        let joined: Result<MatchResp, String> = match &join_post.body {
-                            Ok(body) => serde_json::from_str(body).map_err(|e| format!("bad /match reply: {e}")),
-                            Err(e) => Err(format!("couldn't join a match: {e}")),
-                        };
-                        match joined {
-                            Ok(joined) => {
-                                info!("joined match {} as player {}", joined.match_id, joined.player);
-                                let ws_url = format!(
-                                    "{}/ws?match={}&player={}",
-                                    server.clone().unwrap_or_default(),
-                                    joined.match_id,
-                                    joined.player
-                                );
-                                ` ${ORC_WS}/snippets/connect.sh ${v}conn_ `
-                                ws = ${v}conn_Ws;
-                                // turns can arrive along with "start", so clear them now
-                                confirmed.clear();
-                                game_state = GameState::Connecting;
-                            }
-                            Err(reason) => {
-                                ended_reason = reason;
-                                game_state = GameState::Ended;
-                            }
+                        ` ./join-reply.sh ${v}reply_ `
+                        if let Some(joined) = ${v}reply_Joined {
+                            info!("joined match {} as player {}", joined.match_id, joined.player);
+                            let ws_url = format!(
+                                "{}/ws?match={}&player={}",
+                                server.clone().unwrap_or_default(),
+                                joined.match_id,
+                                joined.player
+                            );
+                            ` ${ORC_WS}/snippets/connect.sh ${v}conn_ `
+                            ws = ${v}conn_Ws;
+                            // turns can arrive along with "start", so clear them now
+                            confirmed.clear();
+                            // only who started the match has a friend to give the code to
+                            waiting_code = if join_by == JoinBy::Private { joined.code } else { String::new() };
+                            game_state = GameState::Connecting;
+                        } else if ${v}reply_WrongCode {
+                            code_error = ${v}reply_Message;
+                            game_state = GameState::EnterCode;
+                        } else {
+                            ended_reason = ${v}reply_Message;
+                            game_state = GameState::Ended;
                         }
                     }
                 }
                 GameState::Ended => {
-                    if is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::Escape) {
+                    if menu_pressed == Some(MenuAction::Back)
+                        || is_key_pressed(KeyCode::Space)
+                        || is_key_pressed(KeyCode::Escape)
+                    {
                         game_state = GameState::MainMenu;
                     }
                 }
-                GameState::Connecting => {}
+                GameState::Connecting => {
+                    // waiting for a friend can be cancelled. (Not a quick
+                    // match: the server would pair the next player, or this
+                    // one trying again, with the place left behind.)
+                    let cancelled = menu_pressed == Some(MenuAction::Back) || is_key_pressed(KeyCode::Escape);
+                    if cancelled && !waiting_code.is_empty() {
+                        ` ./ws-close.sh ${v}cancel_ `
+                        game_state = GameState::Multiplayer;
+                    }
+                }
                 GameState::Playing => {
                     if is_key_pressed(KeyCode::Escape) {
                         // pause skips this player's input til it resumes
@@ -483,11 +563,9 @@ cat << EOF
                     }
                     if is_key_pressed(KeyCode::Escape) {
                         // leaving an online match closes the connection
-                        #[cfg(not(target_arch = "wasm32"))]
-                        {
-                            ws.socket = None;
+                        if online {
+                            ` ./ws-close.sh ${v}leave_ `
                         }
-                        ws.state = 2;
                         online = false;
                         game_state = GameState::MainMenu;
                     }
@@ -682,9 +760,36 @@ cat << EOF
             // drawn last frame)
             ` ./hud-buttons.sh ${v}hbtndraw_ `
 
-            // Local: the story's music on the menu and under the king's
-            // message, then the battle's once it's closed, each looping
-            let music_wanted = if matches!(game_state, GameState::MainMenu | GameState::Briefing) { 0 } else { 1 };
+            // Local: the multiplayer screens' buttons, for the draw below and
+            // the next frame's click (none on the other screens)
+            menu_buttons.clear();
+            match game_state {
+                GameState::Multiplayer => {
+                    ` ./mp-menu-buttons.sh ${v}mpbtn_ `
+                }
+                GameState::EnterCode => {
+                    ` ./code-buttons.sh ${v}codebtn_ `
+                }
+                GameState::Ended => {
+                    let ${v}notebtn_Label = "Menu";
+                    ` ./notice-buttons.sh ${v}notebtn_ `
+                }
+                GameState::Connecting if !waiting_code.is_empty() => {
+                    let ${v}notebtn_Label = "Cancel";
+                    ` ./notice-buttons.sh ${v}notebtn_ `
+                }
+                _ => {}
+            }
+
+            // Local: the story's music on the menus and under the king's
+            // message, then the battle's once it's closed (or, with a code to
+            // enter, once it's accepted), each looping
+            let on_menus = matches!(
+                game_state,
+                GameState::MainMenu | GameState::Multiplayer | GameState::Briefing | GameState::EnterCode
+            );
+            let checking_code = join_by == JoinBy::Code && matches!(game_state, GameState::Joining);
+            let music_wanted = if on_menus || checking_code { 0 } else { 1 };
             if music_playing != Some(music_wanted) {
                 if let Some(music) = music_playing.and_then(|i| resources.music[i].as_ref()) {
                     stop_sound(music);
@@ -701,6 +806,19 @@ cat << EOF
                 GameState::MainMenu => {
                     // (the menu's buttons come from the update, through root_ui())
                     ` ./draw-ground.sh ${v}ground_ `
+                }
+                GameState::Multiplayer => {
+                    ` ./draw-ground.sh ${v}ground_ `
+                    let ${v}title_Text = "Multiplayer";
+                    let ${v}title_Code = "";
+                    let ${v}title_Bottom = menu_buttons[0].rect.y - 20.0;
+                    ` ./draw-notice.sh ${v}title_ `
+                    ` ./draw-menu-buttons.sh ${v}btndraw_ `
+                }
+                GameState::EnterCode => {
+                    ` ./draw-ground.sh ${v}ground_ `
+                    ` ./draw-code.sh ${v}codedraw_ `
+                    ` ./draw-menu-buttons.sh ${v}btndraw_ `
                 }
                 GameState::Briefing => {
                     ` ./draw-ground.sh ${v}ground_ `
@@ -732,20 +850,22 @@ cat << EOF
                     }
                 }
                 GameState::Starting | GameState::Joining | GameState::Connecting | GameState::Ended => {
-                    let text = match game_state {
+                    let ${v}note_Text = match game_state {
                         GameState::Joining => "Joining a match...".to_string(),
+                        GameState::Connecting if !waiting_code.is_empty() => {
+                            "Waiting for your friend. Give them this code:".to_string()
+                        }
                         GameState::Connecting => "Waiting for another player...".to_string(),
-                        GameState::Ended => format!("{ended_reason} (Space for the menu)"),
+                        GameState::Ended => ended_reason.clone(),
                         _ => String::new(),
                     };
-                    let text_dimensions = measure_text(text.as_str(), None, 30, 1.0);
-                    draw_text(
-                        text.as_str(),
-                        screen_width() / 2.0 - text_dimensions.width / 2.0,
-                        screen_height() / 2.0,
-                        30.0,
-                        WHITE,
-                    );
+                    let ${v}note_Code = match game_state {
+                        GameState::Connecting => waiting_code.as_str(),
+                        _ => "",
+                    };
+                    let ${v}note_Bottom = screen_height() / 2.0 - 30.0;
+                    ` ./draw-notice.sh ${v}note_ `
+                    ` ./draw-menu-buttons.sh ${v}btndraw_ `
                 }
             }
             next_frame().await

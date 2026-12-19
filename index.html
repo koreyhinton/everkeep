@@ -27,6 +27,25 @@
     <script src="https://cdn.jsdelivr.net/gh/not-fl3/sapp-jsutils@master/js/sapp_jsutils.js"></script>
     <!-- orc ws browser plugin (websockets for multiplayer), copied here by build-web.sh -->
     <script src="orc_ws.js"></script>
+    <!-- closes orc ws's websocket (src/ws-close.sh), which orc_ws.js can't yet, and stops
+         listening to it, so a match that was left can't send into the next one -->
+    <script>
+        miniquad_add_plugin({
+            name: "everkeep",
+            register_plugin: function (importObject) {
+                importObject.env.everkeep_ws_close = function () {
+                    if (orc_ws_socket) {
+                        orc_ws_socket.onopen = orc_ws_socket.onmessage = null;
+                        orc_ws_socket.onerror = orc_ws_socket.onclose = null;
+                        orc_ws_socket.close();
+                    }
+                    orc_ws_socket = null;
+                    orc_ws_state = 2;
+                    orc_ws_inbox = [];
+                };
+            },
+        });
+    </script>
     <script>load("everkeep.wasm");</script> <!-- Your compiled WASM binary -->
 </body>
 </html>

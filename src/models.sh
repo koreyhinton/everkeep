@@ -974,6 +974,41 @@ cat << 'EOF'
     struct MatchResp {
         match_id: String,
         player: usize,
+        #[serde(default)]
+        code: String, // a private match's join code, empty for a quick match
+    }
+
+    // a private match's join code, as sharecmd's server picks them: the
+    // letters leave out the ones easily mixed up (0 and O, 1, I and L)
+    const CODE_LETTERS: &str = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+    const CODE_LENGTH: usize = 5;
+
+    // which match to ask the server for, from the multiplayer menu
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum JoinBy {
+        Quick,   // whoever is waiting
+        Private, // a new match, for a friend with its code
+        Code,    // a friend's match, by its code
+    }
+
+    // what a button on the multiplayer screens does
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum MenuAction {
+        Join(JoinBy),
+        Letter(char), // type it in the code
+        Erase,        // the code's last letter
+        Submit,       // join with the code
+        Back,         // leave the screen (Cancel, while waiting for a friend)
+    }
+
+    // a button on the multiplayer screens (mp-menu-buttons.sh,
+    // code-buttons.sh or notice-buttons.sh): press-button.sh clicks it and
+    // draw-menu-buttons.sh draws it
+    struct MenuButton {
+        rect: Rect,
+        label: String,
+        action: MenuAction,
+        enabled: bool, // greyed out (and clicks do nothing) when false
     }
 
     // sharecmd's lockstep server: "start", "turn" or "end"

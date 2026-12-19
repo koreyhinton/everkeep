@@ -49,11 +49,19 @@ Start the server from a sharecmd checkout (its `build.sh` also needs `../orc`):
 go run . -mode server -addr :8080
 ```
 
-Then start two clients and choose **Multiplayer** in each:
+Then start two clients:
 
 ```bash
 cargo run -- --server http://localhost:8080
 ```
+
+Choose **Multiplayer** in each, then one of:
+
+- **Quick match** pairs you with whoever is waiting, or waits for the next player.
+- **Play with a friend** starts a private match and shows its 5-character join code while it waits (up to 10 minutes, by default). **Cancel** (or Escape) stops waiting.
+- **Enter code** joins a friend's match. Type the code on the keyboard or tap the on-screen keys; a code never has the easily mixed up 0, O, 1, I or L.
+
+A friend's match needs a sharecmd server recent enough to have join codes; with an older one, the game says it needs updating.
 
 The Multiplayer button only shows on desktop when `--server` is given. In the browser it connects to port 8080 on the page's host, or to `?server=URL`.
 

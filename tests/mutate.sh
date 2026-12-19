@@ -124,6 +124,9 @@ tests_for() {
         src/update-hud.sh) echo hud ;;
         src/hud-buttons.sh | src/draw-hud.sh) echo hud phone ;;
         src/draw-preamble.sh) echo preamble ;;
+        src/mp-menu-buttons.sh | src/code-buttons.sh | src/notice-buttons.sh | src/press-button.sh | \
+            src/update-code.sh | src/match-url.sh | src/join-reply.sh | src/draw-menu-buttons.sh | \
+            src/draw-code.sh | src/draw-notice.sh) echo join ;;
         orc-env.sh | build-web.sh | src/main.sh) echo multiplayer ;;
         *) echo rts_flow ;;
     esac
@@ -136,7 +139,8 @@ for snippet in hud-layout update-hud update-placement update-select update-order
     update-objectives draw-objectives draw-drag-box update-minimap-view apply-path \
     update-fog draw-fog update-quests update-buildings hud-buttons draw-preamble update-villagers \
     can-place unit-sheet rival-orders count-stats update-stats draw-stats separate-units \
-    block-enemies; do
+    block-enemies mp-menu-buttons code-buttons notice-buttons press-button update-code match-url \
+    join-reply draw-menu-buttons draw-code draw-notice; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
 mutant missing "orc websockets not wired in" "orc-env.sh build-web.sh src/main.sh" '/ORC_WS/d'
@@ -309,6 +313,60 @@ mutant bug "the preamble drops each paragraph's last line" src/draw-preamble.sh 
     '/^            if !\${v}line\.is_empty() {$/{n;d}'
 mutant bug "the preamble runs off a small screen" src/draw-preamble.sh \
     's/let \${v}panel_w = (screen_width() - 32\.0)\.min(720\.0);/let ${v}panel_w = 720.0;/'
+
+# ---- the multiplayer screens ----
+mutant bug "Play with a friend joins a stranger" src/match-url.sh \
+    's/"?private=1"\.to_string()/String::new()/'
+mutant bug "a typed code isn't sent" src/match-url.sh \
+    's/format!("?code={}", \${!code})/"?code=".to_string()/'
+mutant bug "a server without join codes pairs strangers" src/join-reply.sh \
+    's/ if \${!join_by} != JoinBy::Quick \&\& \${v}resp\.code\.is_empty() =>/ if false =>/'
+mutant bug "a wrong code gets the raw error" src/join-reply.sh \
+    's/\${v}status == "404"/false/'
+mutant bug "a quick match's 404 blames the code" src/join-reply.sh \
+    's/ \&\& \${!join_by} == JoinBy::Code;/;/'
+mutant bug "a full server gets the raw error" src/join-reply.sh \
+    's/\${v}status == "503"/false/'
+mutant bug "any error with a 404 in it is a wrong code" src/join-reply.sh \
+    's/\${v}status == "404"/${v}e.contains("404")/'
+mutant bug "a menu button clicks without its press" src/press-button.sh \
+    's/if \${!held} == \${v}under {/if true {/'
+mutant bug "a menu button's press outlives its release" src/press-button.sh \
+    '/^        \${!held} = None;$/d'
+mutant bug "a greyed-out menu button still works" "src/press-button.sh src/update-code.sh" \
+    's/button\.enabled \&\& //; s/\${!code}\.len() == CODE_LENGTH$/true/'
+mutant bug "a lowercase code isn't accepted" src/update-code.sh \
+    's/\.to_ascii_uppercase()//'
+mutant bug "a code takes letters it can't have" src/update-code.sh \
+    's/CODE_LETTERS\.contains(\*letter)/letter.is_ascii_alphanumeric()/'
+mutant bug "a code takes a sixth letter" src/update-code.sh \
+    's/if \${!code}\.len() < CODE_LENGTH {/if true {/'
+mutant bug "typing after a wrong code doesn't start a new one" src/update-code.sh \
+    's/if !\${!code_error}\.is_empty() {/if false {/'
+mutant bug "Del doesn't erase" src/update-code.sh \
+    '/\${!code}\.pop();/d'
+mutant bug "Join isn't greyed out for a short code" src/code-buttons.sh \
+    's/enabled: \${!code}\.len() == CODE_LENGTH,/enabled: true,/'
+mutant bug "the code keys run off a phone held sideways" src/code-buttons.sh \
+    's/{ 11 } else { 8 }/{ 8 } else { 8 }/; s/\${v}gap)\.min(56\.0);$/${v}gap).max(40.0);/'
+mutant bug "the code keys run off a phone held upright" src/code-buttons.sh \
+    's/{ 11 } else { 8 }/{ 11 } else { 11 }/; s/\${v}gap)\.min(56\.0);$/${v}gap).max(40.0);/'
+mutant bug "the multiplayer menu runs off a small screen" src/mp-menu-buttons.sh \
+    's/let \${v}h = .*;/let ${v}h = 90.0;/'
+mutant bug "disabled menu buttons aren't greyed out" src/draw-menu-buttons.sh \
+    's/if \${v}button\.enabled {/if true {/'
+mutant bug "a menu button's label spills out of it" src/draw-menu-buttons.sh \
+    's/let \${v}label_size = .*;/let ${v}label_size = 48.0f32;/'
+mutant bug "the code screen doesn't show the error" src/draw-code.sh \
+    '/(\${!code_error}\.as_str(), 24\.0/d'
+mutant bug "the code screen's error has nothing behind it" src/draw-code.sh \
+    's/if \${v}text == \${!code_error}\.as_str() {/if false {/'
+mutant bug "the code screen doesn't show the code" src/draw-code.sh \
+    's/if !\${v}letter\.is_empty() {/if false {/'
+mutant bug "the waiting notice doesn't show the code" src/draw-notice.sh \
+    's/if !\${!code}\.is_empty() {/if false {/'
+mutant bug "a long notice runs off the screen" src/draw-notice.sh \
+    's/\.width > screen_width() - 32\.0 {$/.width > 1.0e9 {/'
 
 # ---- the village ----
 mutant bug "a house goes up without a hall" src/can-place.sh \

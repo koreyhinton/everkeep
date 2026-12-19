@@ -40,6 +40,11 @@ Multiplayer runs both players' sims on each machine (see README "Multiplayer"), 
 - Monsters are units owned by `MONSTERS` (2), placed at the map's `lairs` by `world-reset.sh`. For units taking up space, both players' units are one side and the monsters the other: only the other side is solid and blocks paths. The per-player arrays (`gold`, `objectives`, `start`, stats) have only two entries, so never index them with a unit's `owner` unless it can't be a monster.
 - `tests/lockstep.test.sh` checks determinism and the command rules.
 
+## The multiplayer screens
+
+- The multiplayer menu, the Enter code screen and the notices (waiting, the match ended) draw their own buttons, since the main menu's `root_ui()` skin is too big for a phone. `main.sh` builds `menu_buttons` for the current state just before drawing (empty on other screens); `press-button.sh` clicks the ones drawn last frame and `draw-menu-buttons.sh` draws them. `tests/join.test.sh` checks them at phone sizes.
+- Close the websocket with `ws-close.sh`, never by only setting `ws.state`: in the browser it calls `everkeep_ws_close`, a small plugin in `index.html`, since orc ws has no close. A socket left open would send its old match's messages into the next one.
+
 ## Don't use `v` as a name
 
 `bind` turns each name into a lowercase shell variable (`Vel` becomes `vel`). A bind name of `V` would create a shell variable `v` and overwrite the namespace, so later `${v}...` names in that snippet would come out wrong.

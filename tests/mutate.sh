@@ -231,6 +231,8 @@ mutant bug "a box drag over the minimap moves the view" src/update-minimap-view.
     's/ && \${!drag_start}\.is_none()//'
 mutant bug "the view snaps back to walking units off screen" src/update-scroll.sh \
     's/ && \${v}visible {/ {/'
+mutant bug "the view follows units that aren't selected" src/update-scroll.sh \
+    's/ \&\& \${v}unit\.selected \&\& / \&\& /'
 mutant bug "right-click orders no units" src/update-orders.sh \
     's/units: \${v}ids,/units: vec![],/'
 

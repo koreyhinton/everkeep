@@ -128,7 +128,8 @@ tests_for() {
         src/update-fights.sh | src/strike.sh) echo combat ;;
         src/mp-menu-buttons.sh | src/code-buttons.sh | src/notice-buttons.sh | src/press-button.sh | \
             src/update-code.sh | src/match-url.sh | src/join-reply.sh | src/draw-menu-buttons.sh | \
-            src/draw-code.sh | src/draw-notice.sh) echo join ;;
+            src/draw-code.sh | src/draw-notice.sh | src/outcome.sh | src/end-buttons.sh | \
+            src/draw-outcome.sh) echo join ;;
         orc-env.sh | build-web.sh | src/main.sh) echo multiplayer ;;
         *) echo rts_flow ;;
     esac
@@ -142,7 +143,8 @@ for snippet in hud-layout update-hud update-placement update-select update-order
     update-fog draw-fog update-quests update-buildings hud-buttons draw-preamble update-villagers \
     can-place unit-sheet rival-orders count-stats update-stats draw-stats separate-units \
     block-enemies mp-menu-buttons code-buttons notice-buttons press-button update-code match-url \
-    join-reply draw-menu-buttons draw-code draw-notice update-fights strike placing-scroll; do
+    join-reply draw-menu-buttons draw-code draw-notice update-fights strike outcome end-buttons \
+    draw-outcome placing-scroll; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
 mutant missing "orc websockets not wired in" "orc-env.sh build-web.sh src/main.sh" '/ORC_WS/d'
@@ -403,6 +405,36 @@ mutant bug "no health bars" src/draw-world.sh \
     's/if \${v}unit\.wounds > 0 \&\& /if false \&\& /'
 mutant bug "the health bar's always full" src/draw-world.sh \
     's/32\.0 \* \${v}left_hp/32.0/'
+
+# ---- the end of the game ----
+mutant bug "the forest is clear on a map without monsters" src/update-objectives.sh \
+    's/\${!monsters_killed}\.iter()\.sum::<u32>() > 0 \&\& //'
+mutant bug "the forest is clear with monsters left" src/update-objectives.sh \
+    's/ \&\& !\${!units}\.iter()\.any(|unit| unit\.owner == MONSTERS);/;/'
+mutant bug "only player 0 clears the forest" src/update-objectives.sh \
+    '/\${!objectives}\[1\] |= OBJ_MAP_FINAL;/d'
+mutant bug "the end screen shows every frame" src/outcome.sh \
+    '/^ *\${!outcome_seen} = true;$/d'
+mutant bug "the end screen shows again after Continue" src/outcome.sh \
+    's/if \${!outcome_seen} {/if false {/'
+mutant bug "the win is the other player's" src/outcome.sh \
+    's/\${!objectives}\[\${!me}\.min(1)\]/${!objectives}[1 - ${!me}.min(1)]/'
+mutant bug "nothing left isn't a loss" src/outcome.sh \
+    's/} else if \${v}gone {/} else if false {/'
+mutant bug "units left don't keep the game going" src/outcome.sh \
+    's/let \${v}gone = !\${!units}\.iter()\.any(|unit| unit\.owner == \${!me}) \&\& /let ${v}gone = /'
+mutant bug "buildings left don't keep the game going" src/outcome.sh \
+    's/ \&\& !\${!buildings}\.iter()\.any(|building| building\.owner == \${!me});/;/'
+mutant bug "a loss offers Continue" src/end-buttons.sh \
+    's/if \${!outcome} == Outcome::Won {/if true {/'
+mutant bug "the end screen's buttons overlap" src/end-buttons.sh \
+    's/(\${v}w + 16\.0) \* i as f32/0.0/'
+mutant bug "the end screen's columns are the rival's first" src/draw-outcome.sh \
+    's/let \${v}mine = \${!stats}\[\${!me}\.min(1)\];/let ${v}mine = ${!stats}[1 - ${!me}.min(1)];/'
+mutant bug "the end screen doesn't shrink on a phone" src/draw-outcome.sh \
+    's/let \${v}scale = .*;/let ${v}scale = 1.0;/'
+mutant bug "the end screen doesn't say how it ended" src/draw-outcome.sh \
+    '/draw_text(\${v}headline,/d'
 
 # ---- the multiplayer screens ----
 mutant bug "Play with a friend joins a stranger" src/match-url.sh \

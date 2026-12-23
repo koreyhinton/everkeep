@@ -125,6 +125,18 @@ export ${v}bld_Rng=world.rng
 export ${v}obj_Units=world.units
 export ${v}obj_Buildings=world.buildings
 export ${v}obj_Objectives=world.objectives
+export ${v}obj_MonstersKilled=world.monsters_killed
+export ${v}outcome_Units=world.units
+export ${v}outcome_Buildings=world.buildings
+export ${v}outcome_Objectives=world.objectives
+export ${v}outcome_Me=world.me
+export ${v}outcome_OutcomeSeen=world.outcome_seen
+export ${v}endbtn_Outcome=reached
+export ${v}endbtn_MenuButtons=menu_buttons
+export ${v}enddraw_Outcome=reached
+export ${v}enddraw_Stats=stats
+export ${v}enddraw_Me=world.me
+export ${v}enddraw_Bottom=menu_buttons[0].rect.y
 export ${v}scroll_Units=world.units
 export ${v}scroll_View=world.view
 export ${v}scroll_Me=world.me
@@ -149,6 +161,7 @@ export ${v}reply_Body=join_post.body
 export ${v}reply_JoinBy=join_by
 export ${v}cancel_Ws=ws
 export ${v}leave_Ws=ws
+export ${v}endleave_Ws=ws
 export ${v}mpbtn_MenuButtons=menu_buttons
 export ${v}codebtn_Code=join_code
 export ${v}codebtn_MenuButtons=menu_buttons
@@ -301,7 +314,8 @@ cat << EOF
         Connecting, // websocket open, waiting for the match to start
         Playing,
         Paused,
-        Ended, // the match ended; ended_reason says why
+        Over(Outcome), // the end screen, over the game: Continue plays on
+        Ended,         // the match ended; ended_reason says why
     }
 
     struct Resources {
@@ -569,6 +583,23 @@ cat << EOF
                         }
                     }
                 }
+                GameState::Over(reached) => {
+                    // the end screen: Continue (or Space) plays on, after a
+                    // win; Main menu (or Escape) leaves, closing an online
+                    // match's connection
+                    let continued = reached == Outcome::Won
+                        && (menu_pressed == Some(MenuAction::Continue) || is_key_pressed(KeyCode::Space));
+                    if continued {
+                        game_state = GameState::Playing;
+                    }
+                    if menu_pressed == Some(MenuAction::Back) || is_key_pressed(KeyCode::Escape) {
+                        if online {
+                            ` ./ws-close.sh ${v}endleave_ `
+                        }
+                        online = false;
+                        game_state = GameState::MainMenu;
+                    }
+                }
                 GameState::Paused => {
                     if is_key_pressed(KeyCode::Space) {
                         game_state = GameState::Playing;
@@ -586,7 +617,7 @@ cat << EOF
 
             // Network: read everything the server sent since the last frame
             let net_active = matches!(game_state, GameState::Connecting)
-                || (online && matches!(game_state, GameState::Playing | GameState::Paused));
+                || (online && matches!(game_state, GameState::Playing | GameState::Paused | GameState::Over(_)));
             if net_active {
                 let mut started: Option<(usize, i64)> = None;
                 let mut end_reason: Option<String> = None;
@@ -634,7 +665,7 @@ cat << EOF
             // ticks) apply both players' confirmed orders; online, wait (stall)
             // until the server has sent them.
             let sim_running = matches!(game_state, GameState::Playing)
-                || (online && matches!(game_state, GameState::Paused));
+                || (online && matches!(game_state, GameState::Paused | GameState::Over(_)));
             if sim_running {
                 acc += t.min(0.25);
                 let mut stalled = false;
@@ -749,23 +780,34 @@ cat << EOF
                 }
             }
 
+            // Local: this player's game ends, once: the end screen (offline,
+            // the sim waits behind it; online it goes on)
+            if matches!(game_state, GameState::Playing) {
+                ` ./outcome.sh ${v}outcome_ `
+                if let Some(reached) = ${v}outcome_Outcome {
+                    game_state = GameState::Over(reached);
+                }
+            }
+
             // Local: this player's fog of war, from where everything is after
             // the sim (and while paused online, as the sim goes on). The draw
             // below reads light: draw-world, draw-fog and draw-minimap.
             let mut light: Vec<f32> = vec![];
-            if matches!(game_state, GameState::Playing | GameState::Paused) {
+            if matches!(game_state, GameState::Playing | GameState::Paused | GameState::Over(_)) {
                 ` ./update-fog.sh ${v}fog_ `
             }
 
             // Local: both players' end-game statistics, for the stats panel
+            // and the end screen
             let mut stats = [Stats::default(); 2];
-            if world.stats_open && matches!(game_state, GameState::Playing | GameState::Paused) {
+            let stats_shown = world.stats_open && matches!(game_state, GameState::Playing | GameState::Paused);
+            if stats_shown || matches!(game_state, GameState::Over(_)) {
                 ` ./count-stats.sh ${v}stats_ `
             }
 
             // Local: the sim's checksum, for draw-net-status.sh to show online
             let mut checksum: u32 = 0;
-            if online && matches!(game_state, GameState::Playing | GameState::Paused) {
+            if online && matches!(game_state, GameState::Playing | GameState::Paused | GameState::Over(_)) {
                 ` ./world-checksum.sh ${v}sum_ `
             }
 
@@ -791,6 +833,9 @@ cat << EOF
                 GameState::Connecting if !waiting_code.is_empty() => {
                     let ${v}notebtn_Label = "Cancel";
                     ` ./notice-buttons.sh ${v}notebtn_ `
+                }
+                GameState::Over(reached) => {
+                    ` ./end-buttons.sh ${v}endbtn_ `
                 }
                 _ => {}
             }
@@ -838,7 +883,7 @@ cat << EOF
                     ` ./draw-ground.sh ${v}ground_ `
                     ` ./draw-preamble.sh ${v}brief_ `
                 }
-                GameState::Playing | GameState::Paused => {
+                GameState::Playing | GameState::Paused | GameState::Over(_) => {
                     ` ./draw-ground.sh ${v}ground_ `
                     ` ./draw-world.sh ${v}world_ `
                     ` ./draw-fog.sh ${v}fogdraw_ `
@@ -850,6 +895,10 @@ cat << EOF
                     ` ./draw-stats.sh ${v}statsdraw_ `
                     if online {
                         ` ./draw-net-status.sh ${v}status_ `
+                    }
+                    if let GameState::Over(reached) = game_state {
+                        ` ./draw-outcome.sh ${v}enddraw_ `
+                        ` ./draw-menu-buttons.sh ${v}btndraw_ `
                     }
                     if let GameState::Paused = game_state {
                         let text = if online { "Paused (Escape leaves the match)" } else { "Paused" };

@@ -435,8 +435,9 @@ cat << 'EOF'
     const OBJ_BUILD_FIELDHOUSE: u32 = 1 << 4;
     const OBJ_BUILD_BARRACKS: u32 = 1 << 5;
     const OBJ_TRAIN_WARRIOR: u32 = 1 << 6;
-    // the map's final objective (its text is Map::final_objective); nothing
-    // completes it until there are enemies
+    // the map's final objective (its text is Map::final_objective): every
+    // monster killed, which completes it for both players at once
+    // (update-objectives.sh), and the game is won (outcome.sh)
     const OBJ_MAP_FINAL: u32 = 1 << 7;
     // every objective but the map's final one, in the order the quest bubble
     // lists them; the bubble adds the map's final objective last
@@ -816,6 +817,17 @@ cat << 'EOF'
         Attack,              // the next left click on a monster sets the selection on it
     }
 
+    // how this player's game ended (outcome.sh), for the end screen
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Outcome {
+        Won,  // the map's final objective is done: the forest is clear
+        Lost, // they have nothing left: no units and no buildings
+    }
+
+    // the end screen's statistics, in the order the stats panel and the end
+    // screen list them (count-stats.sh's Stats fields, in this order)
+    const STATS_LABELS: [&str; 4] = ["Villagers protected", "Houses protected", "Monsters killed", "City value"];
+
     // the end-game statistics, per player, from count-stats.sh
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     struct Stats {
@@ -999,6 +1011,7 @@ cat << 'EOF'
         moving: bool,             // local: Move was pressed, so the next left click orders a move
         attacking: bool,          // local: Attack was pressed, so the next left click on a monster orders an attack
         stats_open: bool,         // local: the stats panel is showing
+        outcome_seen: bool,       // local: the end screen has shown (Continue plays on without it)
     }
 
     // an empty world, before world-reset.sh
@@ -1024,6 +1037,7 @@ cat << 'EOF'
         moving: false,
         attacking: false,
         stats_open: false,
+        outcome_seen: false,
     };
 
     // An order. On the wire: {"op":"move","units":[0,1],"x":740,"y":300}.
@@ -1082,7 +1096,8 @@ cat << 'EOF'
         Letter(char), // type it in the code
         Erase,        // the code's last letter
         Submit,       // join with the code
-        Back,         // leave the screen (Cancel, while waiting for a friend)
+        Back,         // leave the screen (Cancel, while waiting for a friend; the end screen's Main menu)
+        Continue,     // the end screen's Continue: play on
     }
 
     // a button on the multiplayer screens (mp-menu-buttons.sh,

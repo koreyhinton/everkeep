@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units Buildings Objectives
+. ${NSMAP}/bind ${v} Units Buildings Objectives MonstersKilled
 
 cat << EOF
 
@@ -48,6 +48,14 @@ cat << EOF
         }
     }
 
+    // The map's final objective: the forest is clear once no monster is
+    // left and at least one was killed (so a map without monsters is never
+    // won). The monsters are everyone's, so it completes for both players.
+    let ${v}cleared = ${!monsters_killed}.iter().sum::<u32>() > 0 && !${!units}.iter().any(|unit| unit.owner == MONSTERS);
+    if ${v}cleared {
+        ${!objectives}[0] |= OBJ_MAP_FINAL;
+        ${!objectives}[1] |= OBJ_MAP_FINAL;
+    }
     // A player finds the rival's (finished or not)
     // main hall when it comes into their sight: within SIGHT_RANGE of one of
     // their units (from its feet) or buildings (from its footprint), measured

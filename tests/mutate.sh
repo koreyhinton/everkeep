@@ -119,7 +119,7 @@ tests_for() {
         src/draw-stats.sh) echo stats phone ;;
         src/draw-objectives.sh | src/hud-layout.sh) echo rts_flow phone ;;
         src/update-unit-frame.sh | src/unit-sheet.sh) echo draw_unit ;;
-        src/update-orders.sh) echo rts_flow ;;
+        src/update-orders.sh | src/placing-scroll.sh) echo rts_flow ;;
         src/draw-world.sh) echo draw_unit drag_select rts_flow ;;
         src/update-select.sh) echo drag_select rts_flow ;;
         src/update-hud.sh) echo hud ;;
@@ -142,7 +142,7 @@ for snippet in hud-layout update-hud update-placement update-select update-order
     update-fog draw-fog update-quests update-buildings hud-buttons draw-preamble update-villagers \
     can-place unit-sheet rival-orders count-stats update-stats draw-stats separate-units \
     block-enemies mp-menu-buttons code-buttons notice-buttons press-button update-code match-url \
-    join-reply draw-menu-buttons draw-code draw-notice update-fights strike; do
+    join-reply draw-menu-buttons draw-code draw-notice update-fights strike placing-scroll; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
 mutant missing "orc websockets not wired in" "orc-env.sh build-web.sh src/main.sh" '/ORC_WS/d'
@@ -231,6 +231,14 @@ mutant bug "a box drag over the minimap moves the view" src/update-minimap-view.
     's/ && \${!drag_start}\.is_none()//'
 mutant bug "the view snaps back to walking units off screen" src/update-scroll.sh \
     's/ && \${v}visible {/ {/'
+mutant bug "placing never scrolls" src/placing-scroll.sh \
+    's/if \${!placing}\.is_some() \&\& \${v}in_band {/if false {/'
+mutant bug "the edge scrolls when not placing" src/placing-scroll.sh \
+    's/if \${!placing}\.is_some() \&\& /if /'
+mutant bug "the whole HUD scrolls while placing" src/placing-scroll.sh \
+    's/ \&\& \${v}mouse_y < \${v}hud_top + 8\.0;/;/'
+mutant bug "the band reaches up the map" src/placing-scroll.sh \
+    's/\${v}mouse_y >= \${v}hud_top - PLACING_EDGE \&\& /${v}mouse_y >= 0.0 \&\& /'
 mutant bug "the view follows units that aren't selected" src/update-scroll.sh \
     's/ \&\& \${v}unit\.selected \&\& / \&\& /'
 mutant bug "right-click orders no units" src/update-orders.sh \

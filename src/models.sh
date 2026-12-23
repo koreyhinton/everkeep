@@ -406,6 +406,12 @@ cat << 'EOF'
     const HUD_TEXT_W: f32 = 170.0;
     // the view scrolls to keep a walking unit this far inside its edges
     const SCROLL_MARGIN: f32 = 120.0;
+    // while placing a building, the mouse in a band along the map's bottom
+    // edge (PLACING_EDGE above the HUD, and the HUD's empty top 8 px) scrolls
+    // the view down at PLACING_SCROLL px a second, so a spot under the HUD
+    // can be brought up to place on (placing-scroll.sh)
+    const PLACING_EDGE: f32 = 24.0;
+    const PLACING_SCROLL: f32 = 600.0;
 
     // a unit sees this far from its feet, and a hall from its footprint
     const SIGHT_RANGE: f32 = 300.0;

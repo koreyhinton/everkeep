@@ -19,10 +19,10 @@ cat << EOF
         let ${v}mine = ${!stats}[${!me}.min(1)];
         let ${v}theirs = ${!stats}[1 - ${!me}.min(1)];
         let ${v}rows: [(&str, String, String); 4] = [
-            ("Villagers protected", ${v}mine.villagers.to_string(), ${v}theirs.villagers.to_string()),
-            ("Houses protected", ${v}mine.houses.to_string(), ${v}theirs.houses.to_string()),
-            ("Monsters killed", ${v}mine.monsters_killed.to_string(), ${v}theirs.monsters_killed.to_string()),
-            ("City value", ${v}mine.city_value.to_string(), ${v}theirs.city_value.to_string()),
+            (STATS_LABELS[0], ${v}mine.villagers.to_string(), ${v}theirs.villagers.to_string()),
+            (STATS_LABELS[1], ${v}mine.houses.to_string(), ${v}theirs.houses.to_string()),
+            (STATS_LABELS[2], ${v}mine.monsters_killed.to_string(), ${v}theirs.monsters_killed.to_string()),
+            (STATS_LABELS[3], ${v}mine.city_value.to_string(), ${v}theirs.city_value.to_string()),
         ];
         let ${v}title = "The king's town appraiser";
         // its size at full scale, then scaled down to fit the map area

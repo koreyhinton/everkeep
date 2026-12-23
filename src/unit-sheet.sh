@@ -7,8 +7,8 @@ v=$1
 cat << EOF
 
     // the sheet the Unit draws (Unit::sheet, an index into UNIT_SHEETS, or
-    // into MONSTER_SHEETS for a monster, which only stands). A
-    // warrior runs or stands. A pawn or villager working uses its tool (a
+    // into MONSTER_SHEETS for a monster: its three, standing, running and
+    // striking). A warrior strikes, runs or stands. A pawn or villager working uses its tool (a
     // builder hammers); carrying, it holds its load; otherwise it runs or
     // stands, holding its tool if it has one
     let ${v}tool = ${!unit}.tool as usize; // 0 none, then axe, hammer, knife, pickaxe
@@ -18,7 +18,10 @@ cat << EOF
         _ => 2,             // meat
     };
     ${!unit}.sheet = if ${!unit}.owner == MONSTERS {
-        ${!unit}.kind as usize - UnitKind::TorchGoblin as usize
+        let ${v}doing = if ${!unit}.striking { 2 } else { ${!unit}.running as usize };
+        (${!unit}.kind as usize - UnitKind::TorchGoblin as usize) * 3 + ${v}doing
+    } else if ${!unit}.kind == UnitKind::Warrior && ${!unit}.striking {
+        WARRIOR_ATTACK_SHEET
     } else if ${!unit}.kind == UnitKind::Warrior {
         20 + ${!unit}.running as usize
     } else if ${!unit}.working {

@@ -119,11 +119,13 @@ tests_for() {
         src/draw-stats.sh) echo stats phone ;;
         src/draw-objectives.sh | src/hud-layout.sh) echo rts_flow phone ;;
         src/update-unit-frame.sh | src/unit-sheet.sh) echo draw_unit ;;
+        src/update-orders.sh) echo rts_flow ;;
         src/draw-world.sh) echo draw_unit drag_select rts_flow ;;
         src/update-select.sh) echo drag_select rts_flow ;;
         src/update-hud.sh) echo hud ;;
         src/hud-buttons.sh | src/draw-hud.sh) echo hud phone ;;
         src/draw-preamble.sh) echo preamble ;;
+        src/update-fights.sh | src/strike.sh) echo combat ;;
         src/mp-menu-buttons.sh | src/code-buttons.sh | src/notice-buttons.sh | src/press-button.sh | \
             src/update-code.sh | src/match-url.sh | src/join-reply.sh | src/draw-menu-buttons.sh | \
             src/draw-code.sh | src/draw-notice.sh) echo join ;;
@@ -140,7 +142,7 @@ for snippet in hud-layout update-hud update-placement update-select update-order
     update-fog draw-fog update-quests update-buildings hud-buttons draw-preamble update-villagers \
     can-place unit-sheet rival-orders count-stats update-stats draw-stats separate-units \
     block-enemies mp-menu-buttons code-buttons notice-buttons press-button update-code match-url \
-    join-reply draw-menu-buttons draw-code draw-notice; do
+    join-reply draw-menu-buttons draw-code draw-notice update-fights strike; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
 mutant missing "orc websockets not wired in" "orc-env.sh build-web.sh src/main.sh" '/ORC_WS/d'
@@ -313,6 +315,84 @@ mutant bug "the preamble drops each paragraph's last line" src/draw-preamble.sh 
     '/^            if !\${v}line\.is_empty() {$/{n;d}'
 mutant bug "the preamble runs off a small screen" src/draw-preamble.sh \
     's/let \${v}panel_w = (screen_width() - 32\.0)\.min(720\.0);/let ${v}panel_w = 720.0;/'
+
+# ---- fighting ----
+mutant bug "sneaking doesn't halve the alert radius" src/update-fights.sh \
+    's/ALERT_RADIUS \/ 2\.0 } else/ALERT_RADIUS } else/'
+mutant bug "a hit doesn't wake the lair" src/update-fights.sh \
+    's/ || \${v}monster\.hit_by\.is_some() {/ {/'
+mutant bug "monsters go for villagers" src/update-fights.sh \
+    's/let \${v}prey = \*\${v}owner != MONSTERS \&\& matches!(\${v}kind, UnitKind::Pawn | UnitKind::Warrior);/let ${v}prey = *${v}owner != MONSTERS;/'
+mutant bug "a bothered lair wakes every lair" src/update-fights.sh \
+    's/\&\& \${v}bothered\[\${v}unit\.lair\] {/\&\& ${v}bothered.iter().any(|lair| *lair) {/'
+mutant bug "monsters have no leash" src/update-fights.sh \
+    's/\.length() > LEASH;/.length() > 1.0e9;/'
+mutant bug "a monster with no foe left stays out" src/update-fights.sh \
+    's/(\${v}leashed || (\${v}homeless \&\& \${v}had_foe))/${v}leashed/'
+mutant bug "a monster going home turns to fight" src/update-fights.sh \
+    's/if \${v}monster \&\& !\${v}unit\.returning \&\& !\${v}leashed \&\& /if ${v}monster \&\& !${v}leashed \&\& /'
+mutant bug "a marching warrior stops to fight" src/update-fights.sh \
+    's/if \${v}warrior \&\& !\${v}unit\.marching \&\& \${v}unit\.foe\.is_none() {/if ${v}warrior \&\& ${v}unit.foe.is_none() {/'
+mutant bug "a Move order never ends" src/update-fights.sh \
+    '/^            \${v}unit\.marching = false;$/d'
+mutant bug "a warrior doesn't fight back" src/update-fights.sh \
+    's/\${v}hitter\.or(\${v}near)/${v}near/'
+mutant bug "an idle warrior ignores monsters in its reach" src/update-fights.sh \
+    's/\${v}hitter\.or(\${v}near)/${v}hitter/'
+mutant bug "a warrior chases a foe out of sight" src/update-fights.sh \
+    's/} else { \${v}seen }/} else { true }/'
+mutant bug "a warrior's foe needs its own sight" src/update-fights.sh \
+    's/mine\.1 == \${v}unit\.owner \&\& (mine\.3 - other\.3)/mine.0 == ${v}unit.id \&\& (mine.3 - other.3)/'
+mutant bug "units strike from anywhere" src/update-fights.sh \
+    's/\.length() <= \${v}info\.reach {/.length() <= 1.0e9 {/'
+mutant bug "a moving foe keeps its old path" src/update-fights.sh \
+    '/chase_at = \${v}foe_pos;/{n;n;s/repath = true/repath = false/}'
+mutant bug "a striker doesn't face its foe" src/update-fights.sh \
+    '/\${v}unit\.flip = \${v}foe_pos\.x < \${v}unit\.pos\.x;/d'
+mutant bug "blows ignore the cooldown" src/strike.sh \
+    '/\${!units}\[\${v}i\]\.cooldown = \${v}info\.cooldown;/d'
+mutant bug "a blow lands out of reach" src/strike.sh \
+    's/if \${v}in_reach \&\& /if /'
+mutant bug "kills aren't counted" src/strike.sh \
+    '/\${!monsters_killed}\[\${v}killer\] += 1;/d'
+mutant bug "the dead stay" src/strike.sh \
+    '/\.retain(/d'
+mutant bug "a monster doesn't feel a hit" src/strike.sh \
+    '/\.hit_by = Some(/d'
+mutant bug "every blow is the same" src/strike.sh \
+    's/+ \${v}info\.damage)/+ 10)/'
+mutant bug "an Attack sets the other player's warriors on it" src/apply-command.sh \
+    '/^ *\&\& \${v}unit\.owner == \${!player}$/d'
+mutant bug "an Attack can target anyone" src/apply-command.sh \
+    's/unit\.id == \*\${v}target \&\& unit\.owner == MONSTERS/unit.id == *${v}target/'
+mutant bug "a Move doesn't end a fight" src/apply-command.sh \
+    '/^ *\${v}unit\.foe = None;$/d'
+mutant bug "monsters have no post" src/world-reset.sh \
+    '/^ *post: \${v}pos,$/d'
+mutant bug "every monster is in the first lair" src/world-reset.sh \
+    '/^ *lair: \${v}lair_i,$/d'
+mutant bug "the checksum skips wounds" src/world-checksum.sh \
+    '/\${v}unit\.wounds,/d'
+mutant bug "a right-click on a monster moves" src/update-orders.sh \
+    's/let \${v}attacks = .*;/let ${v}attacks = false;/'
+mutant bug "Attack's tap on the ground moves" src/update-orders.sh \
+    's/!\${v}attacks \&\& (\${v}right || \${!moving})/!${v}attacks \&\& (${v}right || ${!moving} || ${!attacking})/'
+mutant bug "no Attack button" src/hud-buttons.sh \
+    's/^        if \${v}warriors {$/        if false {/'
+mutant bug "a fighting group gets Build buttons" src/hud-buttons.sh \
+    's/let \${v}pawns = !\${v}warriors \&\& /let ${v}pawns = /'
+mutant bug "Attack doesn't turn Move off" src/update-hud.sh \
+    '/^ *\${!moving} = false;$/d'
+mutant bug "Move doesn't turn Attack off" src/update-hud.sh \
+    '/^ *\${!attacking} = false;$/d'
+mutant bug "a striking warrior doesn't swing" src/unit-sheet.sh \
+    's/\${!unit}\.kind == UnitKind::Warrior \&\& \${!unit}\.striking/false/'
+mutant bug "a monster doesn't strike in its picture" src/unit-sheet.sh \
+    's/if \${!unit}\.striking { 2 }/if false { 2 }/'
+mutant bug "no health bars" src/draw-world.sh \
+    's/if \${v}unit\.wounds > 0 \&\& /if false \&\& /'
+mutant bug "the health bar's always full" src/draw-world.sh \
+    's/32\.0 \* \${v}left_hp/32.0/'
 
 # ---- the multiplayer screens ----
 mutant bug "Play with a friend joins a stranger" src/match-url.sh \
@@ -913,8 +993,6 @@ mutant bug "a warrior draws the pawn's sheets" src/unit-sheet.sh \
     's/if \${!unit}\.kind == UnitKind::Warrior {/if false {/'
 mutant bug "a warrior never runs" src/unit-sheet.sh \
     's/20 + \${!unit}\.running as usize/20/'
-mutant bug "warriors are offered Build buttons" src/hud-buttons.sh \
-    's/unit\.owner == \${!me} \&\& unit\.kind == UnitKind::Pawn);/unit.owner == ${!me});/'
 mutant bug "warriors get no Move" src/hud-buttons.sh \
     's/^    if \${v}units {$/    if ${v}pawns {/'
 mutant bug "Train Warrior shows on an unfinished barracks" src/hud-buttons.sh \
@@ -946,9 +1024,9 @@ mutant bug "the HUD's buttons don't shrink on a phone" src/hud-buttons.sh \
 mutant bug "Cancel Placing does nothing" src/update-hud.sh \
     's/HudAction::CancelPlacing => \${!placing} = None,/HudAction::CancelPlacing => {}/'
 mutant bug "Move does nothing" src/update-hud.sh \
-    's/HudAction::Move => \${!moving} = !\${!moving},/HudAction::Move => {}/'
+    '/^ *\${!moving} = !\${!moving};$/d'
 mutant bug "Move can't be turned off" src/update-hud.sh \
-    's/HudAction::Move => \${!moving} = !\${!moving},/HudAction::Move => ${!moving} = true,/'
+    's/^\( *\)\${!moving} = !\${!moving};$/\1${!moving} = true;/'
 mutant bug "the HUD's summary doesn't shrink on a phone" src/draw-hud.sh \
     's/let \${v}summary_size = .*/let ${v}summary_size = 26.0;/'
 mutant bug "the HUD's hint doesn't shrink on a phone" src/draw-hud.sh \
@@ -960,9 +1038,7 @@ mutant bug "no hint while moving" src/draw-hud.sh \
 mutant bug "the quest bubble doesn't shrink on a phone" src/draw-objectives.sh \
     's/let \${v}scale = .*;/let ${v}scale = 1.0;/'
 mutant bug "Move's left click orders nothing" src/update-orders.sh \
-    's/let \${v}left = \${!moving} \&\& is_mouse_button_pressed(MouseButton::Left);/let ${v}left = false;/'
-mutant bug "a left click orders a move without Move" src/update-orders.sh \
-    's/let \${v}left = \${!moving} \&\& /let ${v}left = /'
+    's/let \${v}left = is_mouse_button_pressed(MouseButton::Left);/let ${v}left = false;/'
 mutant bug "Move stays on after its order" src/update-orders.sh \
     '/^ *\${!moving} = false;$/d'
 

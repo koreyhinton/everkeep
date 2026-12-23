@@ -25,6 +25,7 @@ export ${v}hbtn_Buildings=world.buildings
 export ${v}hbtn_Gold=world.gold[world.me]
 export ${v}hbtn_Placing=world.placing
 export ${v}hbtn_Moving=world.moving
+export ${v}hbtn_Attacking=world.attacking
 export ${v}hbtn_Me=world.me
 export ${v}hbtn_HudButtons=hud_buttons
 export ${v}drawhud_Units=world.units
@@ -32,6 +33,7 @@ export ${v}drawhud_Buildings=world.buildings
 export ${v}drawhud_Gold=world.gold[world.me]
 export ${v}drawhud_Placing=world.placing
 export ${v}drawhud_Moving=world.moving
+export ${v}drawhud_Attacking=world.attacking
 export ${v}drawhud_Me=world.me
 export ${v}drawhud_HudButtons=hud_buttons
 export ${v}quests_Objectives=world.objectives[world.me]
@@ -266,6 +268,19 @@ fn the_bubble_and_the_stats_panel_fit_a_phone() {
         for draw in frame.draws.iter().filter(|draw| draw.part == "objectives") {
             assert!(!draw.rect.overlaps(&frame.stats_toggle), "at {size:?}: the bubble covers the Stats toggle");
         }
+    }
+}
+
+// a pawn and a warrior selected: a fighting group, with Move and Attack
+// only (the five Build buttons too wouldn't fit a phone's HUD)
+#[test]
+fn the_hud_fits_a_phone_with_a_pawn_and_a_warrior_selected() {
+    for size in PHONES {
+        let warrior = Unit { id: 3, kind: UnitKind::Warrior, ..pawn() };
+        let world = World { units: vec![pawn(), warrior], buildings: vec![hall()], ..NEW_WORLD };
+        let frame = overlays(&world, size);
+        assert_eq!(frame.buttons.len(), 2, "a pawn and a warrior should show Move and Attack");
+        assert_hud_fits(&frame, size, "a pawn and a warrior");
     }
 }
 EOF

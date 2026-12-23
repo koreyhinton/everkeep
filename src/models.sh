@@ -470,13 +470,42 @@ cat << 'EOF'
         Pawn,     // the player's builder: selectable, takes orders
         Villager, // works around its house on its own and pays tribute
         Warrior,  // selectable and takes orders like a pawn, but doesn't build
-        // the monsters, owned by MONSTERS: they stand at their lairs (no
-        // fighting yet). In MONSTER_SHEETS's order.
+        // the monsters, owned by MONSTERS: they stand at their lairs until
+        // bothered (update-fights.sh). In MONSTER_SHEETS's order.
         TorchGoblin,
         SpearGoblin,
         Gnoll,
         Bear,
     }
+
+    // how each kind of unit fights: one entry per UnitKind, in its order
+    // (UNIT_INFO[kind as usize]). Starting numbers, to tune: one warrior
+    // can just clear the goblins' camp, and the bears take a few.
+    struct UnitInfo {
+        max_hp: u32,
+        damage: u32,   // a strike's; 0 for a kind that doesn't fight
+        reach: f32,    // from its feet to its foe's, to strike
+        cooldown: u32, // ticks between strikes
+    }
+
+    const UNIT_INFO: [UnitInfo; 7] = [
+        UnitInfo { max_hp: 60, damage: 0, reach: 0.0, cooldown: 0 },     // Pawn
+        UnitInfo { max_hp: 60, damage: 0, reach: 0.0, cooldown: 0 },     // Villager
+        UnitInfo { max_hp: 200, damage: 20, reach: 60.0, cooldown: 40 }, // Warrior
+        UnitInfo { max_hp: 50, damage: 6, reach: 60.0, cooldown: 60 },   // TorchGoblin
+        UnitInfo { max_hp: 60, damage: 8, reach: 70.0, cooldown: 60 },   // SpearGoblin
+        UnitInfo { max_hp: 40, damage: 5, reach: 60.0, cooldown: 60 },   // Gnoll (melee until it throws, in Enemies PR 2c)
+        UnitInfo { max_hp: 300, damage: 25, reach: 64.0, cooldown: 75 }, // Bear
+    ];
+
+    // a lair is bothered (all its monsters set on the nearest of the
+    // players' pawns and warriors in MONSTER_SIGHT) by one of them coming
+    // this close to one of its monsters, or half as close walking under a
+    // Move order (sneaking), or by one of its monsters being hit
+    const ALERT_RADIUS: f32 = 250.0;
+    const MONSTER_SIGHT: f32 = 400.0;
+    // a monster this far from its post gives up its fight and goes home
+    const LEASH: f32 = 500.0;
 
     // the monsters' side: the owner of every monster, next to players 0 and
     // 1. It has no gold, objectives or stats, so it's no index into them.
@@ -715,7 +744,7 @@ cat << 'EOF'
     // the unit sprite sheets (Units/<color> Units/<name>.png), with their
     // frame counts: the pawn's, then the warrior's and the archer's. unit-sheet.sh picks one
     // for a unit (Unit::sheet).
-    const UNIT_SHEETS: [(&str, u32); 23] = [
+    const UNIT_SHEETS: [(&str, u32); 24] = [
         ("Pawn/Pawn_Idle", 8),
         ("Pawn/Pawn_Run", 6),
         ("Pawn/Pawn_Interact Hammer", 3),
@@ -739,18 +768,31 @@ cat << 'EOF'
         ("Warrior/Warrior_Idle", 8),
         ("Warrior/Warrior_Run", 6),
         ("Archer/Archer_Idle", 6),
+        ("Warrior/Warrior_Attack1", 4),
     ];
     // the archers on upgraded buildings aren't units, only drawn (draw-world.sh)
     const ARCHER_SHEET: usize = 22;
 
+    // the warrior's swing, in UNIT_SHEETS
+    const WARRIOR_ATTACK_SHEET: usize = 23;
+
     // the monsters' sprite sheets (Enemy Pack/<name>.png), with their frame
-    // counts and the size of a (square) frame, in UnitKind's order from
-    // TorchGoblin. A monster's Unit::sheet is an index into this.
-    const MONSTER_SHEETS: [(&str, u32, f32); 4] = [
+    // counts and the size of a (square) frame: three for each monster, in
+    // UnitKind's order from TorchGoblin, standing, running and striking. A
+    // monster's Unit::sheet is an index into this.
+    const MONSTER_SHEETS: [(&str, u32, f32); 12] = [
         ("Torch Goblin/Torch Goblin_Idle", 8, 192.0),
+        ("Torch Goblin/Torch Goblin_Run", 6, 192.0),
+        ("Torch Goblin/Torch Goblin_Attack", 8, 192.0),
         ("Spear Goblin/Spear Goblin_Idle", 8, 256.0),
+        ("Spear Goblin/Spear Goblin_Run", 6, 256.0),
+        ("Spear Goblin/Spear Goblin_Attack Fast", 7, 256.0),
         ("Gnoll/Gnoll_Idle", 6, 192.0),
+        ("Gnoll/Gnoll_Walk", 8, 192.0),
+        ("Gnoll/Gnoll_Throw", 8, 192.0),
         ("Bear/Bear_Idle", 8, 256.0),
+        ("Bear/Bear_Run", 5, 256.0),
+        ("Bear/Bear_Attack", 9, 256.0),
     ];
 
     // what a HUD button does when clicked
@@ -765,6 +807,7 @@ cat << 'EOF'
         CancelSell(u32),     // stop taking this building down
         CancelPlacing,       // stop placing a building (there's no right-click on a phone)
         Move,                // the next left click on the map or minimap moves the selection there
+        Attack,              // the next left click on a monster sets the selection on it
     }
 
     // the end-game statistics, per player, from count-stats.sh
@@ -772,7 +815,7 @@ cat << 'EOF'
     struct Stats {
         villagers: u32,       // villagers protected: living
         houses: u32,          // houses protected: standing, finished
-        monsters_killed: u32, // 0 until there are monsters
+        monsters_killed: u32, // by their warriors' killing blows
         // city value, by the king's town appraiser: what everything still
         // standing cost (buildings, finished or not, and units), plus
         // VILLAGER_APPRAISAL a villager
@@ -818,6 +861,26 @@ cat << 'EOF'
         timer: u32,
         carrying: bool,
         tribute: u32,
+        // fighting (update-fights.sh, strike.sh): the damage it's taken (it
+        // dies at its UNIT_INFO max_hp), the unit it's fighting, the ticks
+        // until it can strike again, and whether its foe is in reach (it
+        // stands and strikes, drawn with its attack sheet)
+        wounds: u32,
+        foe: Option<u32>,
+        cooldown: u32,
+        striking: bool,
+        // where its foe was when it last set out after it (a new path only
+        // once the foe has moved on from there)
+        chase_at: Vec2,
+        hit_by: Option<u32>, // the unit that struck it this tick
+        // walking under a Move order: it doesn't stop to fight, and wakes a
+        // lair only from half as far
+        marching: bool,
+        // a monster's lair (its index in the map's lairs) and its place
+        // there, and whether it's given up a fight and is going back
+        lair: usize,
+        post: Vec2,
+        returning: bool,
     }
 
     // a new pawn's fields: fill in its id, owner, pos and target (its pos)
@@ -849,6 +912,16 @@ cat << 'EOF'
         timer: 0,
         carrying: false,
         tribute: 0,
+        wounds: 0,
+        foe: None,
+        cooldown: 0,
+        striking: false,
+        chase_at: Vec2::ZERO,
+        hit_by: None,
+        marching: false,
+        lair: 0,
+        post: Vec2::ZERO,
+        returning: false,
     };
 
     struct Building {
@@ -895,7 +968,7 @@ cat << 'EOF'
     // Everything the sim changes (units, buildings, props, gold, next_id,
     // objectives, grid, rng, start, monsters_killed) changes only in the sim
     // snippets, the same way on every player's machine. The rest is this
-    // player's own: selection, placing, moving, the drag, the view, the fog
+    // player's own: selection, placing, moving, attacking, the drag, the view, the fog
     // (explored, and each building's seen), and whether the quest bubble and
     // the stats panel are open.
     struct World {
@@ -916,8 +989,9 @@ cat << 'EOF'
         objectives_open: bool,    // the quest bubble lists every objective, not just the next
         rng: u64,                 // the sim's random numbers (RNG_GAMMA), from the seed
         start: [Vec2; 2],         // per player: where their pawn started (the rival builds around it)
-        monsters_killed: [u32; 2], // per player (no monsters yet)
+        monsters_killed: [u32; 2], // per player: the monsters their warriors have killed
         moving: bool,             // local: Move was pressed, so the next left click orders a move
+        attacking: bool,          // local: Attack was pressed, so the next left click on a monster orders an attack
         stats_open: bool,         // local: the stats panel is showing
     }
 
@@ -942,6 +1016,7 @@ cat << 'EOF'
         start: [Vec2::ZERO; 2],
         monsters_killed: [0; 2],
         moving: false,
+        attacking: false,
         stats_open: false,
     };
 
@@ -967,6 +1042,9 @@ cat << 'EOF'
         // go back to work. Villagers already gone (and paid back) stay gone.
         CancelSell { building: u32 },
         Move { units: Vec<u32>, x: i32, y: i32 },
+        // warriors fight this monster until it's dead or out of their sight;
+        // the rest of units (pawns) walk to it, as a Move
+        Attack { units: Vec<u32>, target: u32 },
     }
 
     // sharecmd's lockstep server: the reply to POST /match

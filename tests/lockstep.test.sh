@@ -70,6 +70,9 @@ export ${v}units_DeltaT=TICK_SECS
 export ${v}units_Grid=world.grid
 export ${v}sep_Units=world.units
 export ${v}sep_Grid=world.grid
+export ${v}fights_Units=world.units
+export ${v}strike_Units=world.units
+export ${v}strike_MonstersKilled=world.monsters_killed
 export ${v}bld_Units=world.units
 export ${v}bld_Buildings=world.buildings
 export ${v}bld_Grid=world.grid
@@ -225,8 +228,10 @@ fn run_turns_with_rival(
                 }
             }
         }
+        ` ./update-fights.sh ${v}fights_ `
         ` ./update-units.sh ${v}units_ `
         ` ./separate-units.sh ${v}sep_ `
+        ` ./strike.sh ${v}strike_ `
         ` ./update-buildings.sh ${v}bld_ `
         ` ./update-objectives.sh ${v}obj_ `
         watch(world);
@@ -2144,7 +2149,8 @@ fn world_with(map: &Map, units: &[(usize, UnitKind, Vec2)]) -> World {
     let mut world = new_world_on(map, 3);
     world.units.clear();
     for (i, (owner, kind, pos)) in units.iter().enumerate() {
-        world.units.push(Unit { id: i as u32, owner: *owner, kind: *kind, pos: *pos, target: *pos, ..NEW_PAWN });
+        // a monster stands at its post, as world-reset.sh puts it
+        world.units.push(Unit { id: i as u32, owner: *owner, kind: *kind, pos: *pos, target: *pos, post: *pos, ..NEW_PAWN });
     }
     world.next_id = units.len() as u32;
     world
@@ -2158,20 +2164,28 @@ fn group_move(units: Vec<u32>, x: i32, y: i32) -> BTreeMap<u32, [Vec<Command>; 2
 
 #[test]
 fn a_path_goes_around_a_standing_monster() {
-    // the bear stands right on the warrior's straight line
+    // the bear stands right on the warrior's straight line. The warrior's
+    // path goes around it, never into it, so close that even walking under
+    // a Move order it wakes the bear (the lair's alert radius, halved)
     let bear = vec2(1600.0, 1200.0);
     let mut world = world_with(&OPEN_GROUND, &[
         (0, UnitKind::Warrior, vec2(1200.0, 1200.0)),
         (MONSTERS, UnitKind::Bear, bear),
     ]);
     let mut closest = f32::MAX;
-    run_turns_watching(&mut world, group_move(vec![0], 2000 + MOVE_SPACING as i32, 1200), 80, |world| {
-        closest = closest.min(world.units[0].pos.distance(world.units[1].pos));
+    let mut detour: f32 = 0.0;
+    let mut woke = false;
+    run_turns_watching(&mut world, group_move(vec![0], 2000 + MOVE_SPACING as i32, 1200), 30, |world| {
+        let bear_now = world.units.iter().find(|unit| unit.owner == MONSTERS).unwrap();
+        woke = woke || bear_now.foe.is_some();
+        if !woke {
+            closest = closest.min(world.units[0].pos.distance(bear));
+            detour = detour.max((world.units[0].pos.y - 1200.0).abs());
+        }
     });
-    assert_eq!(world.units[0].pos, vec2(2000.0, 1200.0), "the warrior didn't get there");
-    // it went around the bear, never into it
+    assert!(woke, "walking past at arm's length didn't wake the bear");
+    assert!(detour > UNIT_RADIUS, "the warrior's path didn't go around the bear (it strayed {detour} from the line)");
     assert!(closest > 2.0 * UNIT_RADIUS - 0.01, "came within {closest} of the bear");
-    assert_eq!(world.units[1].pos, bear);
 }
 
 #[test]
@@ -2234,5 +2248,88 @@ fn units_taking_up_space_is_lockstep() {
     run_turns_watching(&mut b, confirmed_b, 40, |world| seen_b.push(world.units.iter().map(|unit| unit.pos).collect()));
     assert!(seen_a == seen_b);
     assert_eq!(checksum_of(&a), checksum_of(&b));
+}
+
+// an Attack order sets this player's warriors on a monster, and sends its
+// pawns walking there; not the other player's units, and nothing for a
+// target that isn't a monster
+#[test]
+fn an_attack_sets_only_your_warriors_on_a_monster() {
+    let goblin = vec2(1600.0, 1200.0);
+    let start = || world_with(&OPEN_GROUND, &[
+        (0, UnitKind::Warrior, vec2(1400.0, 1200.0)),
+        (0, UnitKind::Pawn, vec2(1400.0, 1300.0)),
+        (1, UnitKind::Warrior, vec2(1400.0, 1100.0)),
+        (MONSTERS, UnitKind::TorchGoblin, goblin),
+    ]);
+    let attack = |target| orders(vec![Command::Attack { units: vec![0, 1, 2], target }]);
+    let mut world = start();
+    run_turns(&mut world, attack(3), 1);
+    assert_eq!(world.units[0].foe, Some(3), "the warrior wasn't set on the goblin");
+    assert!(!world.units[0].marching);
+    assert_eq!((world.units[1].foe, world.units[1].marching), (None, true), "the pawn should walk there, not fight");
+    assert!(world.units[1].target.distance(goblin) < UNIT_RADIUS * 3.0, "the pawn isn't headed for the goblin");
+    assert_eq!(world.units[2].foe, None, "player 0 ordered player 1's warrior");
+    // a target that isn't a monster: nothing
+    for target in [2, 1, 99] {
+        let mut world = start();
+        run_turns(&mut world, attack(target), 1);
+        assert!(world.units.iter().filter(|unit| unit.owner != MONSTERS).all(|unit| unit.foe.is_none()), "an attack on unit {target} set someone on it");
+    }
+    // a Move ends the fight
+    let mut world = start();
+    let mut confirmed = attack(3);
+    confirmed.insert(2, [vec![Command::Move { units: vec![0], x: 1000, y: 1200 }], vec![]]);
+    run_turns(&mut world, confirmed, 3);
+    assert_eq!((world.units[0].foe, world.units[0].marching), (None, true), "a Move didn't end the warrior's fight");
+}
+
+// a fight on the default map: a warrior sent into the goblins' camp, by
+// its entrance from the west, clears it, the same way on every machine
+#[test]
+fn a_warrior_clears_the_goblins_camp() {
+    let camp = DEFAULT_MAP.lairs[0].pos;
+    let goblins = DEFAULT_MAP.lairs[0].monsters.len() as u32;
+    let start = || {
+        let mut world = new_world_on(&DEFAULT_MAP, 7);
+        let id = world.next_id;
+        let at = camp + vec2(-200.0, 120.0);
+        world.units.push(Unit { id, owner: 0, kind: UnitKind::Warrior, pos: at, target: at, ..NEW_PAWN });
+        world.next_id += 1;
+        let first = world.units.iter().find(|unit| unit.owner == MONSTERS && unit.lair == 0).unwrap().id;
+        (world, orders(vec![Command::Attack { units: vec![id], target: first }]), id)
+    };
+    let (mut a, confirmed, id) = start();
+    let (mut b, confirmed_b, _) = start();
+    run_turns(&mut a, confirmed, 600);
+    run_turns(&mut b, confirmed_b, 600);
+    assert_eq!(checksum_of(&a), checksum_of(&b), "the fight played out differently");
+    assert!(a.units.iter().all(|unit| unit.owner != MONSTERS || unit.lair != 0), "goblins are left in the camp");
+    assert_eq!(a.monsters_killed, [goblins, 0]);
+    let warrior = a.units.iter().find(|unit| unit.id == id).expect("the warrior died");
+    assert!(warrior.wounds > 0, "the goblins never fought back");
+    // the other lairs slept through it
+    assert!(a.units.iter().filter(|unit| unit.owner == MONSTERS).all(|unit| unit.wounds == 0 && unit.foe.is_none()));
+}
+
+#[test]
+fn the_checksum_covers_fighting() {
+    let world = world_with(&OPEN_GROUND, &[(0, UnitKind::Warrior, vec2(1400.0, 1200.0)), (MONSTERS, UnitKind::Bear, vec2(1600.0, 1200.0))]);
+    let base = checksum_of(&world);
+    let changes: [(&str, fn(&mut World)); 8] = [
+        ("wounds", |world| world.units[0].wounds = 5),
+        ("foe", |world| world.units[0].foe = Some(1)),
+        ("cooldown", |world| world.units[0].cooldown = 3),
+        ("striking", |world| world.units[0].striking = true),
+        ("marching", |world| world.units[0].marching = true),
+        ("hit_by", |world| world.units[1].hit_by = Some(0)),
+        ("returning", |world| world.units[1].returning = true),
+        ("post", |world| world.units[1].post.x += 1.0),
+    ];
+    for (what, change) in changes {
+        let mut changed = world_with(&OPEN_GROUND, &[(0, UnitKind::Warrior, vec2(1400.0, 1200.0)), (MONSTERS, UnitKind::Bear, vec2(1600.0, 1200.0))]);
+        change(&mut changed);
+        assert_ne!(checksum_of(&changed), base, "the checksum doesn't cover {what}");
+    }
 }
 EOF

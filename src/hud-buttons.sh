@@ -2,18 +2,22 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units Buildings Gold Placing Moving Me HudButtons
+. ${NSMAP}/bind ${v} Units Buildings Gold Placing Moving Attacking Me HudButtons
 
 cat << EOF
 
     // the HUD's buttons, from what this player has selected (update-hud.sh
     // clicks them and draw-hud.sh draws them, from this same list):
-    // - their pawns: a Build button for each kind of building, greyed out
+    // - their pawns, with no warriors: a Build button for each kind of
+    //   building (with warriors too, the selection is a fighting group: it
+    //   gets Move and Attack, and its pawns walk along), greyed out
     //   until they have the finished building it needs (a house needs a
     //   hall); while placing one, its button cancels placing instead.
     // - their pawns or warriors: Move (Cancel Move once pressed): the next
     //   left click on the map or minimap orders them there, for a phone,
     //   which has no right-click.
+    // - their warriors: Attack (Cancel Attack once pressed): the next left
+    //   click on a monster sets them on it, for a phone.
     // - a finished hall of theirs (and no units): Train Pawn
     // - a finished barracks of theirs: Train Warrior
     // - a finished house of theirs: Buy Villager, greyed out once it holds
@@ -30,7 +34,8 @@ cat << EOF
     // small screen so the gold and the selection's text keep room
     // (HUD_TEXT_W) right of the minimap.
     let ${v}units = ${!units}.iter().any(|unit| unit.selected && unit.owner == ${!me});
-    let ${v}pawns = ${!units}.iter().any(|unit| unit.selected && unit.owner == ${!me} && unit.kind == UnitKind::Pawn);
+    let ${v}warriors = ${!units}.iter().any(|unit| unit.selected && unit.owner == ${!me} && unit.kind == UnitKind::Warrior);
+    let ${v}pawns = !${v}warriors && ${!units}.iter().any(|unit| unit.selected && unit.owner == ${!me} && unit.kind == UnitKind::Pawn);
     let ${v}hall = ${!buildings}.iter().find(|building| {
         building.selected && building.owner == ${!me} && building.kind == BuildingKind::MainHall && building.built >= BUILDING_INFO[building.kind as usize].build_ticks
     });
@@ -61,6 +66,10 @@ cat << EOF
     if ${v}units {
         let ${v}move_label = if ${!moving} { "Cancel Move" } else { "Move" };
         ${v}wanted.push((${v}move_label, HudAction::Move, ${!placing}.is_none()));
+        if ${v}warriors {
+            let ${v}attack_label = if ${!attacking} { "Cancel Attack" } else { "Attack" };
+            ${v}wanted.push((${v}attack_label, HudAction::Attack, ${!placing}.is_none()));
+        }
     } else {
         if let Some(${v}hall) = ${v}hall {
             ${v}wanted.push((

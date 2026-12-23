@@ -26,17 +26,20 @@ export ${v}hbtn_Buildings=world.buildings
 export ${v}hbtn_Gold=world.gold[world.me]
 export ${v}hbtn_Placing=world.placing
 export ${v}hbtn_Moving=world.moving
+export ${v}hbtn_Attacking=world.attacking
 export ${v}hbtn_Me=world.me
 export ${v}hbtn_HudButtons=hud_buttons
 export ${v}hud_HudButtons=hud_buttons
 export ${v}hud_Placing=world.placing
 export ${v}hud_Moving=world.moving
+export ${v}hud_Attacking=world.attacking
 export ${v}hud_Outbox=world.outbox
 export ${v}hbtndraw_Units=world.units
 export ${v}hbtndraw_Buildings=world.buildings
 export ${v}hbtndraw_Gold=world.gold[world.me]
 export ${v}hbtndraw_Placing=world.placing
 export ${v}hbtndraw_Moving=world.moving
+export ${v}hbtndraw_Attacking=world.attacking
 export ${v}hbtndraw_Me=world.me
 export ${v}hbtndraw_HudButtons=hud_buttons
 export ${v}drawhud_Units=world.units
@@ -44,6 +47,7 @@ export ${v}drawhud_Buildings=world.buildings
 export ${v}drawhud_Gold=world.gold[world.me]
 export ${v}drawhud_Placing=world.placing
 export ${v}drawhud_Moving=world.moving
+export ${v}drawhud_Attacking=world.attacking
 export ${v}drawhud_Me=world.me
 export ${v}drawhud_HudButtons=hud_buttons
 
@@ -536,8 +540,9 @@ fn archers_wait_for_an_upgraded_fieldhouse() {
     assert!(texts(&draws).iter().any(|text| text == "Main Hall Lvl 2"), "the HUD doesn't show the hall's level: {:?}", texts(&draws));
 }
 
-// warriors take Move but can't build: with only warriors selected there are
-// no Build buttons; with a pawn too there are. The HUD counts them.
+// warriors take Move but can't build: with warriors selected there are no
+// Build buttons, even with a pawn too (a fighting group: Move and Attack).
+// The HUD counts them.
 #[test]
 fn warriors_move_but_dont_build() {
     let mut world = new_world();
@@ -551,7 +556,8 @@ fn warriors_move_but_dont_build() {
     assert!(texts(&look(&mut world)).iter().any(|text| text == "2 Warriors"), "the HUD doesn't count two warriors");
     world.units[0].selected = true;
     let draws = look(&mut world);
-    assert!(has_button(&draws, "Build Main Hall") && has_button(&draws, "Move"), "a pawn with warriors isn't offered Build and Move");
+    assert!(!has_button(&draws, "Build Main Hall"), "a pawn with warriors is offered Build buttons");
+    assert!(has_button(&draws, "Move") && has_button(&draws, "Attack"), "a pawn with warriors isn't offered Move and Attack");
     assert!(texts(&draws).iter().any(|text| text == "3 Units"), "the HUD doesn't count a mixed selection: {:?}", texts(&draws));
 }
 
@@ -584,5 +590,27 @@ fn a_pawn_gets_every_build_button() {
     let draws = look(&mut world);
     assert!(enabled(&draws, "Build Fieldhouse"), "Build Fieldhouse is greyed out with a finished house");
     assert!(!enabled(&draws, "Build Barracks"), "Build Barracks isn't greyed out without a fieldhouse");
+}
+
+// Attack, for a phone: it shows with this player's warriors selected (not
+// pawns alone), turns into Cancel Attack once pressed, and Move and Attack
+// turn each other off
+#[test]
+fn attack_waits_for_a_click_on_a_monster() {
+    let mut world = new_world();
+    world.units[0].selected = true;
+    assert!(!has_button(&look(&mut world), "Attack"), "Attack shows for a pawn");
+    world.units[0].kind = UnitKind::Warrior;
+    let draws = look(&mut world);
+    let draws = click(&mut world, button(&draws, "Attack"));
+    assert!(world.attacking && world.outbox.is_empty(), "Attack didn't wait for a click on a monster");
+    assert!(texts(&draws).iter().any(|text| text == "Click a monster to attack"), "no hint while attacking: {:?}", texts(&draws));
+    let draws = click(&mut world, button(&draws, "Move"));
+    assert!(world.moving && !world.attacking, "Move didn't turn Attack off");
+    click(&mut world, button(&draws, "Attack"));
+    assert!(world.attacking && !world.moving, "Attack didn't turn Move off");
+    let draws = look(&mut world);
+    click(&mut world, button(&draws, "Cancel Attack"));
+    assert!(!world.attacking, "Cancel Attack didn't stop waiting");
 }
 EOF

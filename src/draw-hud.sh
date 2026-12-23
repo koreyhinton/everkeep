@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units Buildings Gold Placing Moving Me HudButtons
+. ${NSMAP}/bind ${v} Units Buildings Gold Placing Moving Attacking Me HudButtons
 
 cat << EOF
 
@@ -61,6 +61,8 @@ cat << EOF
         "Click the map to place it"
     } else if ${!moving} {
         "Click where to move"
+    } else if ${!attacking} {
+        "Click a monster to attack"
     } else {
         ""
     };

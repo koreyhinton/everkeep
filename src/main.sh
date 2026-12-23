@@ -18,6 +18,7 @@ export ${v}hbtn_Buildings=world.buildings
 export ${v}hbtn_Gold=world.gold[world.me]
 export ${v}hbtn_Placing=world.placing
 export ${v}hbtn_Moving=world.moving
+export ${v}hbtn_Attacking=world.attacking
 export ${v}hbtn_Me=world.me
 export ${v}hbtn_HudButtons=hud_buttons
 export ${v}hbtndraw_Units=world.units
@@ -25,11 +26,13 @@ export ${v}hbtndraw_Buildings=world.buildings
 export ${v}hbtndraw_Gold=world.gold[world.me]
 export ${v}hbtndraw_Placing=world.placing
 export ${v}hbtndraw_Moving=world.moving
+export ${v}hbtndraw_Attacking=world.attacking
 export ${v}hbtndraw_Me=world.me
 export ${v}hbtndraw_HudButtons=hud_buttons
 export ${v}hud_HudButtons=hud_buttons
 export ${v}hud_Placing=world.placing
 export ${v}hud_Moving=world.moving
+export ${v}hud_Attacking=world.attacking
 export ${v}hud_Outbox=world.outbox
 export ${v}canghost_Kind=ghost_kind
 export ${v}canghost_Pos=ghost_pos
@@ -54,6 +57,7 @@ export ${v}orders_View=world.view
 export ${v}orders_Outbox=world.outbox
 export ${v}orders_Me=world.me
 export ${v}orders_Moving=world.moving
+export ${v}orders_Attacking=world.attacking
 export ${v}orders_Minimap=minimap
 export ${v}mmview_Minimap=minimap
 export ${v}mmview_View=world.view
@@ -104,6 +108,9 @@ export ${v}units_Units=world.units
 export ${v}units_DeltaT=TICK_SECS
 export ${v}units_Grid=world.grid
 export ${v}sep_Units=world.units
+export ${v}fights_Units=world.units
+export ${v}strike_Units=world.units
+export ${v}strike_MonstersKilled=world.monsters_killed
 export ${v}sep_Grid=world.grid
 export ${v}bld_Units=world.units
 export ${v}bld_Buildings=world.buildings
@@ -216,6 +223,7 @@ export ${v}drawhud_Buildings=world.buildings
 export ${v}drawhud_Gold=world.gold[world.me]
 export ${v}drawhud_Placing=world.placing
 export ${v}drawhud_Moving=world.moving
+export ${v}drawhud_Attacking=world.attacking
 export ${v}drawhud_Me=world.me
 export ${v}drawhud_HudButtons=hud_buttons
 export ${v}quests_Objectives=world.objectives[world.me]
@@ -536,8 +544,8 @@ cat << EOF
                         if !stats_took && !world.stats_open {
                             // the click that places a hall, or orders a move after
                             // Move, doesn't select (selection runs first, while not
-                            // placing or moving; those end on the press)
-                            if world.placing.is_none() && !world.moving {
+                            // placing, moving or attacking; those end on the press)
+                            if world.placing.is_none() && !world.moving && !world.attacking {
                                 ` ./update-select.sh ${v}select_ `
                             }
                             // the ghost under the mouse: can it go there (the
@@ -548,8 +556,8 @@ cat << EOF
                                 ` ./can-place.sh ${v}canghost_ `
                             }
                             ` ./update-placement.sh ${v}place_ `
-                            // a Move click on the minimap orders, it doesn't look
-                            let was_moving = world.moving;
+                            // a Move (or Attack) click on the minimap orders, it doesn't look
+                            let was_moving = world.moving || world.attacking;
                             ` ./update-orders.sh ${v}orders_ `
                             if !was_moving {
                                 ` ./update-minimap-view.sh ${v}mmview_ `
@@ -689,8 +697,10 @@ cat << EOF
                         }
                     }
                     if !stalled {
+                        ` ./update-fights.sh ${v}fights_ `
                         ` ./update-units.sh ${v}units_ `
                         ` ./separate-units.sh ${v}sep_ `
+                        ` ./strike.sh ${v}strike_ `
                         ` ./update-buildings.sh ${v}bld_ `
                         ` ./update-objectives.sh ${v}obj_ `
                         tick += 1;

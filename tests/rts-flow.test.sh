@@ -110,6 +110,7 @@ export ${v}hbtn_Buildings=world.buildings
 export ${v}hbtn_Gold=world.gold[world.me]
 export ${v}hbtn_Placing=world.placing
 export ${v}hbtn_Moving=world.moving
+export ${v}hbtn_Attacking=world.attacking
 export ${v}hbtn_Me=world.me
 export ${v}hbtn_HudButtons=hud_buttons
 export ${v}hbtndraw_Units=world.units
@@ -117,11 +118,13 @@ export ${v}hbtndraw_Buildings=world.buildings
 export ${v}hbtndraw_Gold=world.gold[world.me]
 export ${v}hbtndraw_Placing=world.placing
 export ${v}hbtndraw_Moving=world.moving
+export ${v}hbtndraw_Attacking=world.attacking
 export ${v}hbtndraw_Me=world.me
 export ${v}hbtndraw_HudButtons=hud_buttons
 export ${v}hud_HudButtons=hud_buttons
 export ${v}hud_Placing=world.placing
 export ${v}hud_Moving=world.moving
+export ${v}hud_Attacking=world.attacking
 export ${v}hud_Outbox=world.outbox
 export ${v}canghost_Kind=ghost_kind
 export ${v}canghost_Pos=ghost_pos
@@ -146,6 +149,7 @@ export ${v}orders_View=world.view
 export ${v}orders_Outbox=world.outbox
 export ${v}orders_Me=world.me
 export ${v}orders_Moving=world.moving
+export ${v}orders_Attacking=world.attacking
 export ${v}orders_Minimap=minimap
 export ${v}mmview_Minimap=minimap
 export ${v}mmview_View=world.view
@@ -196,6 +200,9 @@ export ${v}units_DeltaT=t
 export ${v}units_Grid=world.grid
 export ${v}sep_Units=world.units
 export ${v}sep_Grid=world.grid
+export ${v}fights_Units=world.units
+export ${v}strike_Units=world.units
+export ${v}strike_MonstersKilled=world.monsters_killed
 export ${v}scroll_Units=world.units
 export ${v}scroll_View=world.view
 export ${v}scroll_Me=world.me
@@ -240,6 +247,7 @@ export ${v}drawhud_Buildings=world.buildings
 export ${v}drawhud_Gold=world.gold[world.me]
 export ${v}drawhud_Placing=world.placing
 export ${v}drawhud_Moving=world.moving
+export ${v}drawhud_Attacking=world.attacking
 export ${v}drawhud_Me=world.me
 export ${v}drawhud_HudButtons=hud_buttons
 export ${v}dragbox_DragStart=world.drag_start
@@ -553,7 +561,7 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     // as main.sh: the map's input, unless the stats panel has it
     if !stats_took && !world.stats_open {
         // the click that places a hall, or orders a move, doesn't select
-        if world.placing.is_none() && !world.moving {
+        if world.placing.is_none() && !world.moving && !world.attacking {
             ` ./update-select.sh ${v}select_ `
         }
         // whether the ghost can go under the mouse
@@ -563,7 +571,7 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
             ` ./can-place.sh ${v}canghost_ `
         }
         ` ./update-placement.sh ${v}place_ `
-        let was_moving = world.moving;
+        let was_moving = world.moving || world.attacking;
         ` ./update-orders.sh ${v}orders_ `
         if !was_moving {
             ` ./update-minimap-view.sh ${v}mmview_ `
@@ -594,8 +602,10 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
             ` ./apply-path.sh ${v}applypath_ `
         }
     }
+    ` ./update-fights.sh ${v}fights_ `
     ` ./update-units.sh ${v}units_ `
     ` ./separate-units.sh ${v}sep_ `
+    ` ./strike.sh ${v}strike_ `
     ` ./update-buildings.sh ${v}bld_ `
     ` ./update-scroll.sh ${v}scroll_ `
 
@@ -1555,7 +1565,8 @@ fn a_monster_shows_only_in_sight() {
         let at = pawn + vec2(away, 0.0);
         world.units[1].pos = at;
         world.units[1].target = at;
-        world.units[1].sheet = UnitKind::Bear as usize - UnitKind::TorchGoblin as usize;
+        world.units[1].post = at;
+        world.units[1].sheet = (UnitKind::Bear as usize - UnitKind::TorchGoblin as usize) * 3;
         world.units[1].frame = Rect::new(0.0, 0.0, 256.0, 256.0);
         let draws = forest_frame(&mut world);
         let dots: Vec<Color> = in_phase(&draws, "minimap").iter().filter(|draw| draw.kind == "circle").map(|draw| draw.color).collect();
@@ -1832,5 +1843,55 @@ fn the_minimap_draws_the_fog_over_itself() {
     let fog = in_phase(&draws, "minimap").into_iter().find(|draw| draw.texture == "fog").expect("the minimap has no fog");
     assert_eq!(fog.rect, minimap);
 }
-EOF
 
+// a warrior selected, and a bear (standing at its post) 300 px to its right
+fn warrior_and_bear() -> World {
+    let mut world = World::new();
+    world.units[0].kind = UnitKind::Warrior;
+    world.units[0].selected = true;
+    let bear = world.units[0].pos + vec2(300.0, 0.0);
+    world.units.push(Unit { id: 1, owner: MONSTERS, kind: UnitKind::Bear, pos: bear, target: bear, post: bear, ..NEW_PAWN });
+    world.next_id = 2;
+    world
+}
+
+// a right-click on a monster sets the selected warriors on it; on the
+// ground beside it, it's a Move
+#[test]
+fn right_click_on_a_monster_attacks_it() {
+    let mut world = warrior_and_bear();
+    let bear = world.units[1].pos - world.view;
+    play(&mut world, right_click((bear.x, bear.y - 30.0)));
+    assert_eq!(world.units[0].foe, Some(1), "the warrior wasn't set on the bear");
+    let mut world = warrior_and_bear();
+    play(&mut world, right_click((bear.x, bear.y - 150.0)));
+    assert_eq!(world.units[0].foe, None);
+    assert!(world.units[0].marching, "a right-click beside the bear didn't move the warrior");
+}
+
+// on a phone: Attack, then a tap on a monster, sets the warriors on it.
+// The tap doesn't select it, and Attack is done; a tap on the ground orders
+// nothing and ends it too
+#[test]
+fn attack_then_a_left_click_on_a_monster_attacks_it() {
+    let mut world = warrior_and_bear();
+    let bear = world.units[1].pos - world.view;
+    let draws = frame(&mut world, hover((0.0, 0.0)));
+    play(&mut world, left_click(button(&draws, "Attack")));
+    assert!(world.attacking, "Attack didn't wait for a click");
+    let draws = play(&mut world, left_click((bear.x, bear.y - 30.0)));
+    assert_eq!(world.units[0].foe, Some(1), "the tap after Attack didn't set the warrior on the bear");
+    assert!(world.units[0].selected, "the tap after Attack changed the selection");
+    assert!(!world.attacking, "Attack is still on after its order");
+    assert!(has_button(&draws, "Attack"), "Attack didn't come back");
+
+    let mut world = warrior_and_bear();
+    let draws = frame(&mut world, hover((0.0, 0.0)));
+    play(&mut world, left_click(button(&draws, "Attack")));
+    let before = world.units[0].target;
+    play(&mut world, left_click((bear.x, bear.y - 200.0)));
+    assert!(!world.attacking, "a tap on the ground didn't end Attack");
+    assert_eq!((world.units[0].foe, world.units[0].target), (None, before), "a tap on the ground after Attack ordered something");
+    assert!(world.units[0].selected, "the tap after Attack changed the selection");
+}
+EOF

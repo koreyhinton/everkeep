@@ -45,6 +45,9 @@ export ${v}place_Placing=world.placing
 export ${v}place_Outbox=world.outbox
 export ${v}place_View=world.view
 export ${v}place_PlacingOk=world.placing_ok
+export ${v}placescroll_Placing=world.placing
+export ${v}placescroll_View=world.view
+export ${v}placescroll_DeltaT=t
 export ${v}place_Units=world.units
 export ${v}place_Me=world.me
 export ${v}select_DragStart=world.drag_start
@@ -570,6 +573,7 @@ cat << EOF
                                 ` ./can-place.sh ${v}canghost_ `
                             }
                             ` ./update-placement.sh ${v}place_ `
+                            ` ./placing-scroll.sh ${v}placescroll_ `
                             // a Move (or Attack) click on the minimap orders, it doesn't look
                             let was_moving = world.moving || world.attacking;
                             ` ./update-orders.sh ${v}orders_ `

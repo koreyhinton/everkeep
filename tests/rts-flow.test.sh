@@ -137,6 +137,9 @@ export ${v}place_Placing=world.placing
 export ${v}place_Outbox=world.outbox
 export ${v}place_View=world.view
 export ${v}place_PlacingOk=world.placing_ok
+export ${v}placescroll_Placing=world.placing
+export ${v}placescroll_View=world.view
+export ${v}placescroll_DeltaT=t
 export ${v}place_Units=world.units
 export ${v}place_Me=world.me
 export ${v}select_DragStart=world.drag_start
@@ -571,6 +574,7 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
             ` ./can-place.sh ${v}canghost_ `
         }
         ` ./update-placement.sh ${v}place_ `
+        ` ./placing-scroll.sh ${v}placescroll_ `
         let was_moving = world.moving || world.attacking;
         ` ./update-orders.sh ${v}orders_ `
         if !was_moving {
@@ -1914,5 +1918,54 @@ fn the_view_doesnt_follow_units_that_arent_selected() {
         assert!(world.units[0].pos.x - world.view.x > SCREEN_W - SCROLL_MARGIN, "the {kind:?} didn't walk into the margin");
         assert_eq!(world.view, vec2(400.0, 300.0), "the view followed a {kind:?} that wasn't selected");
     }
+}
+
+// while placing, the mouse at the map's bottom edge (just above the HUD, or
+// in the HUD's empty top strip) scrolls the view down, so ground under the
+// HUD can be built on, then a click there places it. Higher up, or lower in
+// the HUD (over its buttons), or not placing, it doesn't scroll
+#[test]
+fn placing_at_the_bottom_edge_scrolls_the_view_down() {
+    let hud_top = SCREEN_H - HUD_H;
+    let x = SCREEN_W / 2.0;
+    let hover_for = |world: &mut World, y: f32, frames: u32| {
+        for _ in 0..frames {
+            frame(world, hover((x, y)));
+        }
+    };
+    let placing = || {
+        let mut world = World::new();
+        world.units[0].selected = true;
+        world.placing = Some(BuildingKind::MainHall);
+        world
+    };
+    for y in [hud_top - 10.0, hud_top + 4.0] {
+        let mut world = placing();
+        hover_for(&mut world, y, 30);
+        assert!((world.view.y - PLACING_SCROLL * 0.5).abs() < 1.0, "half a second at y {y} scrolled to {}", world.view.y);
+        assert_eq!(world.view.x, 0.0);
+        assert!(world.placing.is_some(), "scrolling ended placing");
+    }
+    for y in [hud_top - PLACING_EDGE - 10.0, hud_top + 20.0] {
+        let mut world = placing();
+        hover_for(&mut world, y, 30);
+        assert_eq!(world.view.y, 0.0, "the view scrolled with the mouse at y {y}");
+    }
+    let mut world = World::new();
+    hover_for(&mut world, hud_top - 10.0, 30);
+    assert_eq!(world.view.y, 0.0, "the view scrolled when not placing");
+    // it stops at the world's bottom
+    let mut world = placing();
+    hover_for(&mut world, hud_top - 10.0, 60 * 10);
+    assert_eq!(world.view.y, WORLD_H - hud_top, "the view didn't stop at the world's bottom");
+    // ground that was under the HUD, scrolled up, is placed on
+    let mut world = placing();
+    let goal = vec2(x, SCREEN_H - 20.0);
+    hover_for(&mut world, hud_top - 10.0, 30);
+    let on_screen = goal - world.view;
+    assert!(on_screen.y < hud_top - PLACING_EDGE, "the spot under the HUD didn't come up ({on_screen:?})");
+    play(&mut world, left_click((on_screen.x, on_screen.y)));
+    assert!(world.placing.is_none(), "the click on the scrolled-up spot didn't place");
+    assert!(world.buildings.iter().any(|building| (building.pos - goal).length() < 1.0), "the hall isn't where the HUD was: {:?}", world.buildings.iter().map(|b| b.pos).collect::<Vec<_>>());
 }
 EOF

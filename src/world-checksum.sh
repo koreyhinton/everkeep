@@ -42,6 +42,18 @@ cat << EOF
             ${v}unit.timer,
             ${v}unit.carrying as u32,
             ${v}unit.tribute,
+            ${v}unit.wounds,
+            ${v}unit.foe.map_or(u32::MAX, |id| id),
+            ${v}unit.cooldown,
+            ${v}unit.striking as u32,
+            ${v}unit.chase_at.x.to_bits(),
+            ${v}unit.chase_at.y.to_bits(),
+            ${v}unit.hit_by.map_or(u32::MAX, |id| id),
+            ${v}unit.marching as u32,
+            ${v}unit.lair as u32,
+            ${v}unit.post.x.to_bits(),
+            ${v}unit.post.y.to_bits(),
+            ${v}unit.returning as u32,
         ]);
         for ${v}point in ${v}unit.path.iter() {
             ${v}words.extend([${v}point.x.to_bits(), ${v}point.y.to_bits()]);

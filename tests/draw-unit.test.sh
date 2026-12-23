@@ -66,6 +66,7 @@ struct Drawn {
     y: f32,
     source: Option<Rect>,
     flip_x: bool,
+    size: Option<Vec2>,
 }
 
 thread_local! {
@@ -101,6 +102,7 @@ fn draw_texture_ex(texture: &String, x: f32, y: f32, _color: Color, params: Draw
             y,
             source: params.source,
             flip_x: params.flip_x,
+            size: params.dest_size,
         })
     });
 }
@@ -219,6 +221,7 @@ fn draw_after_an_update_uses_the_paint_frame() {
         y: 72.0,
         source: Some(Rect::new(192.0, 0.0, 192.0, 192.0)),
         flip_x: false,
+        size: None,
     }]);
 }
 
@@ -242,6 +245,7 @@ fn draw_while_running_uses_the_run_texture_and_flip() {
         y: 72.0,
         source: Some(Rect::new(0.0, 0.0, 192.0, 192.0)),
         flip_x: true,
+        size: None,
     }]);
 }
 
@@ -265,6 +269,7 @@ fn the_other_players_unit_uses_their_textures_and_the_view_offset() {
         y: 72.0,
         source: Some(Rect::new(0.0, 0.0, 192.0, 192.0)),
         flip_x: false,
+        size: None,
     }]);
 }
 // a working unit (building something) draws the hammer sheet, even while
@@ -290,6 +295,7 @@ fn a_working_unit_draws_the_hammer_sheet() {
         y: 72.0,
         source: Some(Rect::new(0.0, 0.0, 192.0, 192.0)),
         flip_x: false,
+        size: None,
     }]);
 }
 // a villager draws the sheet for what it's doing, with its tool: working,
@@ -383,5 +389,56 @@ fn upgraded_buildings_show_their_archers() {
             assert_eq!(drawn, expected, "{kind:?} at level {level}");
         }
     }
+}
+
+// a warrior striking draws its swing, and a monster its run and its attack
+#[test]
+fn fighters_draw_their_attack_sheets() {
+    let mut units = vec![new_unit(0, vec2(300.0, 200.0), true, false)];
+    units[0].kind = UnitKind::Warrior;
+    units[0].striking = true;
+    ` ./unit-sheet.sh ${v}sheet_ `
+    assert_eq!(sheet_names("")[units[0].sheet], "warrior_attack1");
+    for (running, striking, sheet) in [
+        (false, false, "Bear/Bear_Idle"),
+        (true, false, "Bear/Bear_Run"),
+        (false, true, "Bear/Bear_Attack"),
+        (true, true, "Bear/Bear_Attack"),
+    ] {
+        let mut units = vec![new_unit(MONSTERS, vec2(300.0, 200.0), running, false)];
+        units[0].kind = UnitKind::Bear;
+        units[0].striking = striking;
+        ` ./unit-sheet.sh ${v}sheet_ `
+        assert_eq!(MONSTER_SHEETS[units[0].sheet].0, sheet, "running {running}, striking {striking}");
+    }
+    for kind in [UnitKind::TorchGoblin, UnitKind::SpearGoblin, UnitKind::Gnoll] {
+        let mut units = vec![new_unit(MONSTERS, vec2(300.0, 200.0), true, false)];
+        units[0].kind = kind;
+        ` ./unit-sheet.sh ${v}sheet_ `
+        let name = MONSTER_SHEETS[units[0].sheet].0;
+        assert!(name.ends_with("_Run") || name.ends_with("_Walk"), "{kind:?} runs with {name}");
+    }
+}
+
+// a health bar over anyone hurt, its fill as long as the hp they have left
+#[test]
+fn a_hurt_unit_has_a_health_bar() {
+    let (hall_textures, pawn_textures) = textures();
+    let mut units = vec![new_unit(0, vec2(300.0, 200.0), false, false)];
+    units[0].kind = UnitKind::Warrior;
+    units[0].frame = Rect::new(0.0, 0.0, 192.0, 192.0);
+    let buildings: Vec<Building> = vec![];
+    let view = Vec2::ZERO;
+    ` ./draw-world.sh ${v}world_ `
+    assert!(drawn().iter().all(|draw| !draw.texture.starts_with("bar")), "a health bar over an unhurt warrior");
+    units[0].wounds = UNIT_INFO[UnitKind::Warrior as usize].max_hp / 4;
+    ` ./draw-world.sh ${v}world_ `
+    let drawn = drawn();
+    let bars: Vec<&Drawn> = drawn.iter().filter(|draw| draw.texture.starts_with("bar")).collect();
+    assert_eq!(bars.len(), 4, "the bar's three pieces and its fill");
+    let fill = bars.iter().find(|draw| draw.texture == "bar_fill").unwrap();
+    assert!(bars.iter().all(|draw| draw.y < 200.0 - 64.0), "the bar isn't over the warrior's head");
+    assert!((fill.x - (300.0 - 16.0)).abs() < 0.01, "the bar isn't centered over the warrior");
+    assert_eq!(fill.size, Some(vec2(24.0, 3.0)), "the fill isn't three quarters long");
 }
 EOF

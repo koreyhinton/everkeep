@@ -89,8 +89,9 @@ cat << EOF
         ${!world}.next_id += 1;
     }
 
-    // the monsters at their lairs, each facing its lair's middle
-    for ${v}lair in ${!map}.lairs.iter() {
+    // the monsters at their lairs (their posts, where they go back to),
+    // each facing its lair's middle
+    for (${v}lair_i, ${v}lair) in ${!map}.lairs.iter().enumerate() {
         for (${v}kind, ${v}offset) in ${v}lair.monsters.iter() {
             let ${v}pos = ${v}lair.pos + *${v}offset;
             ${!world}.units.push(Unit {
@@ -100,6 +101,8 @@ cat << EOF
                 pos: ${v}pos,
                 target: ${v}pos,
                 flip: ${v}offset.x > 0.0,
+                lair: ${v}lair_i,
+                post: ${v}pos,
                 ..NEW_PAWN
             });
             ${!world}.next_id += 1;

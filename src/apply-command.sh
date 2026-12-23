@@ -287,6 +287,33 @@ cat << EOF
                         ${v}unit.path.clear();
                         ${v}unit.repath = true;
                         ${v}unit.builds = ${v}site.filter(|_| ${v}unit.kind == UnitKind::Pawn);
+                        // walking under orders: no fighting on the way
+                        ${v}unit.foe = None;
+                        ${v}unit.striking = false;
+                        ${v}unit.marching = true;
+                    }
+                }
+            }
+        }
+        Command::Attack { units: ${v}ids, target: ${v}target } => {
+            // a monster that's there: this player's warriors set on it (and
+            // its pawns walk to it); anything else, nothing
+            let ${v}at = ${!units}.iter().find(|unit| unit.id == *${v}target && unit.owner == MONSTERS).map(|unit| unit.pos);
+            if let Some(${v}at) = ${v}at {
+                for ${v}unit in ${!units}.iter_mut() {
+                    let ${v}ordered = ${v}ids.contains(&${v}unit.id)
+                        && ${v}unit.owner == ${!player}
+                        && matches!(${v}unit.kind, UnitKind::Pawn | UnitKind::Warrior);
+                    if ${v}ordered {
+                        let ${v}warrior = ${v}unit.kind == UnitKind::Warrior;
+                        ${v}unit.target = ${v}at;
+                        ${v}unit.chase_at = ${v}at;
+                        ${v}unit.path.clear();
+                        ${v}unit.repath = true;
+                        ${v}unit.builds = None;
+                        ${v}unit.foe = if ${v}warrior { Some(*${v}target) } else { None };
+                        ${v}unit.striking = false;
+                        ${v}unit.marching = !${v}warrior;
                     }
                 }
             }

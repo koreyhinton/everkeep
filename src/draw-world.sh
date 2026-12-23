@@ -163,6 +163,39 @@ cat << EOF
                     },
                 );
             }
+            // a health bar over anyone hurt, as the progress bars below
+            // but 64 px wide, its fill as long as the hp left
+            let ${v}max_hp = UNIT_INFO[${v}unit.kind as usize].max_hp;
+            if ${v}unit.wounds > 0 && ${v}unit.frame.w > 0.0 {
+                let ${v}x = ${v}unit.pos.x - 32.0 - ${!view}.x;
+                let ${v}y = ${v}unit.pos.y - (${v}unit.frame.h * 0.45).round() - 32.0 - ${!view}.y;
+                let ${v}pieces = [
+                    (Rect::new(48.0, 16.0, 16.0, 32.0), ${v}x, 16.0),
+                    (Rect::new(128.0, 16.0, 64.0, 32.0), ${v}x + 16.0, 32.0),
+                    (Rect::new(256.0, 16.0, 16.0, 32.0), ${v}x + 48.0, 16.0),
+                ];
+                for (${v}source, ${v}left, ${v}width) in ${v}pieces {
+                    draw_texture_ex(
+                        &${!bar_textures}[0],
+                        ${v}left,
+                        ${v}y,
+                        WHITE,
+                        DrawTextureParams { source: Some(${v}source), dest_size: Some(vec2(${v}width, 32.0)), ..Default::default() },
+                    );
+                }
+                let ${v}left_hp = ${v}max_hp.saturating_sub(${v}unit.wounds) as f32 / ${v}max_hp as f32;
+                draw_texture_ex(
+                    &${!bar_textures}[1],
+                    ${v}x + 16.0,
+                    ${v}y + 14.0,
+                    WHITE,
+                    DrawTextureParams {
+                        source: Some(Rect::new(0.0, 30.0, 64.0, 3.0)),
+                        dest_size: Some(vec2(32.0 * ${v}left_hp, 3.0)),
+                        ..Default::default()
+                    },
+                );
+            }
         } else {
             let ${v}building = &${!buildings}[*${v}i];
             // see-through while it's still going up, or coming down

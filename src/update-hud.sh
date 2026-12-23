@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} HudButtons Placing Moving Outbox
+. ${NSMAP}/bind ${v} HudButtons Placing Moving Attacking Outbox
 
 cat << EOF
 
@@ -21,7 +21,14 @@ cat << EOF
                     HudAction::Sell(${v}sold) => ${!outbox}.push(Command::SellBuilding { building: ${v}sold }),
                     HudAction::CancelSell(${v}kept) => ${!outbox}.push(Command::CancelSell { building: ${v}kept }),
                     HudAction::CancelPlacing => ${!placing} = None,
-                    HudAction::Move => ${!moving} = !${!moving},
+                    HudAction::Move => {
+                        ${!moving} = !${!moving};
+                        ${!attacking} = false;
+                    }
+                    HudAction::Attack => {
+                        ${!attacking} = !${!attacking};
+                        ${!moving} = false;
+                    }
                 }
             }
         }

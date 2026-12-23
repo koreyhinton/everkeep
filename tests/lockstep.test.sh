@@ -83,6 +83,7 @@ export ${v}bld_Rng=world.rng
 export ${v}obj_Units=world.units
 export ${v}obj_Buildings=world.buildings
 export ${v}obj_Objectives=world.objectives
+export ${v}obj_MonstersKilled=world.monsters_killed
 export ${v}sum_World=world
 export ${v}sum_Checksum=checksum
 export ${v}msg_Commands=commands
@@ -2331,5 +2332,26 @@ fn the_checksum_covers_fighting() {
         change(&mut changed);
         assert_ne!(checksum_of(&changed), base, "the checksum doesn't cover {what}");
     }
+}
+
+// the map's final objective: once the last monster is killed, the forest is
+// clear for both players; not before, and never on a map without monsters
+#[test]
+fn killing_every_monster_clears_the_forest_for_both() {
+    let mut world = world_with(&OPEN_GROUND, &[
+        (0, UnitKind::Warrior, vec2(1400.0, 1200.0)),
+        (MONSTERS, UnitKind::Gnoll, vec2(1460.0, 1200.0)),
+        (MONSTERS, UnitKind::Gnoll, vec2(2400.0, 1200.0)),
+    ]);
+    run_turns(&mut world, BTreeMap::new(), 60);
+    assert_eq!(world.units.iter().filter(|unit| unit.owner == MONSTERS).count(), 1, "the first gnoll wasn't killed");
+    assert_eq!(world.objectives.map(|done| done & OBJ_MAP_FINAL), [0, 0], "the forest is clear with a gnoll left");
+    run_turns(&mut world, orders(vec![Command::Attack { units: vec![0], target: 2 }]), 200);
+    assert!(world.units.iter().all(|unit| unit.owner != MONSTERS), "the second gnoll wasn't killed");
+    assert_eq!(world.objectives.map(|done| done & OBJ_MAP_FINAL), [OBJ_MAP_FINAL; 2], "the forest isn't clear for both");
+
+    let mut world = world_with(&OPEN_GROUND, &[(0, UnitKind::Warrior, vec2(1400.0, 1200.0))]);
+    run_turns(&mut world, BTreeMap::new(), 10);
+    assert_eq!(world.objectives.map(|done| done & OBJ_MAP_FINAL), [0, 0], "a map without monsters is clear");
 }
 EOF

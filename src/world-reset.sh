@@ -27,6 +27,7 @@ cat << EOF
     ${!world}.monsters_killed = [0; 2];
     ${!world}.moving = false;
     ${!world}.stats_open = false;
+    ${!world}.outcome_seen = false;
     ${!world}.explored = vec![false; FOG_W * FOG_H];
 
     // the grid: each tree tile blocks its cells

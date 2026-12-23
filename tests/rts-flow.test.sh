@@ -61,8 +61,8 @@
 #   update-buildings.sh  Units Buildings Grid NextId: builders build, halls
 #                        train, a tick (frame) at a time.
 #   update-scroll.sh     Units View Me: scrolls the view (the world position
-#                        of the screen's top-left) to follow walking units
-#                        that are on screen.
+#                        of the screen's top-left) to follow selected units
+#                        walking on screen.
 #   find-path.sh, apply-path.sh: the paths for units given new orders, as
 #                        main.sh finds them after the commands.
 #   draw-world.sh        Units Buildings View HallTextures PawnTextures Tiles
@@ -1893,5 +1893,26 @@ fn attack_then_a_left_click_on_a_monster_attacks_it() {
     assert!(!world.attacking, "a tap on the ground didn't end Attack");
     assert_eq!((world.units[0].foe, world.units[0].target), (None, before), "a tap on the ground after Attack ordered something");
     assert!(world.units[0].selected, "the tap after Attack changed the selection");
+}
+
+// the view follows only selected units: a unit walking near the edge on
+// its own (a villager on its round, or a unit no longer selected) leaves it
+// where it is, so a player watching a house stays put
+#[test]
+fn the_view_doesnt_follow_units_that_arent_selected() {
+    let mid = (SCREEN_W / 2.0, SCREEN_H / 2.0);
+    for kind in [UnitKind::Villager, UnitKind::Pawn] {
+        let mut world = World::new();
+        world.view = vec2(400.0, 300.0);
+        world.units[0].kind = kind;
+        world.units[0].pos = world.view + vec2(SCREEN_W - 200.0, 300.0);
+        world.units[0].target = world.units[0].pos + vec2(150.0, 0.0);
+        world.units[0].path = vec![world.units[0].target];
+        for _ in 0..60 {
+            frame(&mut world, hover(mid));
+        }
+        assert!(world.units[0].pos.x - world.view.x > SCREEN_W - SCROLL_MARGIN, "the {kind:?} didn't walk into the margin");
+        assert_eq!(world.view, vec2(400.0, 300.0), "the view followed a {kind:?} that wasn't selected");
+    }
 }
 EOF

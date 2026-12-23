@@ -6,10 +6,13 @@ v=$1
 
 cat << EOF
 
-    // follow this player's walking units that are on screen: keep each one
-    // SCROLL_MARGIN inside the map area (the screen above the HUD), then keep
-    // the view in the world. Units off screen aren't followed, so looking
-    // elsewhere (with the minimap) doesn't snap back to them.
+    // follow this player's selected units that are walking on screen: keep
+    // each one SCROLL_MARGIN inside the map area (the screen above the HUD),
+    // then keep the view in the world. Only selected ones, the units just
+    // sent somewhere: villagers walk their rounds on their own (and can't be
+    // selected), so following them would pull the view about while the
+    // player waits. Units off screen aren't followed, so looking elsewhere
+    // (with the minimap) doesn't snap back to them.
     let ${v}map_w = screen_width();
     let ${v}map_h = screen_height() - HUD_H;
     for ${v}unit in ${!units}.iter() {
@@ -18,7 +21,7 @@ cat << EOF
             && ${v}on_screen.x <= ${v}map_w
             && ${v}on_screen.y >= 0.0
             && ${v}on_screen.y <= ${v}map_h;
-        if ${v}unit.owner == ${!me} && ${v}unit.running && ${v}visible {
+        if ${v}unit.owner == ${!me} && ${v}unit.selected && ${v}unit.running && ${v}visible {
             if ${v}on_screen.x > ${v}map_w - SCROLL_MARGIN {
                 ${!view}.x = ${v}unit.pos.x - (${v}map_w - SCROLL_MARGIN);
             }

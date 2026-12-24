@@ -1971,9 +1971,11 @@ fn placing_at_the_bottom_edge_scrolls_the_view_down() {
     let mut world = World::new();
     hover_for(&mut world, hud_top - 10.0, 30);
     assert_eq!(world.view.y, 0.0, "the view scrolled when not placing");
-    // it stops at the world's bottom
+    // it stops at the world's bottom: from a quarter second's scroll above
+    // it, half a second's hover ends there
     let mut world = placing();
-    hover_for(&mut world, hud_top - 10.0, 60 * 10);
+    world.view.y = WORLD_H - hud_top - PLACING_SCROLL * 0.25;
+    hover_for(&mut world, hud_top - 10.0, 30);
     assert_eq!(world.view.y, WORLD_H - hud_top, "the view didn't stop at the world's bottom");
     // ground that was under the HUD, scrolled up, is placed on
     let mut world = placing();

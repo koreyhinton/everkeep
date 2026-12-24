@@ -1747,11 +1747,52 @@ fn the_rival_counts_what_its_training() {
     assert_eq!(world.gold[1], START_GOLD - VILLAGER_COST);
 }
 
+// a villager step passes over a full house for one with room (apply-command
+// would refuse the full one, and the script would wait forever)
+#[test]
+fn the_rival_buys_a_villager_at_a_house_with_room() {
+    let mut world = new_world(5);
+    let hall = rival_spot(&world, vec2(250.0, 0.0));
+    finished_hall(&mut world, 1, hall);
+    let full = rival_spot(&world, vec2(250.0, 330.0));
+    let full = finished(&mut world, 1, BuildingKind::House, full);
+    let room = rival_spot(&world, vec2(650.0, 330.0));
+    let room = finished(&mut world, 1, BuildingKind::House, room);
+    let at = world.buildings.iter().find(|building| building.id == full).unwrap().pos;
+    for _ in 0..HOUSE_VILLAGERS {
+        let id = world.next_id;
+        world.units.push(Unit { id, owner: 1, kind: UnitKind::Villager, pos: at, target: at, home: Some(full), ..NEW_PAWN });
+        world.next_id += 1;
+    }
+    let steps: Vec<RivalStep> = (0..=HOUSE_VILLAGERS).map(|_| RivalStep { turn: 0, order: RivalOrder::Train(UnitKind::Villager) }).collect();
+    run_rival(&mut world, &steps, 0, 2 * VILLAGER_TRAIN_TICKS / TICKS_PER_TURN);
+    let living = |house: u32| world.units.iter().filter(|unit| unit.home == Some(house)).count();
+    assert_eq!((living(full), living(room)), (HOUSE_VILLAGERS, 1), "the rival didn't buy its villager at the house with room");
+}
+
+const ONE_WARRIOR: &[RivalStep] = &[RivalStep { turn: 0, order: RivalOrder::Train(UnitKind::Warrior) }];
+
+// a warrior step trains one at a finished barracks
+#[test]
+fn the_rival_trains_a_warrior_at_its_barracks() {
+    let mut world = new_world(5);
+    let hall = rival_spot(&world, vec2(250.0, 0.0));
+    finished_hall(&mut world, 1, hall);
+    let barracks = rival_spot(&world, vec2(650.0, 330.0));
+    finished(&mut world, 1, BuildingKind::Barracks, barracks);
+    run_rival(&mut world, ONE_WARRIOR, 0, 2 * WARRIOR_TRAIN_TICKS / TICKS_PER_TURN);
+    let warriors = world.units.iter().filter(|unit| unit.owner == 1 && unit.kind == UnitKind::Warrior).count();
+    assert_eq!(warriors, 1, "the rival's barracks didn't train its warrior");
+    assert_eq!(world.gold[1], START_GOLD - WARRIOR_COST);
+}
+
 // the map's whole script plays out: a keep, two houses with six villagers
 // between them (no more than HOUSE_VILLAGERS a house), a second pawn, a
 // training fieldhouse, a barracks and a warrior, and a
 // tower, paid for (in time) by the
 // villagers' tribute. It's deterministic.
+// (Slow: tests/mutate.sh runs it only for a mutant marked "all", so each of
+// the script's rules also has a small test of its own above.)
 #[test]
 fn the_maps_rival_script_plays_out() {
     let play = |seed: u64| {

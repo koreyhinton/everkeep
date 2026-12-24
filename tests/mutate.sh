@@ -104,7 +104,9 @@ mutant() { MT_KINDS+=("$1"); MT_NAMES+=("$2"); MT_FILES+=("$3"); MT_SEDS+=("$4")
 # names its test binaries instead, or "all": every test binary, slow tests
 # included. Those are the integration mutants, caught by the flow tests that
 # play many features together.
-RN_SLOW=(build_a_hall_train_a_pawn_and_move_both_to_a_scrolled_view the_maps_rival_script_plays_out_from_every_start)
+# (--skip matches by substring, so the_maps_rival_script_plays_out skips its
+# _from_every_start too.)
+RN_SLOW=(build_a_hall_train_a_pawn_and_move_both_to_a_scrolled_view the_maps_rival_script_plays_out)
 
 # tests_for <file>: the test binaries (tests/<name>.rs) that cover a file
 tests_for() {
@@ -241,6 +243,8 @@ mutant bug "the whole HUD scrolls while placing" src/placing-scroll.sh \
     's/ \&\& \${v}mouse_y < \${v}hud_top + 8\.0;/;/'
 mutant bug "the band reaches up the map" src/placing-scroll.sh \
     's/\${v}mouse_y >= \${v}hud_top - PLACING_EDGE \&\& /${v}mouse_y >= 0.0 \&\& /'
+mutant bug "the view scrolls past the world's bottom" src/update-scroll.sh \
+    's/(WORLD_H - \${v}map_h)\.max(0\.0)/WORLD_H/'
 mutant bug "the view follows units that aren't selected" src/update-scroll.sh \
     's/ \&\& \${v}unit\.selected \&\& / \&\& /'
 mutant bug "right-click orders no units" src/update-orders.sh \

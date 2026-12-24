@@ -25,6 +25,11 @@ cat << EOF
             .map(|info| format!("Enemy Pack/Extra/{}.png", info.picture))
             .map(|path| start_coroutine(async move { load_texture(&path).await }))
             .collect(),
+        // by ProjectileKind
+        projectile_cos: PROJECTILE_INFO
+            .iter()
+            .map(|info| start_coroutine(load_texture(info.picture)))
+            .collect(),
         // per owner, then [Castle, House1, House2, House3, Archery, Barracks, Tower]
         building_cos: ["Blue", "Red"]
             .iter()
@@ -71,6 +76,7 @@ cat << EOF
             && ${v}ResCo.building_cos.iter().flatten().all(|co| co.is_done())
             && ${v}ResCo.prop_cos.iter().all(|co| co.is_done())
             && ${v}ResCo.lair_cos.iter().all(|co| co.is_done())
+            && ${v}ResCo.projectile_cos.iter().all(|co| co.is_done())
             && ${v}ResCo.bar_cos.iter().all(|co| co.is_done())
             && ${v}ResCo.paper_co.is_done()
             && ${v}ResCo.grass_co.is_done()
@@ -135,6 +141,8 @@ cat << EOF
         prop_textures: ${v}ResCo.prop_cos.iter().map(|co| co.retrieve().unwrap()).collect::<Result<Vec<_>, _>>()?,
         // by LairPropKind
         lair_textures: ${v}ResCo.lair_cos.iter().map(|co| co.retrieve().unwrap()).collect::<Result<Vec<_>, _>>()?,
+        // by ProjectileKind
+        projectile_textures: ${v}ResCo.projectile_cos.iter().map(|co| co.retrieve().unwrap()).collect::<Result<Vec<_>, _>>()?,
         // the progress bar's [base, fill]
         bar_textures: [
             ${v}ResCo.bar_cos[0].retrieve().unwrap()?,
@@ -165,7 +173,7 @@ cat << EOF
     for ${v}texture in ${!resources}.pawn_textures.iter().flatten() {
         ${v}texture.set_filter(FilterMode::Nearest);
     }
-    for ${v}texture in ${!resources}.building_textures.iter().flatten().chain(${!resources}.prop_textures.iter()).chain(${!resources}.lair_textures.iter()) {
+    for ${v}texture in ${!resources}.building_textures.iter().flatten().chain(${!resources}.prop_textures.iter()).chain(${!resources}.lair_textures.iter()).chain(${!resources}.projectile_textures.iter()) {
         ${v}texture.set_filter(FilterMode::Nearest);
     }
     ${!resources}.grass_texture.set_filter(FilterMode::Nearest);

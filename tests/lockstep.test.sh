@@ -73,6 +73,13 @@ export ${v}sep_Grid=world.grid
 export ${v}fights_Units=world.units
 export ${v}strike_Units=world.units
 export ${v}strike_MonstersKilled=world.monsters_killed
+export ${v}strike_Projectiles=world.projectiles
+export ${v}shoot_Buildings=world.buildings
+export ${v}shoot_Units=world.units
+export ${v}shoot_Projectiles=world.projectiles
+export ${v}fly_Projectiles=world.projectiles
+export ${v}fly_Units=world.units
+export ${v}fly_MonstersKilled=world.monsters_killed
 export ${v}bld_Units=world.units
 export ${v}bld_Buildings=world.buildings
 export ${v}bld_Grid=world.grid
@@ -232,6 +239,8 @@ fn run_turns_with_rival(
         ` ./update-fights.sh ${v}fights_ `
         ` ./update-units.sh ${v}units_ `
         ` ./separate-units.sh ${v}sep_ `
+        ` ./shoot.sh ${v}shoot_ `
+        ` ./fly.sh ${v}fly_ `
         ` ./strike.sh ${v}strike_ `
         ` ./update-buildings.sh ${v}bld_ `
         ` ./update-objectives.sh ${v}obj_ `
@@ -1826,6 +1835,15 @@ fn the_maps_rival_script_plays_out_from_every_start() {
         }
         let levels = [BuildingKind::Fieldhouse, BuildingKind::Tower, BuildingKind::MainHall].map(|kind| level(&world, kind));
         assert_eq!(levels, [1, 1, 2], "seed {seed}, started at {:?}: the script got stuck with {} buildings", world.start[1], world.buildings.len());
+        // its archers leave the forest alone: none can reach a monster
+        let archers = world.buildings.iter().filter(|building| {
+            building.owner == 1 && BUILDING_INFO[building.kind as usize].upgrades[..building.level].iter().any(|upgrade| upgrade.shoots)
+        });
+        for building in archers {
+            let nearest = world.units.iter().filter(|unit| unit.owner == MONSTERS).map(|unit| unit.pos.distance(building.pos)).fold(f32::MAX, f32::min);
+            assert!(nearest > ARCHER_RANGE, "seed {seed}: the rival's {:?} can shoot a monster {nearest} px away", building.kind);
+        }
+        assert_eq!(world.monsters_killed, [0, 0], "seed {seed}: the rival's script killed monsters");
     }
 }
 
@@ -2315,9 +2333,15 @@ fn a_warrior_clears_the_goblins_camp() {
 
 #[test]
 fn the_checksum_covers_fighting() {
-    let world = world_with(&OPEN_GROUND, &[(0, UnitKind::Warrior, vec2(1400.0, 1200.0)), (MONSTERS, UnitKind::Bear, vec2(1600.0, 1200.0))]);
+    let with_tower = |world: &mut World| {
+        finished(world, 0, BuildingKind::Tower, vec2(1000.0, 1200.0));
+        world.projectiles.push(Projectile { pos: vec2(0.0, 1.0), ..ARROW });
+        world.units[0].heading = Some(vec2(5.0, 5.0));
+    };
+    let mut world = world_with(&OPEN_GROUND, &[(0, UnitKind::Warrior, vec2(1400.0, 1200.0)), (MONSTERS, UnitKind::Bear, vec2(1600.0, 1200.0))]);
+    with_tower(&mut world);
     let base = checksum_of(&world);
-    let changes: [(&str, fn(&mut World)); 8] = [
+    let changes: [(&str, fn(&mut World)); 18] = [
         ("wounds", |world| world.units[0].wounds = 5),
         ("foe", |world| world.units[0].foe = Some(1)),
         ("cooldown", |world| world.units[0].cooldown = 3),
@@ -2326,12 +2350,78 @@ fn the_checksum_covers_fighting() {
         ("hit_by", |world| world.units[1].hit_by = Some(0)),
         ("returning", |world| world.units[1].returning = true),
         ("post", |world| world.units[1].post.x += 1.0),
+        ("no heading", |world| world.units[0].heading = None),
+        ("a heading's x", |world| world.units[0].heading = Some(vec2(6.0, 5.0))),
+        ("a heading's y", |world| world.units[0].heading = Some(vec2(5.0, 6.0))),
+        ("a projectile", |world| world.projectiles.push(ARROW)),
+        ("a projectile's x", |world| world.projectiles[0].pos.x += 1.0),
+        ("a projectile's y", |world| world.projectiles[0].pos.y += 1.0),
+        ("a projectile's target", |world| world.projectiles[0].target = 0),
+        ("a projectile's damage", |world| world.projectiles[0].damage += 1),
+        ("a building's reload", |world| world.buildings[0].reload = 3),
+        ("a building's aim", |world| world.buildings[0].aim = Some(1)),
     ];
     for (what, change) in changes {
         let mut changed = world_with(&OPEN_GROUND, &[(0, UnitKind::Warrior, vec2(1400.0, 1200.0)), (MONSTERS, UnitKind::Bear, vec2(1600.0, 1200.0))]);
+        with_tower(&mut changed);
         change(&mut changed);
         assert_ne!(checksum_of(&changed), base, "the checksum doesn't cover {what}");
     }
+}
+
+// an arrow in flight, for the checksum tests
+const ARROW: Projectile = Projectile {
+    kind: ProjectileKind::Arrow,
+    owner: 0,
+    shooter: 9,
+    target: 1,
+    pos: Vec2::ZERO,
+    to: Vec2::ZERO,
+    damage: ARCHER_DAMAGE,
+};
+
+// an attack-move sends the player's warriors there spread as a Move,
+// fighting on the way (not marching, heading there); its pawns only walk
+// (marching), and the other player's units don't go. A later Move or Attack
+// ends it.
+#[test]
+fn an_attack_move_sends_your_warriors_fighting() {
+    let start = || world_with(&OPEN_GROUND, &[
+        (0, UnitKind::Warrior, vec2(1400.0, 1200.0)),
+        (0, UnitKind::Pawn, vec2(1400.0, 1300.0)),
+        (1, UnitKind::Warrior, vec2(1400.0, 1100.0)),
+        (MONSTERS, UnitKind::Bear, vec2(3000.0, 2500.0)),
+    ]);
+    let attack_move = orders(vec![Command::AttackMove { units: vec![0, 1, 2], x: 1800, y: 1200 }]);
+    let mut world = start();
+    run_turns(&mut world, attack_move.clone(), 1);
+    let warrior = &world.units[0];
+    assert!(!warrior.marching, "an attack-moving warrior marches");
+    assert_eq!(warrior.heading, Some(warrior.target), "the warrior isn't heading where it's going");
+    assert!(warrior.target.distance(vec2(1800.0, 1200.0)) <= MOVE_SPACING * 1.5, "the warrior isn't sent there: {}", warrior.target);
+    let pawn = &world.units[1];
+    assert_eq!((pawn.marching, pawn.heading), (true, None), "the pawn should only walk there");
+    assert!(pawn.target.distance(vec2(1800.0, 1200.0)) <= MOVE_SPACING * 1.5, "the pawn isn't sent there");
+    assert_eq!((world.units[2].heading, world.units[2].target), (None, vec2(1400.0, 1100.0)), "player 0 ordered player 1's warrior");
+    // a later Move or Attack ends it
+    for later in [Command::Move { units: vec![0], x: 1000, y: 1200 }, Command::Attack { units: vec![0], target: 3 }] {
+        let mut world = start();
+        let mut confirmed = attack_move.clone();
+        confirmed.insert(2, [vec![later.clone()], vec![]]);
+        run_turns(&mut world, confirmed, 3);
+        assert_eq!(world.units[0].heading, None, "{later:?} didn't end the attack-move");
+    }
+}
+
+// a new game has nothing in flight from the last one
+#[test]
+fn a_new_game_has_nothing_in_flight() {
+    let mut world = new_world(3);
+    world.projectiles.push(ARROW);
+    let map = DEFAULT_MAP;
+    let seed = 3u64;
+    ` ./world-reset.sh ${v}reset_ `
+    assert!(world.projectiles.is_empty(), "an arrow outlived its game");
 }
 
 // the map's final objective: once the last monster is killed, the forest is

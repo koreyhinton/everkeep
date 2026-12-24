@@ -6,12 +6,17 @@ v=$1
 
 cat << EOF
 
-    // HUD buttons (from hud-buttons.sh) act on a left press, when enabled
-    if is_mouse_button_pressed(MouseButton::Left) {
+    // HUD buttons (from hud-buttons.sh) act on a left press, when enabled.
+    // On a keyboard, A presses the Attack button (Cancel Attack) too.
+    let ${v}left = is_mouse_button_pressed(MouseButton::Left);
+    let ${v}attack_key = is_key_pressed(KeyCode::A);
+    if ${v}left || ${v}attack_key {
         let (${v}mouse_x, ${v}mouse_y) = mouse_position();
         let ${v}mouse = vec2(${v}mouse_x, ${v}mouse_y);
         for ${v}button in ${!hud_buttons}.iter() {
-            if ${v}button.enabled && ${v}button.rect.contains(${v}mouse) {
+            let ${v}clicked = ${v}left && ${v}button.rect.contains(${v}mouse);
+            let ${v}keyed = ${v}attack_key && ${v}button.action == HudAction::Attack;
+            if ${v}button.enabled && (${v}clicked || ${v}keyed) {
                 match ${v}button.action {
                     HudAction::Build(${v}kind) => ${!placing} = Some(${v}kind),
                     HudAction::TrainPawn(${v}hall) => ${!outbox}.push(Command::TrainPawn { hall: ${v}hall }),

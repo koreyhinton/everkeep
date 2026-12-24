@@ -114,6 +114,13 @@ export ${v}sep_Units=world.units
 export ${v}fights_Units=world.units
 export ${v}strike_Units=world.units
 export ${v}strike_MonstersKilled=world.monsters_killed
+export ${v}strike_Projectiles=world.projectiles
+export ${v}shoot_Buildings=world.buildings
+export ${v}shoot_Units=world.units
+export ${v}shoot_Projectiles=world.projectiles
+export ${v}fly_Projectiles=world.projectiles
+export ${v}fly_Units=world.units
+export ${v}fly_MonstersKilled=world.monsters_killed
 export ${v}sep_Grid=world.grid
 export ${v}bld_Units=world.units
 export ${v}bld_Buildings=world.buildings
@@ -211,6 +218,10 @@ export ${v}world_Light=light
 export ${v}world_BarTextures=resources.bar_textures
 export ${v}world_Lairs=DEFAULT_MAP.lairs
 export ${v}world_LairTextures=resources.lair_textures
+export ${v}shots_Projectiles=world.projectiles
+export ${v}shots_View=world.view
+export ${v}shots_ProjectileTextures=resources.projectile_textures
+export ${v}shots_Light=light
 export ${v}fog_Units=world.units
 export ${v}fog_Buildings=world.buildings
 export ${v}fog_Me=world.me
@@ -323,6 +334,7 @@ cat << EOF
         building_textures: Vec<Vec<Texture2D>>, // per owner, then [Castle, House1-3, Archery, Barracks, Tower]
         prop_textures: Vec<Texture2D>,          // gold stones 1-6, then the sheep
         lair_textures: Vec<Texture2D>,          // by LairPropKind
+        projectile_textures: Vec<Texture2D>,    // by ProjectileKind (PROJECTILE_INFO)
         bar_textures: [Texture2D; 2],
         paper_texture: Texture2D,
         tree_textures: [Texture2D; 4],
@@ -336,6 +348,7 @@ cat << EOF
         building_cos: Vec<Vec<Coroutine<Result<Texture2D, Error>>>>,
         prop_cos: Vec<Coroutine<Result<Texture2D, Error>>>,
         lair_cos: Vec<Coroutine<Result<Texture2D, Error>>>,
+        projectile_cos: Vec<Coroutine<Result<Texture2D, Error>>>,
         bar_cos: [Coroutine<Result<Texture2D, Error>>; 2],
         paper_co: Coroutine<Result<Texture2D, Error>>,
         grass_co: Coroutine<Result<Texture2D, Error>>,
@@ -735,6 +748,8 @@ cat << EOF
                         ` ./update-fights.sh ${v}fights_ `
                         ` ./update-units.sh ${v}units_ `
                         ` ./separate-units.sh ${v}sep_ `
+                        ` ./shoot.sh ${v}shoot_ `
+                        ` ./fly.sh ${v}fly_ `
                         ` ./strike.sh ${v}strike_ `
                         ` ./update-buildings.sh ${v}bld_ `
                         ` ./update-objectives.sh ${v}obj_ `
@@ -886,6 +901,7 @@ cat << EOF
                 GameState::Playing | GameState::Paused | GameState::Over(_) => {
                     ` ./draw-ground.sh ${v}ground_ `
                     ` ./draw-world.sh ${v}world_ `
+                    ` ./draw-projectiles.sh ${v}shots_ `
                     ` ./draw-fog.sh ${v}fogdraw_ `
                     ` ./draw-placement.sh ${v}ghost_ `
                     ` ./draw-drag-box.sh ${v}dragbox_ `

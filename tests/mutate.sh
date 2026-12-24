@@ -118,14 +118,14 @@ tests_for() {
         src/count-stats.sh | src/update-stats.sh) echo stats ;;
         src/draw-stats.sh) echo stats phone ;;
         src/draw-objectives.sh | src/hud-layout.sh) echo rts_flow phone ;;
-        src/update-unit-frame.sh | src/unit-sheet.sh) echo draw_unit ;;
+        src/update-unit-frame.sh | src/unit-sheet.sh | src/draw-projectiles.sh) echo draw_unit ;;
         src/update-orders.sh | src/placing-scroll.sh) echo rts_flow ;;
         src/draw-world.sh) echo draw_unit drag_select rts_flow ;;
         src/update-select.sh) echo drag_select rts_flow ;;
         src/update-hud.sh) echo hud ;;
         src/hud-buttons.sh | src/draw-hud.sh) echo hud phone ;;
         src/draw-preamble.sh) echo preamble ;;
-        src/update-fights.sh | src/strike.sh) echo combat ;;
+        src/update-fights.sh | src/strike.sh | src/shoot.sh | src/fly.sh) echo combat ;;
         src/mp-menu-buttons.sh | src/code-buttons.sh | src/notice-buttons.sh | src/press-button.sh | \
             src/update-code.sh | src/match-url.sh | src/join-reply.sh | src/draw-menu-buttons.sh | \
             src/draw-code.sh | src/draw-notice.sh | src/outcome.sh | src/end-buttons.sh | \
@@ -144,7 +144,7 @@ for snippet in hud-layout update-hud update-placement update-select update-order
     can-place unit-sheet rival-orders count-stats update-stats draw-stats separate-units \
     block-enemies mp-menu-buttons code-buttons notice-buttons press-button update-code match-url \
     join-reply draw-menu-buttons draw-code draw-notice update-fights strike outcome end-buttons \
-    draw-outcome placing-scroll; do
+    draw-outcome placing-scroll shoot fly draw-projectiles; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
 mutant missing "orc websockets not wired in" "orc-env.sh build-web.sh src/main.sh" '/ORC_WS/d'
@@ -388,7 +388,9 @@ mutant bug "the checksum skips wounds" src/world-checksum.sh \
 mutant bug "a right-click on a monster moves" src/update-orders.sh \
     's/let \${v}attacks = .*;/let ${v}attacks = false;/'
 mutant bug "Attack's tap on the ground moves" src/update-orders.sh \
-    's/!\${v}attacks \&\& (\${v}right || \${!moving})/!${v}attacks \&\& (${v}right || ${!moving} || ${!attacking})/'
+    's/Command::AttackMove {/Command::Move {/'
+mutant bug "Attack's tap on the ground orders nothing" src/update-orders.sh \
+    's/if \${v}attack_moves \&\& /if false \&\& /'
 mutant bug "no Attack button" src/hud-buttons.sh \
     's/^        if \${v}warriors {$/        if false {/'
 mutant bug "a fighting group gets Build buttons" src/hud-buttons.sh \
@@ -405,6 +407,78 @@ mutant bug "no health bars" src/draw-world.sh \
     's/if \${v}unit\.wounds > 0 \&\& /if false \&\& /'
 mutant bug "the health bar's always full" src/draw-world.sh \
     's/32\.0 \* \${v}left_hp/32.0/'
+
+# ---- ranged: what flies, the archers, attack-move ----
+mutant bug "a gnoll strikes by hand" src/strike.sh \
+    's/if let Some(\${v}kind) = \${v}info\.missile {/if let Some(${v}kind) = None::<ProjectileKind> {/'
+mutant bug "what's thrown hits at once" src/fly.sh \
+    's/let \${v}lands = .*;/let ${v}lands = true;/'
+mutant bug "what's thrown never lands" src/fly.sh \
+    's/^        !\${v}lands$/        true/'
+mutant bug "what's thrown doesn't follow its target" src/fly.sh \
+    '/\${v}shot\.to = \${v}unit\.pos - /d'
+mutant bug "what lands does no damage" src/fly.sh \
+    '/\${v}unit\.wounds = (\${v}unit\.wounds + /d'
+mutant bug "what lands isn't felt" src/fly.sh \
+    '/\${v}unit\.hit_by = Some(\${v}shot\.shooter);/d'
+mutant bug "an arrow's kill isn't counted" src/fly.sh \
+    '/\${!monsters_killed}\[\${v}shot\.owner\] += 1;/d'
+mutant bug "what lands hits the dead again" src/fly.sh \
+    's/if \${v}unit\.wounds < \${v}max_hp {/if true {/'
+mutant bug "archers shoot out of their range" src/shoot.sh \
+    's/if \${v}dist <= ARCHER_RANGE \&\& /if /'
+mutant bug "archers shoot the last monster, not the nearest" src/shoot.sh \
+    's/ \&\& \${v}dist < \${v}best {/ {/'
+mutant bug "archers shoot the players' units" src/shoot.sh \
+    's/\.filter(|unit| unit\.owner == MONSTERS)//'
+mutant bug "archers never reload" src/shoot.sh \
+    '/\${v}building\.reload = ARCHER_COOLDOWN;/d'
+mutant bug "archers reload forever" src/shoot.sh \
+    's/\.reload\.saturating_sub(1)/.reload.saturating_sub(0)/'
+mutant bug "every archer shoots" src/shoot.sh \
+    's/\.iter()\.filter(|upgrade| upgrade\.shoots)/.iter()/'
+mutant bug "a building's archers shoot as one" src/shoot.sh \
+    's/for \${v}archer in \${v}archers {/for ${v}archer in ${v}archers.take(1) {/'
+mutant bug "a tower shoots before it's manned" src/shoot.sh \
+    's/upgrades\[\.\.\${v}building\.level\]/upgrades[..]/'
+mutant bug "archers keep aiming with nothing in range" src/shoot.sh \
+    '/^ *\${v}building\.aim = None;$/d'
+mutant bug "an attack-move only fights in reach" src/update-fights.sh \
+    's/{ ATTACK_MOVE_SIGHT } else/{ ${v}info.reach } else/'
+mutant bug "an attack-move doesn't go on after a fight" src/update-fights.sh \
+    '/^ *\${v}unit\.target = \${v}heading;$/d'
+mutant bug "an attack-move never ends" src/update-fights.sh \
+    '/^ *\${v}unit\.heading = None;$/d'
+mutant bug "an attack-move marches" src/apply-command.sh \
+    's/\${v}unit\.marching = \${v}heading\.is_none();/${v}unit.marching = true;/'
+mutant bug "pawns attack-move" src/apply-command.sh \
+    's/\${v}fights \&\& \${v}unit\.kind == UnitKind::Warrior/${v}fights/'
+mutant bug "a Move is an attack-move" src/apply-command.sh \
+    's/\.filter(|_| \${v}fights \&\& /.filter(|_| /'
+mutant bug "an Attack doesn't end an attack-move" src/apply-command.sh \
+    '/^ *\${v}unit\.heading = None;$/d'
+mutant bug "A doesn't press Attack" src/update-hud.sh \
+    's/let \${v}attack_key = is_key_pressed(KeyCode::A);/let ${v}attack_key = false;/'
+mutant bug "A presses every button" src/update-hud.sh \
+    's/ \&\& \${v}button\.action == HudAction::Attack;/;/'
+mutant bug "the checksum skips what's in flight" src/world-checksum.sh \
+    '/\${v}shot\.pos\.x\.to_bits(),/d'
+mutant bug "the checksum skips attack-moves" src/world-checksum.sh \
+    '/\${v}unit\.heading\.unwrap_or_default()\.x\.to_bits(),/d'
+mutant bug "the checksum skips the archers' reload" src/world-checksum.sh \
+    '/\${v}building\.reload,/d'
+mutant bug "arrows outlive their game" src/world-reset.sh \
+    '/\.projectiles\.clear();/d'
+mutant bug "archers never draw their bows" src/draw-world.sh \
+    's/let \${v}shooting = .*;/let ${v}shooting = false;/'
+mutant bug "archers don't face what they shoot" src/draw-world.sh \
+    's/flip_x: \${v}aim\.map_or(\${v}upgrade\.archer_flip, |at| at\.x < \${v}archer_x),/flip_x: ${v}upgrade.archer_flip,/'
+mutant bug "arrows don't point where they fly" src/draw-projectiles.sh \
+    's/} else { \${v}heading\.y\.atan2(\${v}heading\.x) };/} else { 0.0 };/'
+mutant bug "bones don't spin" src/draw-projectiles.sh \
+    's/(get_time() \* 12\.0) as u32 % /0 % /'
+mutant bug "what's thrown shows in the fog" src/draw-projectiles.sh \
+    's/\.unwrap_or(0\.0) >= 0\.5 {/.unwrap_or(0.0) >= 0.0 {/'
 
 # ---- the end of the game ----
 mutant bug "the forest is clear on a map without monsters" src/update-objectives.sh \
@@ -880,9 +954,9 @@ mutant bug "the HUD doesn't say it's upgrading" src/draw-hud.sh \
 mutant bug "archers aren't drawn" src/draw-world.sh \
     's/upgrades\[\.\.\${v}building\.level\]\.iter()/upgrades[..0].iter()/' draw_unit
 mutant bug "every archer is blue" src/draw-world.sh \
-    's/\[\${v}building\.owner\.min(1)\]\[ARCHER_SHEET\]/[0][ARCHER_SHEET]/' draw_unit
+    's/\[\${v}building\.owner\.min(1)\]\[\${v}sheet\]/[0][${v}sheet]/' draw_unit
 mutant bug "archers don't face outward" src/draw-world.sh \
-    's/flip_x: \${v}upgrade\.archer_flip,/flip_x: false,/' draw_unit
+    's/\${v}aim\.map_or(\${v}upgrade\.archer_flip,/${v}aim.map_or(false,/' draw_unit
 mutant bug "no progress bar while upgrading" src/draw-world.sh \
     's/} else if \${v}building\.upgrading > 0 {/} else if false {/' rts_flow
 

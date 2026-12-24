@@ -207,17 +207,28 @@ cat << EOF
                 ${v}building.pos.y + BUILDING_INFO[${v}building.kind as usize].texture_offset.y - ${!view}.y,
                 ${v}tint,
             );
-            // the archer each of its upgrades brought, standing idle
+            // the archer each of its upgrades brought, standing idle, or
+            // one that shoots drawing its bow for ARCHER_SHOOT_TICKS after
+            // a shot (shoot.sh), facing the monster it aims at
+            let ${v}aim_at = ${v}building.aim.and_then(|id| ${!units}.iter().find(|unit| unit.id == id)).map(|unit| unit.pos);
+            let ${v}shot_ago = ARCHER_COOLDOWN.saturating_sub(${v}building.reload);
             for (${v}n, ${v}upgrade) in BUILDING_INFO[${v}building.kind as usize].upgrades[..${v}building.level].iter().enumerate() {
-                let ${v}frame = (${v}sway + ${v}n * 3) % UNIT_SHEETS[ARCHER_SHEET].1 as usize;
+                let ${v}aim = ${v}aim_at.filter(|_| ${v}upgrade.shoots);
+                let ${v}shooting = ${v}aim.is_some() && ${v}shot_ago < ARCHER_SHOOT_TICKS;
+                let (${v}sheet, ${v}frame) = if ${v}shooting {
+                    (ARCHER_SHOOT_SHEET, (${v}shot_ago * UNIT_SHEETS[ARCHER_SHOOT_SHEET].1 / ARCHER_SHOOT_TICKS) as usize)
+                } else {
+                    (ARCHER_SHEET, (${v}sway + ${v}n * 3) % UNIT_SHEETS[ARCHER_SHEET].1 as usize)
+                };
+                let ${v}archer_x = ${v}building.pos.x + ${v}upgrade.archer.x;
                 draw_texture_ex(
-                    &${!pawn_textures}[${v}building.owner.min(1)][ARCHER_SHEET],
-                    ${v}building.pos.x + ${v}upgrade.archer.x - 96.0 - ${!view}.x,
+                    &${!pawn_textures}[${v}building.owner.min(1)][${v}sheet],
+                    ${v}archer_x - 96.0 - ${!view}.x,
                     ${v}building.pos.y + ${v}upgrade.archer.y - 128.0 - ${!view}.y,
                     ${v}tint,
                     DrawTextureParams {
                         source: Some(Rect::new(${v}frame as f32 * 192.0, 0.0, 192.0, 192.0)),
-                        flip_x: ${v}upgrade.archer_flip,
+                        flip_x: ${v}aim.map_or(${v}upgrade.archer_flip, |at| at.x < ${v}archer_x),
                         ..Default::default()
                     },
                 );

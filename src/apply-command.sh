@@ -250,7 +250,10 @@ cat << EOF
                 }
             }
         }
-        Command::Move { units: ${v}ids, x: ${v}x, y: ${v}y } => {
+        Command::Move { units: ${v}ids, x: ${v}x, y: ${v}y } | Command::AttackMove { units: ${v}ids, x: ${v}x, y: ${v}y } => {
+            // an attack-move's warriors fight what they meet on the way
+            // (update-fights.sh), and go on to where it sent them
+            let ${v}fights = matches!(${!command}, Command::AttackMove { .. });
             let ${v}at = vec2(
                 (*${v}x).clamp(0, WORLD_W as i32) as f32,
                 (*${v}y).clamp(0, WORLD_H as i32) as f32,
@@ -287,10 +290,13 @@ cat << EOF
                         ${v}unit.path.clear();
                         ${v}unit.repath = true;
                         ${v}unit.builds = ${v}site.filter(|_| ${v}unit.kind == UnitKind::Pawn);
-                        // walking under orders: no fighting on the way
+                        // walking under orders: no fighting on the way,
+                        // unless a warrior's attack-moving
+                        let ${v}heading = Some(${v}target).filter(|_| ${v}fights && ${v}unit.kind == UnitKind::Warrior);
                         ${v}unit.foe = None;
                         ${v}unit.striking = false;
-                        ${v}unit.marching = true;
+                        ${v}unit.marching = ${v}heading.is_none();
+                        ${v}unit.heading = ${v}heading;
                     }
                 }
             }
@@ -314,6 +320,7 @@ cat << EOF
                         ${v}unit.foe = if ${v}warrior { Some(*${v}target) } else { None };
                         ${v}unit.striking = false;
                         ${v}unit.marching = !${v}warrior;
+                        ${v}unit.heading = None;
                     }
                 }
             }

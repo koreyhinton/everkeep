@@ -18,6 +18,7 @@ cat << EOF
     ${!world}.units.clear();
     ${!world}.buildings.clear();
     ${!world}.props.clear();
+    ${!world}.projectiles.clear();
     ${!world}.gold = [START_GOLD; 2];
     ${!world}.placing = None;
     ${!world}.drag_start = None;
@@ -26,6 +27,7 @@ cat << EOF
     ${!world}.objectives = [0; 2];
     ${!world}.monsters_killed = [0; 2];
     ${!world}.moving = false;
+    ${!world}.attacking = false;
     ${!world}.stats_open = false;
     ${!world}.outcome_seen = false;
     ${!world}.explored = vec![false; FOG_W * FOG_H];

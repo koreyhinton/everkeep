@@ -10,9 +10,11 @@ cat << EOF
     // selected units there (on the minimap, to the world point it shows),
     // or, on a monster on the map, sets them on it (an Attack: its warriors
     // fight it, its pawns walk to it). So does a left press, after the
-    // HUD's Move button (Moving) or its Attack button (Attacking: only on a
-    // monster), which the press ends. A press on the quest bubble's toggle
-    // doesn't, nor one elsewhere on the HUD (Move or Attack stays on).
+    // HUD's Move button (Moving) or its Attack button (Attacking), which the
+    // press ends. After Attack, a press on the ground attack-moves there
+    // (its warriors fight what they meet on the way). A press on the quest
+    // bubble's toggle doesn't, nor one elsewhere on the HUD (Move or Attack
+    // stays on).
     let ${v}right = is_mouse_button_pressed(MouseButton::Right);
     // (a left press does nothing without one of them: moves and attacks
     // below check which)
@@ -45,7 +47,15 @@ cat << EOF
         if let Some(${v}target) = ${v}monster.filter(|_| ${v}attacks && !${v}ids.is_empty()) {
             ${!outbox}.push(Command::Attack { units: ${v}ids.clone(), target: ${v}target });
         }
-        let ${v}moves = !${v}attacks && (${v}right || ${!moving});
+        let ${v}attack_moves = !${v}attacks && ${!attacking};
+        if ${v}attack_moves && !${v}ids.is_empty() && (${v}on_map || ${v}on_minimap) {
+            ${!outbox}.push(Command::AttackMove {
+                units: ${v}ids.clone(),
+                x: ${v}at.x.round() as i32,
+                y: ${v}at.y.round() as i32,
+            });
+        }
+        let ${v}moves = !${v}attacks && !${v}attack_moves && (${v}right || ${!moving});
         if ${v}moves && !${v}ids.is_empty() && (${v}on_map || ${v}on_minimap) {
             ${!outbox}.push(Command::Move {
                 units: ${v}ids,

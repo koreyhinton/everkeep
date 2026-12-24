@@ -62,7 +62,7 @@ cat << EOF
     } else if ${!moving} {
         "Click where to move"
     } else if ${!attacking} {
-        "Click a monster to attack"
+        "Click where to attack"
     } else {
         ""
     };

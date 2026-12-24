@@ -493,17 +493,72 @@ cat << 'EOF'
         damage: u32,   // a strike's; 0 for a kind that doesn't fight
         reach: f32,    // from its feet to its foe's, to strike
         cooldown: u32, // ticks between strikes
+        // what it throws or shoots at its foe, for a ranged kind: its
+        // strike flies (fly.sh) and hits when it lands. None strikes by hand.
+        missile: Option<ProjectileKind>,
     }
 
     const UNIT_INFO: [UnitInfo; 7] = [
-        UnitInfo { max_hp: 60, damage: 0, reach: 0.0, cooldown: 0 },     // Pawn
-        UnitInfo { max_hp: 60, damage: 0, reach: 0.0, cooldown: 0 },     // Villager
-        UnitInfo { max_hp: 200, damage: 20, reach: 60.0, cooldown: 40 }, // Warrior
-        UnitInfo { max_hp: 50, damage: 6, reach: 60.0, cooldown: 60 },   // TorchGoblin
-        UnitInfo { max_hp: 60, damage: 8, reach: 70.0, cooldown: 60 },   // SpearGoblin
-        UnitInfo { max_hp: 40, damage: 5, reach: 60.0, cooldown: 60 },   // Gnoll (melee until it throws, in Enemies PR 2c)
-        UnitInfo { max_hp: 300, damage: 25, reach: 64.0, cooldown: 75 }, // Bear
+        UnitInfo { max_hp: 60, damage: 0, reach: 0.0, cooldown: 0, missile: None },     // Pawn
+        UnitInfo { max_hp: 60, damage: 0, reach: 0.0, cooldown: 0, missile: None },     // Villager
+        UnitInfo { max_hp: 200, damage: 20, reach: 60.0, cooldown: 40, missile: None }, // Warrior
+        UnitInfo { max_hp: 50, damage: 6, reach: 60.0, cooldown: 60, missile: None },   // TorchGoblin
+        UnitInfo { max_hp: 60, damage: 8, reach: 70.0, cooldown: 60, missile: None },   // SpearGoblin
+        UnitInfo { max_hp: 40, damage: 6, reach: 240.0, cooldown: 75, missile: Some(ProjectileKind::Bone) }, // Gnoll
+        UnitInfo { max_hp: 300, damage: 25, reach: 64.0, cooldown: 75, missile: None }, // Bear
     ];
+
+    // what flies: an archer's arrow, a gnoll's bone. In
+    // PROJECTILE_INFO's order.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum ProjectileKind {
+        Arrow,
+        Bone,
+    }
+
+    struct ProjectileInfo {
+        picture: &'static str, // under assets/, frames side by side
+        frames: u32,           // a bone spins; an arrow points where it flies
+        size: f32,             // a (square) frame's
+        speed: f32,            // px a second
+    }
+
+    const PROJECTILE_INFO: [ProjectileInfo; 2] = [
+        ProjectileInfo { picture: "Units/Blue Units/Archer/Arrow.png", frames: 1, size: 64.0, speed: 700.0 },
+        ProjectileInfo { picture: "Enemy Pack/Gnoll/Gnoll_Bone.png", frames: 4, size: 64.0, speed: 420.0 },
+    ];
+
+    // something in flight (fly.sh): it flies at its target's body each tick
+    // and hits it when it gets there (damage, and hit_by its shooter). If
+    // the target's gone, it lands where the target last was and hits nothing.
+    struct Projectile {
+        kind: ProjectileKind,
+        owner: usize, // its shooter's side: a kill counts for a player
+        shooter: u32, // the unit, or the building whose archer shot it
+        target: u32,  // a unit
+        pos: Vec2,    // world space
+        to: Vec2,     // where it's headed: its target's body, as last seen
+        damage: u32,
+    }
+
+    // a projectile flies at a unit's body, this far above its feet, and
+    // leaves a thrower or an archer from this far above theirs
+    const BODY_HEIGHT: f32 = 32.0;
+    const THROW_HEIGHT: f32 = 48.0;
+
+    // the archers on a guard tower and on a hall's levels 2 and 3 (an
+    // upgrade's shoots, in BUILDING_INFO) shoot the nearest monster within
+    // ARCHER_RANGE of the building, all together, every ARCHER_COOLDOWN
+    // ticks (shoot.sh). Each arrow does ARCHER_DAMAGE.
+    const ARCHER_RANGE: f32 = 320.0;
+    const ARCHER_DAMAGE: u32 = 8;
+    const ARCHER_COOLDOWN: u32 = 60;
+    // an archer draws its bow (the shoot sheet) for this long after a shot
+    const ARCHER_SHOOT_TICKS: u32 = 24;
+
+    // a warrior under an attack-move order (Command::AttackMove) takes on
+    // monsters this close as it goes, and then goes on
+    const ATTACK_MOVE_SIGHT: f32 = 250.0;
 
     // a lair is bothered (all its monsters set on the nearest of the
     // players' pawns and warriors in MONSTER_SIGHT) by one of them coming
@@ -528,9 +583,12 @@ cat << 'EOF'
         // the building its owner needs, finished and at least at this level
         needs: Option<(BuildingKind, usize)>,
         // its archer's feet, relative to the building's bottom-center, and
-        // whether it faces left
+        // whether it faces left (when it has nothing to shoot at)
         archer: Vec2,
         archer_flip: bool,
+        // its archer shoots at monsters (shoot.sh); the upgraded
+        // fieldhouse's is a trainer and doesn't
+        shoots: bool,
     }
 
     // what each building kind is: one entry per BuildingKind, indexed by
@@ -585,6 +643,7 @@ cat << 'EOF'
                     needs: Some((BuildingKind::Fieldhouse, 1)),
                     archer: Vec2::new(-98.0, -150.0),
                     archer_flip: true,
+                    shoots: true,
                 },
                 UpgradeInfo {
                     label: "Upgrade to Level 3",
@@ -594,6 +653,7 @@ cat << 'EOF'
                     needs: None,
                     archer: Vec2::new(90.0, -150.0),
                     archer_flip: false,
+                    shoots: true,
                 },
             ],
             hitbox: HALL_HITBOX,
@@ -641,6 +701,7 @@ cat << 'EOF'
                 needs: None,
                 archer: Vec2::new(-31.0, -60.0),
                 archer_flip: false,
+                shoots: false,
             }],
             hitbox: FIELDHOUSE_HITBOX,
             clearance: FIELDHOUSE_HITBOX,
@@ -683,6 +744,7 @@ cat << 'EOF'
                 needs: Some((BuildingKind::Fieldhouse, 1)),
                 archer: Vec2::new(0.0, -148.0),
                 archer_flip: false,
+                shoots: true,
             }],
             hitbox: TOWER_HITBOX,
             clearance: TOWER_HITBOX,
@@ -751,7 +813,7 @@ cat << 'EOF'
     // the unit sprite sheets (Units/<color> Units/<name>.png), with their
     // frame counts: the pawn's, then the warrior's and the archer's. unit-sheet.sh picks one
     // for a unit (Unit::sheet).
-    const UNIT_SHEETS: [(&str, u32); 24] = [
+    const UNIT_SHEETS: [(&str, u32); 25] = [
         ("Pawn/Pawn_Idle", 8),
         ("Pawn/Pawn_Run", 6),
         ("Pawn/Pawn_Interact Hammer", 3),
@@ -776,12 +838,16 @@ cat << 'EOF'
         ("Warrior/Warrior_Run", 6),
         ("Archer/Archer_Idle", 6),
         ("Warrior/Warrior_Attack1", 4),
+        ("Archer/Archer_Shoot", 8),
     ];
     // the archers on upgraded buildings aren't units, only drawn (draw-world.sh)
     const ARCHER_SHEET: usize = 22;
 
     // the warrior's swing, in UNIT_SHEETS
     const WARRIOR_ATTACK_SHEET: usize = 23;
+
+    // a building's archer drawing its bow, in UNIT_SHEETS
+    const ARCHER_SHOOT_SHEET: usize = 24;
 
     // the monsters' sprite sheets (Enemy Pack/<name>.png), with their frame
     // counts and the size of a (square) frame: three for each monster, in
@@ -814,7 +880,7 @@ cat << 'EOF'
         CancelSell(u32),     // stop taking this building down
         CancelPlacing,       // stop placing a building (there's no right-click on a phone)
         Move,                // the next left click on the map or minimap moves the selection there
-        Attack,              // the next left click on a monster sets the selection on it
+        Attack,              // the next left click on a monster sets the selection on it; on the ground, attack-moves there
     }
 
     // how this player's game ended (outcome.sh), for the end screen
@@ -899,6 +965,9 @@ cat << 'EOF'
         lair: usize,
         post: Vec2,
         returning: bool,
+        // a warrior's attack-move: where it's going, fighting what it meets
+        // on the way (None once it's there, or under another order)
+        heading: Option<Vec2>,
     }
 
     // a new pawn's fields: fill in its id, owner, pos and target (its pos)
@@ -940,6 +1009,7 @@ cat << 'EOF'
         lair: 0,
         post: Vec2::ZERO,
         returning: false,
+        heading: None,
     };
 
     struct Building {
@@ -960,6 +1030,10 @@ cat << 'EOF'
         // villagers leave (and pay back) first, one every VILLAGER_SELL_TICKS.
         selling: u32,
         sell_total: u32, // selling's ticks when it was sold, for the progress bar
+        // its archers (shoot.sh): the ticks until they can shoot again, and
+        // the monster they last shot at (None once there's none in range)
+        reload: u32,
+        aim: Option<u32>,
     }
 
     // a building just placed (not built yet): fill in its id, owner, kind,
@@ -981,10 +1055,12 @@ cat << 'EOF'
         variant: 0,
         selling: 0,
         sell_total: 0,
+        reload: 0,
+        aim: None,
     };
 
     // Everything the sim changes (units, buildings, props, gold, next_id,
-    // objectives, grid, rng, start, monsters_killed) changes only in the sim
+    // objectives, grid, rng, start, monsters_killed, projectiles) changes only in the sim
     // snippets, the same way on every player's machine. The rest is this
     // player's own: selection, placing, moving, attacking, the drag, the view, the fog
     // (explored, and each building's seen), and whether the quest bubble and
@@ -993,6 +1069,7 @@ cat << 'EOF'
         units: Vec<Unit>,
         buildings: Vec<Building>,
         props: Vec<Prop>, // the houses' yards
+        projectiles: Vec<Projectile>, // in flight (fly.sh)
         gold: [u32; 2], // per player
         me: usize,      // this player's index
         placing: Option<BuildingKind>,
@@ -1007,7 +1084,7 @@ cat << 'EOF'
         objectives_open: bool,    // the quest bubble lists every objective, not just the next
         rng: u64,                 // the sim's random numbers (RNG_GAMMA), from the seed
         start: [Vec2; 2],         // per player: where their pawn started (the rival builds around it)
-        monsters_killed: [u32; 2], // per player: the monsters their warriors have killed
+        monsters_killed: [u32; 2], // per player: the monsters their warriors and archers have killed
         moving: bool,             // local: Move was pressed, so the next left click orders a move
         attacking: bool,          // local: Attack was pressed, so the next left click on a monster orders an attack
         stats_open: bool,         // local: the stats panel is showing
@@ -1019,6 +1096,7 @@ cat << 'EOF'
         units: Vec::new(),
         buildings: Vec::new(),
         props: Vec::new(),
+        projectiles: Vec::new(),
         gold: [START_GOLD; 2],
         me: 0,
         placing: None,
@@ -1065,6 +1143,9 @@ cat << 'EOF'
         // warriors fight this monster until it's dead or out of their sight;
         // the rest of units (pawns) walk to it, as a Move
         Attack { units: Vec<u32>, target: u32 },
+        // warriors walk there (spread as a Move) and fight the monsters they
+        // meet on the way, then go on; the rest of units (pawns) only walk
+        AttackMove { units: Vec<u32>, x: i32, y: i32 },
     }
 
     // sharecmd's lockstep server: the reply to POST /match

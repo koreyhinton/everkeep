@@ -21,7 +21,9 @@ cat << EOF
     //   (no unit of theirs within SIGHT_RANGE of it, as the fog shows it,
     //   but from the sim's units only).
     //   Not under a Move order (marching), one without a foe fights back
-    //   when hit, or takes on a monster in its reach.
+    //   when hit, or takes on a monster in its reach, or, under an
+    //   attack-move order (heading), within ATTACK_MOVE_SIGHT. After each
+    //   fight an attack-move goes on to its heading, and it's done there.
     // - With a foe in reach a unit stands and strikes (striking), facing
     //   it; out of reach it walks to it: a new path (at the next turn) once
     //   the foe has moved on from where it set out for, else straight on.
@@ -85,7 +87,7 @@ cat << EOF
         }
         if ${v}warrior && !${v}unit.marching && ${v}unit.foe.is_none() {
             let ${v}hitter = ${v}unit.hit_by.filter(|id| ${v}snap.iter().any(|other| other.0 == *id && other.1 == MONSTERS));
-            let mut ${v}best = ${v}info.reach;
+            let mut ${v}best = if ${v}unit.heading.is_some() { ATTACK_MOVE_SIGHT } else { ${v}info.reach };
             let mut ${v}near: Option<u32> = None;
             for (${v}id, ${v}owner, _, ${v}pos, _) in ${v}snap.iter() {
                 let ${v}dist = (*${v}pos - ${v}unit.pos).length();
@@ -98,6 +100,15 @@ cat << EOF
             if ${v}unit.foe.is_some() {
                 ${v}unit.builds = None;
                 ${v}unit.chase_at = vec2(f32::MAX, f32::MAX);
+            }
+        }
+        if let Some(${v}heading) = ${v}unit.heading.filter(|_| ${v}warrior && ${v}unit.foe.is_none()) {
+            if ${v}had_foe {
+                ${v}unit.target = ${v}heading;
+                ${v}unit.path.clear();
+                ${v}unit.repath = true;
+            } else if ${v}unit.path.is_empty() && (${v}unit.target - ${v}unit.pos).length() < 1.0 {
+                ${v}unit.heading = None;
             }
         }
         // into reach, or striking

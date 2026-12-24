@@ -95,6 +95,7 @@ fn my_hall(id: u32) -> Building {
 struct Mouse {
     pos: (f32, f32),
     left_pressed: bool,
+    attack_key: bool, // A pressed
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -116,6 +117,10 @@ fn mouse_position() -> (f32, f32) {
 
 fn is_mouse_button_pressed(button: MouseButton) -> bool {
     button == MouseButton::Left && MOUSE.with(|mouse| mouse.borrow().left_pressed)
+}
+
+fn is_key_pressed(key: KeyCode) -> bool {
+    key == KeyCode::A && MOUSE.with(|mouse| mouse.borrow().attack_key)
 }
 
 fn screen_width() -> f32 {
@@ -168,7 +173,7 @@ fn look(world: &mut World) -> Vec<Draw> {
 }
 
 fn click(world: &mut World, at: (f32, f32)) -> Vec<Draw> {
-    frame(world, Mouse { pos: at, left_pressed: true })
+    frame(world, Mouse { pos: at, left_pressed: true, ..Default::default() })
 }
 
 fn texts(draws: &[Draw]) -> Vec<String> {
@@ -604,7 +609,7 @@ fn attack_waits_for_a_click_on_a_monster() {
     let draws = look(&mut world);
     let draws = click(&mut world, button(&draws, "Attack"));
     assert!(world.attacking && world.outbox.is_empty(), "Attack didn't wait for a click on a monster");
-    assert!(texts(&draws).iter().any(|text| text == "Click a monster to attack"), "no hint while attacking: {:?}", texts(&draws));
+    assert!(texts(&draws).iter().any(|text| text == "Click where to attack"), "no hint while attacking: {:?}", texts(&draws));
     let draws = click(&mut world, button(&draws, "Move"));
     assert!(world.moving && !world.attacking, "Move didn't turn Attack off");
     click(&mut world, button(&draws, "Attack"));
@@ -612,5 +617,26 @@ fn attack_waits_for_a_click_on_a_monster() {
     let draws = look(&mut world);
     click(&mut world, button(&draws, "Cancel Attack"));
     assert!(!world.attacking, "Cancel Attack didn't stop waiting");
+}
+
+// on a keyboard, A presses Attack (Cancel Attack): it turns Move off, and
+// does nothing where there's no Attack button (pawns alone) or it's greyed
+// out (while placing). No other button takes it.
+#[test]
+fn the_a_key_presses_attack() {
+    let press_a = |world: &mut World| frame(world, Mouse { attack_key: true, ..Default::default() });
+    let mut world = new_world();
+    world.units[0].selected = true;
+    press_a(&mut world);
+    assert!(!world.attacking && !world.moving, "A did something for a pawn: {} {}", world.attacking, world.moving);
+    world.units[0].kind = UnitKind::Warrior;
+    world.moving = true;
+    press_a(&mut world);
+    assert!(world.attacking && !world.moving, "A didn't press Attack");
+    press_a(&mut world);
+    assert!(!world.attacking, "A didn't press Cancel Attack");
+    world.placing = Some(BuildingKind::MainHall);
+    press_a(&mut world);
+    assert!(!world.attacking && world.placing.is_some(), "A pressed a greyed-out Attack");
 }
 EOF

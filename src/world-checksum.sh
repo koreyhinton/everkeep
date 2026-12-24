@@ -54,6 +54,9 @@ cat << EOF
             ${v}unit.post.x.to_bits(),
             ${v}unit.post.y.to_bits(),
             ${v}unit.returning as u32,
+            ${v}unit.heading.is_some() as u32,
+            ${v}unit.heading.unwrap_or_default().x.to_bits(),
+            ${v}unit.heading.unwrap_or_default().y.to_bits(),
         ]);
         for ${v}point in ${v}unit.path.iter() {
             ${v}words.extend([${v}point.x.to_bits(), ${v}point.y.to_bits()]);
@@ -72,6 +75,8 @@ cat << EOF
             ${v}building.variant as u32,
             ${v}building.selling,
             ${v}building.sell_total,
+            ${v}building.reload,
+            ${v}building.aim.map_or(u32::MAX, |id| id),
         ]);
     }
     for ${v}prop in ${!world}.props.iter() {
@@ -82,6 +87,19 @@ cat << EOF
             ${v}prop.house,
             ${v}prop.variant as u32,
             ${v}prop.away,
+        ]);
+    }
+    for ${v}shot in ${!world}.projectiles.iter() {
+        ${v}words.extend([
+            ${v}shot.kind as u32,
+            ${v}shot.owner as u32,
+            ${v}shot.shooter,
+            ${v}shot.target,
+            ${v}shot.pos.x.to_bits(),
+            ${v}shot.pos.y.to_bits(),
+            ${v}shot.to.x.to_bits(),
+            ${v}shot.to.y.to_bits(),
+            ${v}shot.damage,
         ]);
     }
     for ${v}word in ${v}words {

@@ -206,6 +206,13 @@ export ${v}sep_Grid=world.grid
 export ${v}fights_Units=world.units
 export ${v}strike_Units=world.units
 export ${v}strike_MonstersKilled=world.monsters_killed
+export ${v}strike_Projectiles=world.projectiles
+export ${v}shoot_Buildings=world.buildings
+export ${v}shoot_Units=world.units
+export ${v}shoot_Projectiles=world.projectiles
+export ${v}fly_Projectiles=world.projectiles
+export ${v}fly_Units=world.units
+export ${v}fly_MonstersKilled=world.monsters_killed
 export ${v}scroll_Units=world.units
 export ${v}scroll_View=world.view
 export ${v}scroll_Me=world.me
@@ -368,6 +375,11 @@ fn is_mouse_button_released(button: MouseButton) -> bool {
         MouseButton::Right => mouse().right_released,
         _ => false,
     }
+}
+
+// no keys: A (Attack) is hud.test.sh's
+fn is_key_pressed(_key: KeyCode) -> bool {
+    false
 }
 
 fn screen_width() -> f32 {
@@ -609,6 +621,8 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     ` ./update-fights.sh ${v}fights_ `
     ` ./update-units.sh ${v}units_ `
     ` ./separate-units.sh ${v}sep_ `
+    ` ./shoot.sh ${v}shoot_ `
+    ` ./fly.sh ${v}fly_ `
     ` ./strike.sh ${v}strike_ `
     ` ./update-buildings.sh ${v}bld_ `
     ` ./update-scroll.sh ${v}scroll_ `
@@ -1874,8 +1888,9 @@ fn right_click_on_a_monster_attacks_it() {
 }
 
 // on a phone: Attack, then a tap on a monster, sets the warriors on it.
-// The tap doesn't select it, and Attack is done; a tap on the ground orders
-// nothing and ends it too
+// The tap doesn't select it, and Attack is done; a tap on the ground
+// attack-moves there (the warrior heads there, fighting on the way) and
+// ends it too
 #[test]
 fn attack_then_a_left_click_on_a_monster_attacks_it() {
     let mut world = warrior_and_bear();
@@ -1892,10 +1907,12 @@ fn attack_then_a_left_click_on_a_monster_attacks_it() {
     let mut world = warrior_and_bear();
     let draws = frame(&mut world, hover((0.0, 0.0)));
     play(&mut world, left_click(button(&draws, "Attack")));
-    let before = world.units[0].target;
+    let ground = world.view + vec2(bear.x, bear.y - 200.0);
     play(&mut world, left_click((bear.x, bear.y - 200.0)));
     assert!(!world.attacking, "a tap on the ground didn't end Attack");
-    assert_eq!((world.units[0].foe, world.units[0].target), (None, before), "a tap on the ground after Attack ordered something");
+    let warrior = &world.units[0];
+    assert_eq!(warrior.foe, None, "a tap on the ground after Attack set the warrior on something");
+    assert!(warrior.heading.is_some_and(|to| to.distance(ground) <= MOVE_SPACING + 1.0) && !warrior.marching, "a tap on the ground after Attack didn't attack-move there: {:?}", warrior.heading);
     assert!(world.units[0].selected, "the tap after Attack changed the selection");
 }
 

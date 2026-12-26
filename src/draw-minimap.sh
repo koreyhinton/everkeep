@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units Buildings View Minimap Tiles Me Light FogTexture Entrances
+. ${NSMAP}/bind ${v} Units Buildings View Minimap Tiles Me Light FogTexture Entrances Raids Lairs Raided Ticks
 
 cat << EOF
 
@@ -71,6 +71,23 @@ cat << EOF
             1.5,
             ${v}colors[${v}unit.owner.min(MONSTERS)],
         );
+    }
+    // a ring pulsing at each lair a raid has just come from (for
+    // RAID_WARNING_TICKS, like draw-raid-warning.sh's banner)
+    for (${v}raid, ${v}sent) in ${!raids}.iter().zip(${!raided}.iter()) {
+        let ${v}lair = ${!lairs}.get(${v}raid.lair);
+        if let (Some((${v}tick, _)), Some(${v}lair)) = (${v}sent, ${v}lair) {
+            if ${!ticks}.saturating_sub(*${v}tick) < RAID_WARNING_TICKS {
+                let ${v}pulse = (${!ticks} % 30) as f32 / 30.0;
+                draw_circle_lines(
+                    ${v}map.x + ${v}lair.pos.x * ${v}scale,
+                    ${v}map.y + ${v}lair.pos.y * ${v}scale,
+                    4.0 + 6.0 * ${v}pulse,
+                    2.0,
+                    Color::from_rgba(255, 80, 60, 255),
+                );
+            }
+        }
     }
     // the view's outline, on whole pixels: draw_rectangle_lines draws each
     // side thickness / 2 inside the rect, so a thinner or fractional side can

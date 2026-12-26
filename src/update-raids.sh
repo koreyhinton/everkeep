@@ -1,0 +1,94 @@
+#!/bin/bash
+
+v=$1
+# maps
+. ${NSMAP}/bind ${v} Units Raids Lairs Ticks Greed Raided Rng NextId Grid
+
+cat << EOF
+
+    // A sim step, each tick: the night's raids. Ticks is the sim's age, and
+    // NIGHTS says when raids can come; in a dawn, or before the first night,
+    // nothing does. During a night each player's greed is the most villagers
+    // they've had at once since dusk, so selling a house then doesn't lower
+    // it. A raid in the map's script (Raids) comes, once, the first tick of
+    // its night that a player's greed is over the night's lure, and only
+    // while its lair still has a monster of its own (not a raider). If no
+    // one goes over, it never comes: no raid, and no new monsters.
+    // - Its target is the greedier player (a tie picked by one SplitMix64
+    //   step of Rng).
+    // - Its size is its count, and one more for every RAID_GREED villagers
+    //   its target is over the lure (rounded down).
+    // - Its raiders are new monsters (NextId), raiding their target, the
+    //   kinds of its lair's own monsters in turn, on the open cells nearest
+    //   the lair's middle (by distance, then index), one each.
+    // Raided records each raid's tick and target (and sizes itself to the
+    // script).
+    ${!ticks} += 1;
+    if ${!raided}.len() != ${!raids}.len() {
+        ${!raided}.resize(${!raids}.len(), None);
+    }
+    let ${v}night = NIGHTS.iter().position(|night| ${!ticks} >= night.from && ${!ticks} < night.to);
+    if let Some(${v}n) = ${v}night {
+        let ${v}lure = NIGHTS[${v}n].lure;
+        if ${!ticks} == NIGHTS[${v}n].from {
+            ${!greed} = [0; 2];
+        }
+        for ${v}p in 0..2usize {
+            let ${v}count = ${!units}.iter().filter(|unit| unit.owner == ${v}p && unit.kind == UnitKind::Villager).count() as u32;
+            ${!greed}[${v}p] = ${!greed}[${v}p].max(${v}count);
+        }
+        for ${v}i in 0..${!raids}.len() {
+            let ${v}raid = ${!raids}[${v}i];
+            let ${v}lives = ${!units}
+                .iter()
+                .any(|unit| unit.owner == MONSTERS && unit.lair == ${v}raid.lair && unit.raiding.is_none());
+            let ${v}due = ${v}raid.night == ${v}n && ${!raided}[${v}i].is_none() && ${v}lives;
+            if let (true, Some(${v}lair)) = (${v}due && ${!greed}[0].max(${!greed}[1]) > ${v}lure, ${!lairs}.get(${v}raid.lair)) {
+                let ${v}target = if ${!greed}[0] > ${!greed}[1] {
+                    0
+                } else if ${!greed}[1] > ${!greed}[0] {
+                    1
+                } else {
+                    // one random pick (models.sh's SplitMix64 step)
+                    ${!rng} = ${!rng}.wrapping_add(RNG_GAMMA);
+                    let mut ${v}z = (${!rng} ^ (${!rng} >> 30)).wrapping_mul(RNG_MIX1);
+                    ${v}z = (${v}z ^ (${v}z >> 27)).wrapping_mul(RNG_MIX2);
+                    ((${v}z ^ (${v}z >> 31)) % 2) as usize
+                };
+                let ${v}size = ${v}raid.count + (${!greed}[${v}target] - ${v}lure) / RAID_GREED;
+                // the open cells around the lair's middle, nearest first
+                let ${v}want_x = ((${v}lair.pos.x / CELL) as usize).min(${!grid}.w.saturating_sub(1));
+                let ${v}want_y = ((${v}lair.pos.y / CELL) as usize).min(${!grid}.h.saturating_sub(1));
+                let mut ${v}cells: Vec<(usize, usize, usize, usize)> = vec![];
+                for ${v}cy in ${v}want_y.saturating_sub(8)..(${v}want_y + 9).min(${!grid}.h) {
+                    for ${v}cx in ${v}want_x.saturating_sub(8)..(${v}want_x + 9).min(${!grid}.w) {
+                        let ${v}c = ${v}cy * ${!grid}.w + ${v}cx;
+                        if !${!grid}.blocked[${v}c] {
+                            let ${v}d = ${v}cx.abs_diff(${v}want_x).pow(2) + ${v}cy.abs_diff(${v}want_y).pow(2);
+                            ${v}cells.push((${v}d, ${v}c, ${v}cx, ${v}cy));
+                        }
+                    }
+                }
+                ${v}cells.sort();
+                for (${v}k, (_, _, ${v}cx, ${v}cy)) in ${v}cells.iter().take(${v}size as usize).enumerate() {
+                    let ${v}pos = vec2((*${v}cx as f32 + 0.5) * CELL, (*${v}cy as f32 + 0.5) * CELL);
+                    let ${v}kind = ${v}lair.monsters.get(${v}k % ${v}lair.monsters.len().max(1)).map_or(UnitKind::TorchGoblin, |monster| monster.0);
+                    ${!units}.push(Unit {
+                        id: ${!next_id},
+                        owner: MONSTERS,
+                        kind: ${v}kind,
+                        pos: ${v}pos,
+                        target: ${v}pos,
+                        lair: ${v}raid.lair,
+                        post: ${v}pos,
+                        raiding: Some(${v}target),
+                        ..NEW_PAWN
+                    });
+                    ${!next_id} += 1;
+                }
+                ${!raided}[${v}i] = Some((${!ticks}, ${v}target));
+            }
+        }
+    }
+
+EOF

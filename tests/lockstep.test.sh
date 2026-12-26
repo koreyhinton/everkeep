@@ -86,6 +86,15 @@ export ${v}fly_Projectiles=world.projectiles
 export ${v}fly_Units=world.units
 export ${v}fly_Buildings=world.buildings
 export ${v}fly_MonstersKilled=world.monsters_killed
+export ${v}raids_Units=world.units
+export ${v}raids_Raids=DEFAULT_MAP.raids
+export ${v}raids_Lairs=DEFAULT_MAP.lairs
+export ${v}raids_Ticks=world.ticks
+export ${v}raids_Greed=world.greed
+export ${v}raids_Raided=world.raided
+export ${v}raids_Rng=world.rng
+export ${v}raids_NextId=world.next_id
+export ${v}raids_Grid=world.grid
 export ${v}bld_Units=world.units
 export ${v}bld_Buildings=world.buildings
 export ${v}bld_Grid=world.grid
@@ -253,6 +262,7 @@ fn run_turns_with_rival(
         ` ./fly.sh ${v}fly_ `
         ` ./strike.sh ${v}strike_ `
         ` ./update-buildings.sh ${v}bld_ `
+        ` ./update-raids.sh ${v}raids_ `
         ` ./update-objectives.sh ${v}obj_ `
         watch(world);
     }
@@ -622,6 +632,70 @@ fn the_checksum_covers_objectives() {
     let mut found = new_world(42);
     found.objectives[1] = OBJ_FIND_RIVAL_HALL;
     assert_ne!(checksum_of(&found), before, "objectives aren't in the checksum");
+}
+
+#[test]
+fn the_checksum_covers_the_raids() {
+    let before = checksum_of(&new_world(42));
+    let mut later = new_world(42);
+    later.ticks += 1;
+    assert_ne!(checksum_of(&later), before, "the sim's age isn't in the checksum");
+    let mut greedy = new_world(42);
+    greedy.greed[1] = 9;
+    assert_ne!(checksum_of(&greedy), before, "greed isn't in the checksum");
+    let mut raided = new_world(42);
+    raided.raided = vec![None, Some((5, 1))];
+    let mut other = new_world(42);
+    other.raided = vec![None, Some((5, 0))];
+    assert_ne!(checksum_of(&raided), checksum_of(&other), "a raid's target isn't in the checksum");
+    let mut raider = new_world(42);
+    raider.units[0].raiding = Some(1);
+    assert_ne!(checksum_of(&raider), before, "a raider isn't in the checksum");
+}
+
+// a raid on the map, its raiders marching out of the forest: the same on
+// two sims
+#[test]
+fn raids_are_the_same_on_every_machine() {
+    let play = || {
+        let mut world = new_world_on(&DEFAULT_MAP, 9);
+        // well into the first night, with player 0 greedy since dusk
+        world.ticks = NIGHTS[0].from + 10;
+        world.greed[0] = NIGHTS[0].lure + 2 * RAID_GREED;
+        let start = world.start[0];
+        finished_hall(&mut world, 0, start + vec2(0.0, -200.0));
+        let units = world.units.len();
+        run_turns(&mut world, BTreeMap::new(), 300);
+        assert!(world.raided[0].is_some(), "the first night's raid didn't come");
+        let raiders: Vec<&Unit> = world.units.iter().filter(|unit| unit.raiding.is_some()).collect();
+        assert_eq!(raiders.len() as u32, DEFAULT_MAP.raids[0].count + 2);
+        assert_eq!(world.units.len(), units + raiders.len());
+        assert!(raiders.iter().any(|unit| (unit.pos - unit.post).length() > 200.0), "the raiders didn't set out");
+        checksum_of(&world)
+    };
+    assert_eq!(play(), play(), "raids aren't deterministic");
+}
+
+// a new game starts the clock and the raids over
+#[test]
+fn a_new_game_starts_the_raids_over() {
+    let mut world = new_world_on(&DEFAULT_MAP, 3);
+    world.ticks = NIGHTS[1].from;
+    world.greed = [9, 4];
+    world.raided = vec![Some((5, 0))];
+    let map = &DEFAULT_MAP;
+    let seed = 3u64;
+    ` ./world-reset.sh ${v}reset_ `
+    assert_eq!((world.ticks, world.greed), (0, [0; 2]), "a new game kept the last one's clock or greed");
+    assert!(world.raided.is_empty(), "a new game kept the last one's raids");
+}
+
+// the offline rival's script never draws a raid by itself: its houses
+// can't hold more villagers than the first night's lure
+#[test]
+fn the_rival_stays_lean() {
+    let houses = DEFAULT_MAP.rival_script.iter().filter(|step| matches!(step.order, RivalOrder::Build(BuildingKind::House, _))).count();
+    assert!(houses * HOUSE_VILLAGERS <= NIGHTS[0].lure as usize, "the rival's {houses} houses can hold more than the lure");
 }
 
 // ---- building and training ----
@@ -1921,6 +1995,7 @@ fn the_maps_rival_script_plays_out() {
         assert_ne!(world.objectives[1] & OBJ_BUY_VILLAGER, 0, "the rival's villagers don't count for its objectives");
         assert_ne!(world.objectives[1] & OBJ_TRAIN_WARRIOR, 0, "the rival's warrior doesn't count for its objectives");
         assert!(world.units.iter().filter(|unit| unit.owner == 0).count() == 1, "the rival's script touched player 0");
+        assert!(world.raided.iter().all(|raid| raid.is_none()), "the rival's script drew a raid");
         (turn, checksum_of(&world))
     };
     assert_eq!(play(2), play(2), "the rival's script isn't deterministic");

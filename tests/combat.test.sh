@@ -821,4 +821,127 @@ fn a_building_keeps_a_warriors_foe_in_sight() {
         assert_eq!(units[0].foe.is_some(), keeps, "a house {} px from the bear", gap(&buildings[0], bear));
     }
 }
+// ---- raiders (update-raids.sh spawns them) ----
+
+// a raider after player 0, standing at pos (its post where it came out)
+fn raider(id: u32, pos: Vec2) -> Unit {
+    Unit { raiding: Some(0), ..unit(id, MONSTERS, UnitKind::TorchGoblin, pos) }
+}
+
+fn owned(mut building: Building, owner: usize) -> Building {
+    building.owner = owner;
+    building
+}
+
+fn center(building: &Building) -> Vec2 {
+    Rect::new(building.pos.x + building.hitbox.x, building.pos.y + building.hitbox.y, building.hitbox.w, building.hitbox.h).center()
+}
+
+// a raider marches on its target's nearest house, past the other player's
+// nearer house, and strikes it down
+#[test]
+fn a_raider_marches_on_its_targets_house() {
+    let at = vec2(1000.0, 1000.0);
+    let mut f = fight(vec![raider(1, at)]);
+    f.buildings.push(owned(building(8, BuildingKind::House, at + vec2(0.0, 300.0), 0), 1));
+    f.buildings.push(building(9, BuildingKind::House, at + vec2(1200.0, 0.0), 0));
+    // the target's keep is nearer than its house: the house comes first
+    f.buildings.push(building(7, BuildingKind::MainHall, at + vec2(-900.0, 0.0), 0));
+    tick(&mut f);
+    let goblin = get(&f, 1).unwrap();
+    assert_eq!(goblin.foe, None, "the raider went for the other player's house");
+    assert_eq!(goblin.target, center(&f.buildings[1]), "the raider isn't marching on its target's house");
+    assert!(goblin.repath);
+    let mut waited = 0;
+    while f.buildings[1].wounds == 0 && waited < 60 * 30 {
+        tick(&mut f);
+        waited += 1;
+    }
+    assert!(f.buildings[1].wounds > 0, "the raider didn't strike its target's house");
+    assert_eq!(f.buildings[0].wounds, 0, "the raider struck the other player's house");
+    assert_eq!(f.buildings[2].wounds, 0);
+}
+
+// with no house left, a raider marches on its target's nearest building
+#[test]
+fn a_raider_goes_for_the_keep_once_no_house_is_left() {
+    let at = vec2(1000.0, 1000.0);
+    let mut units = vec![raider(1, at)];
+    let buildings = vec![building(7, BuildingKind::MainHall, at + vec2(-900.0, 0.0), 0), building(6, BuildingKind::Tower, at + vec2(1500.0, 0.0), 0)];
+    choose_among(&mut units, &buildings);
+    assert_eq!(units[0].target, center(&buildings[0]));
+}
+
+// a target with no buildings left gives way to the other player; with
+// neither having any, the raider goes back to where it came out
+#[test]
+fn a_raider_turns_on_the_other_player_then_goes_back() {
+    let at = vec2(1000.0, 1000.0);
+    let mut units = vec![raider(1, at)];
+    let buildings = vec![owned(building(8, BuildingKind::House, at + vec2(1200.0, 0.0), 0), 1)];
+    choose_among(&mut units, &buildings);
+    assert_eq!(units[0].raiding, Some(1), "the raider didn't turn on the other player");
+    assert_eq!(units[0].target, center(&buildings[0]));
+    let mut units = vec![raider(1, at)];
+    units[0].post = vec2(500.0, 500.0);
+    choose_among(&mut units, &vec![]);
+    assert_eq!(units[0].target, vec2(500.0, 500.0), "a raider with nothing to raid didn't go back");
+    assert_eq!(units[0].raiding, Some(0), "a raider with nothing to raid changed its target");
+    assert!(!units[0].returning);
+}
+
+// a raider fights a warrior that comes into its sight, then takes up its
+// march again, not going home
+#[test]
+fn a_raider_fights_then_marches_on() {
+    let at = vec2(1000.0, 1000.0);
+    let mut units = vec![raider(1, at), unit(2, 0, UnitKind::Warrior, at + vec2(150.0, 0.0))];
+    // out of the forest, far from where it came out
+    units[0].post = at - vec2(600.0, 0.0);
+    let buildings = vec![building(9, BuildingKind::House, at + vec2(0.0, 1200.0), 0)];
+    choose_among(&mut units, &buildings);
+    assert_eq!(units[0].foe, Some(2), "the raider let the warrior be");
+    // the warrior is gone
+    units.truncate(1);
+    choose_among(&mut units, &buildings);
+    assert_eq!(units[0].foe, None);
+    assert!(!units[0].returning, "a raider went home after a fight");
+    assert_eq!(units[0].target, center(&buildings[0]), "the raider didn't march on after its fight");
+}
+
+// a raider has no leash, and is always bothered: it takes on what's in its
+// sight however far it is from where it came out, with its lair asleep
+#[test]
+fn a_raider_has_no_leash_and_needs_no_waking() {
+    let at = vec2(1000.0, 1000.0);
+    let mut units = vec![raider(1, at), unit(2, 0, UnitKind::Pawn, at + vec2(MONSTER_SIGHT - 20.0, 0.0))];
+    units[0].post = at - vec2(LEASH + 500.0, 0.0);
+    choose_among(&mut units, &vec![]);
+    assert_eq!(units[0].foe, Some(2), "a raider far from its post gave up");
+    assert!(!units[0].returning);
+    // a house in sight but past ALERT_RADIUS: a lair monster sleeps on, a raider goes for it
+    let away = vec2(0.0, ALERT_RADIUS + 60.0);
+    let mut units = vec![raider(1, at + away)];
+    choose_among(&mut units, &vec![building(9, BuildingKind::House, at, 0)]);
+    assert_eq!(units[0].foe, Some(9), "a raider waited to be bothered");
+    let mut units = vec![unit(1, MONSTERS, UnitKind::TorchGoblin, at + away)];
+    choose_among(&mut units, &vec![building(9, BuildingKind::House, at, 0)]);
+    assert_eq!(units[0].foe, None);
+}
+
+// the other player's buildings are never a raider's foe, even one that
+// shot it or stands nearer than its target's
+#[test]
+fn a_raider_fights_only_its_targets_buildings() {
+    let at = vec2(1000.0, 1000.0);
+    let mut units = vec![raider(1, at)];
+    units[0].hit_by = Some(8);
+    let buildings = vec![
+        owned(building(8, BuildingKind::Tower, at + vec2(0.0, 150.0), 1), 1),
+        owned(building(7, BuildingKind::House, at + vec2(150.0, 0.0), 0), 1),
+        building(9, BuildingKind::House, at + vec2(0.0, -350.0), 0),
+    ];
+    choose_among(&mut units, &buildings);
+    assert_eq!(units[0].foe, Some(9), "the raider fought the other player's building");
+}
 EOF

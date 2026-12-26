@@ -129,6 +129,15 @@ export ${v}fly_Units=world.units
 export ${v}fly_Buildings=world.buildings
 export ${v}fly_MonstersKilled=world.monsters_killed
 export ${v}sep_Grid=world.grid
+export ${v}raids_Units=world.units
+export ${v}raids_Raids=DEFAULT_MAP.raids
+export ${v}raids_Lairs=DEFAULT_MAP.lairs
+export ${v}raids_Ticks=world.ticks
+export ${v}raids_Greed=world.greed
+export ${v}raids_Raided=world.raided
+export ${v}raids_Rng=world.rng
+export ${v}raids_NextId=world.next_id
+export ${v}raids_Grid=world.grid
 export ${v}bld_Units=world.units
 export ${v}bld_Buildings=world.buildings
 export ${v}bld_Grid=world.grid
@@ -265,6 +274,13 @@ export ${v}minimap_Me=world.me
 export ${v}minimap_Light=light
 export ${v}minimap_FogTexture=fog_texture
 export ${v}minimap_Entrances=DEFAULT_MAP.entrances
+export ${v}minimap_Raids=DEFAULT_MAP.raids
+export ${v}minimap_Lairs=DEFAULT_MAP.lairs
+export ${v}minimap_Raided=world.raided
+export ${v}minimap_Ticks=world.ticks
+export ${v}raidwarn_Raided=world.raided
+export ${v}raidwarn_Ticks=world.ticks
+export ${v}raidwarn_Me=world.me
 export ${v}drawhud_Units=world.units
 export ${v}drawhud_Buildings=world.buildings
 export ${v}drawhud_Gold=world.gold[world.me]
@@ -782,6 +798,7 @@ cat << EOF
                         ` ./fly.sh ${v}fly_ `
                         ` ./strike.sh ${v}strike_ `
                         ` ./update-buildings.sh ${v}bld_ `
+                        ` ./update-raids.sh ${v}raids_ `
                         ` ./update-objectives.sh ${v}obj_ `
                         tick += 1;
                         acc -= TICK_SECS;
@@ -938,6 +955,7 @@ cat << EOF
                     ` ./draw-drag-box.sh ${v}dragbox_ `
                     ` ./draw-hud.sh ${v}drawhud_ `
                     ` ./draw-minimap.sh ${v}minimap_ `
+                    ` ./draw-raid-warning.sh ${v}raidwarn_ `
                     ` ./draw-objectives.sh ${v}quests_ `
                     ` ./draw-stats.sh ${v}statsdraw_ `
                     if online {

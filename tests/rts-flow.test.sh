@@ -60,6 +60,8 @@
 #                        never stepping into a blocked cell.
 #   update-buildings.sh  Units Buildings Grid NextId: builders build, halls
 #                        train, a tick (frame) at a time.
+#   update-raids.sh      Units Raids Lairs Ticks Greed Raided Rng NextId
+#                        Grid: the night's raids, a tick (frame) at a time.
 #   update-scroll.sh     Units View Me DeltaT Following ViewSize ViewAim ViewShown: scrolls the view (the world position
 #                        of the screen's top-left) to follow selected units
 #                        walking on screen.
@@ -77,7 +79,8 @@
 #                        alpha per cell (FogTexture.update records it), drawn
 #                        over the world.
 #   draw-minimap.sh      Units Buildings View Minimap Tiles Me Light
-#                        FogTexture: trees as tiles, the fog;
+#                        FogTexture Entrances Raids Lairs Raided Ticks: trees
+#                        as tiles, the fog, a ring at a raid's lair;
 #                        changes when buildings, units
 #                        or the view change. The view's outline is on whole
 #                        pixels, at least 2.0 thick.
@@ -86,6 +89,8 @@
 #   draw-hud.sh          Units Buildings Gold Placing Me HudButtons:
 #                        "Gold: <n>", the buttons (clicking a label's text hits
 #                        its button) and the selection.
+#   draw-raid-warning.sh Raided Ticks Me: the banner while a raid has just
+#                        come, for this player or the other.
 #   draw-objectives.sh   Objectives MapName FinalObjective Open QuestsToggle:
 #                        the quest bubble in the top-right, one row per
 #                        OBJECTIVES entry and then the map's final objective
@@ -195,6 +200,15 @@ export ${v}applypath_Found=path_found
 export ${v}applypath_Grid=${v}enemies_Blocked
 export ${v}unblock_Grid=${v}enemies_Blocked
 export ${v}unblock_Start=path_start
+export ${v}raids_Units=world.units
+export ${v}raids_Raids=DEFAULT_MAP.raids
+export ${v}raids_Lairs=DEFAULT_MAP.lairs
+export ${v}raids_Ticks=world.ticks
+export ${v}raids_Greed=world.greed
+export ${v}raids_Raided=world.raided
+export ${v}raids_Rng=world.rng
+export ${v}raids_NextId=world.next_id
+export ${v}raids_Grid=world.grid
 export ${v}bld_Units=world.units
 export ${v}bld_Buildings=world.buildings
 export ${v}bld_Grid=world.grid
@@ -265,6 +279,13 @@ export ${v}minimap_Me=world.me
 export ${v}minimap_Light=light
 export ${v}minimap_FogTexture=fog_texture
 export ${v}minimap_Entrances=entrances
+export ${v}minimap_Raids=DEFAULT_MAP.raids
+export ${v}minimap_Lairs=DEFAULT_MAP.lairs
+export ${v}minimap_Raided=world.raided
+export ${v}minimap_Ticks=world.ticks
+export ${v}raidwarn_Raided=world.raided
+export ${v}raidwarn_Ticks=world.ticks
+export ${v}raidwarn_Me=world.me
 export ${v}drawhud_Units=world.units
 export ${v}drawhud_Buildings=world.buildings
 export ${v}drawhud_Gold=world.gold[world.me]
@@ -648,6 +669,7 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     ` ./fly.sh ${v}fly_ `
     ` ./strike.sh ${v}strike_ `
     ` ./update-buildings.sh ${v}bld_ `
+    ` ./update-raids.sh ${v}raids_ `
     ` ./update-scroll.sh ${v}scroll_ `
 
     // as main.sh: this player's fog, after the sim, before the draw
@@ -674,6 +696,8 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     ` ./draw-minimap.sh ${v}minimap_ `
     PHASE.with(|phase| *phase.borrow_mut() = "hud");
     ` ./draw-hud.sh ${v}drawhud_ `
+    PHASE.with(|phase| *phase.borrow_mut() = "raid");
+    ` ./draw-raid-warning.sh ${v}raidwarn_ `
     PHASE.with(|phase| *phase.borrow_mut() = "objectives");
     ` ./draw-objectives.sh ${v}quests_ `
     PHASE.with(|phase| *phase.borrow_mut() = "stats");
@@ -1515,6 +1539,42 @@ fn a_resized_window_keeps_its_middle() {
     frame(&mut world, hover((10.0, 10.0)));
     SCREEN.with(|screen| *screen.borrow_mut() = (SCREEN_W, SCREEN_H));
     assert_eq!(world.view + vec2(1280.0, 800.0 - HUD_H) / 2.0, middle, "the middle moved");
+}
+
+// a raid that has just come: a banner at the top, saying whether it's after
+// this player, and a ring at its lair on the minimap, for
+// RAID_WARNING_TICKS (frame() ticks the sim's clock once before it draws)
+#[test]
+fn a_raid_shows_a_warning_and_a_ring_on_the_minimap() {
+    let mid = (SCREEN_W / 2.0, SCREEN_H / 2.0);
+    let shown = |target: usize, age: u32| {
+        let mut world = World::new();
+        world.ticks = 1000 + age - 1;
+        world.raided = vec![None; DEFAULT_MAP.raids.len()];
+        world.raided[2] = Some((1000, target));
+        let minimap = minimap_rect(&mut World::new());
+        let draws = frame(&mut world, hover(mid));
+        let texts: Vec<String> = in_phase(&draws, "raid").iter().filter(|draw| draw.kind == "text").map(|draw| draw.text.clone()).collect();
+        let rings: Vec<Vec2> = in_phase(&draws, "minimap")
+            .iter()
+            .filter(|draw| draw.kind == "circle_lines")
+            .map(|draw| vec2(draw.rect.x + draw.rect.w / 2.0, draw.rect.y + draw.rect.h / 2.0))
+            .collect();
+        (texts, rings, minimap)
+    };
+    let (texts, rings, minimap) = shown(0, 0);
+    assert_eq!(texts, vec!["Monsters are coming for your village!".to_string()]);
+    let lair = DEFAULT_MAP.lairs[DEFAULT_MAP.raids[2].lair].pos;
+    let at = vec2(minimap.x, minimap.y) + lair * (minimap.w / WORLD_W);
+    assert_eq!(rings.len(), 1, "no ring at the raid's lair on the minimap");
+    assert!((rings[0] - at).length() < 0.5, "the ring is at {:?}, not the lair's {:?}", rings[0], at);
+    let (texts, _, _) = shown(1, 0);
+    assert_eq!(texts, vec!["Monsters are raiding the other village.".to_string()]);
+    // still there at the end, gone after
+    let (texts, rings, _) = shown(0, RAID_WARNING_TICKS - 1);
+    assert_eq!((texts.len(), rings.len()), (1, 1), "the warning ended early");
+    let (texts, rings, _) = shown(0, RAID_WARNING_TICKS);
+    assert!(texts.is_empty() && rings.is_empty(), "the warning didn't end");
 }
 
 #[test]

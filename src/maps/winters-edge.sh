@@ -164,6 +164,17 @@ cat << 'EOF'
             RivalStep { turn: 600, order: RivalOrder::Upgrade(BuildingKind::MainHall) },
             RivalStep { turn: 600, order: RivalOrder::Upgrade(BuildingKind::MainHall) },
         ],
+        // what comes out of the forest each night after a greedy player
+        // (placeholders, to tune in play): lairs 0, 1 and 2 are the goblins'
+        // camp, the heart of the forest and the bears' cave
+        raids: &[
+            Raid { night: 0, lair: 0, count: 2 },
+            Raid { night: 1, lair: 0, count: 3 },
+            Raid { night: 1, lair: 1, count: 2 },
+            Raid { night: 2, lair: 0, count: 3 },
+            Raid { night: 2, lair: 1, count: 3 },
+            Raid { night: 2, lair: 2, count: 3 },
+        ],
     };
 
 EOF

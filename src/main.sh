@@ -321,6 +321,8 @@ EOF
 
 # the game's constants and types (World, Unit, Building, Command, ...)
 ./models.sh
+# and the map, Winter's Edge (its own file, one per map)
+./maps/winters-edge.sh
 
 # between heredocs, not in backticks, so a version mismatch stops the build
 ${ORC_ANIMATE}/models.sh "${ORC_ANIMATE_VERSION}" || exit 1

@@ -315,6 +315,8 @@ EOF
 # the game's constants and types (World, Unit, Building, Command, ...), and
 # orc pathfinding's PathGrid
 ./models.sh
+# and the map, Winter's Edge (its own file, one per map)
+./maps/winters-edge.sh
 ${ORC_PATHFINDING}/models.sh "${ORC_PATHFINDING_VERSION}" || exit 1
 
 cat << EOF

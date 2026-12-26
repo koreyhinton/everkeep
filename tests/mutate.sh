@@ -149,6 +149,8 @@ for snippet in hud-layout update-hud update-placement update-select update-order
     draw-outcome placing-scroll shoot fly draw-projectiles draw-damage leave-blocked; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
+mutant missing "winters-edge.sh not written" src/maps/winters-edge.sh \
+    "/^cat << 'EOF'\$/,/^EOF\$/d" preamble
 mutant missing "orc websockets not wired in" "orc-env.sh build-web.sh src/main.sh" '/ORC_WS/d'
 
 # ---- HUD and placement ----
@@ -971,11 +973,11 @@ mutant bug "monsters share an id" src/world-reset.sh \
     's/^                id: \${!world}\.next_id,$/                id: 2,/'
 mutant bug "a lair's props don't block the ground" src/world-reset.sh \
     's/if \${v}block\.w > 0\.0 {/if false {/'
-mutant bug "the rival's second house can land on the edge's trees" src/models.sh \
+mutant bug "the rival's second house can land on the edge's trees" src/maps/winters-edge.sh \
     's/House, Vec2::new(-170\.0, 330\.0)/House, Vec2::new(-300.0, 330.0)/' lockstep
-mutant bug "the forest grows where the rival builds" src/models.sh \
+mutant bug "the forest grows where the rival builds" src/maps/winters-edge.sh \
     's/"TT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TTT",/"TT..........TTTTTTTT.........................................TTT",/' lockstep
-mutant bug "there's another gap in the forest" src/models.sh \
+mutant bug "there's another gap in the forest" src/maps/winters-edge.sh \
     's/"TTT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TTTTTTTTTTT\.\.TTTTTTTTTTT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TTT",/"TTT.................T..TTTTTTTT..TTTTTTTTTTT.................TTT",/; s/"TT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TTTTTTTTTTTT\.\.\.\.TTTTTTTTTTTT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TT",/"TT................TTT..TTTTTTT....TTTTTTTTTTTT................TT",/' lockstep
 mutant bug "monsters count for the rival's city" src/count-stats.sh \
     's/UnitKind::Bear => {}/UnitKind::Bear => ${!stats}[${v}owner].city_value += PAWN_COST,/'
@@ -1039,7 +1041,7 @@ mutant bug "the rival never upgrades" src/rival-orders.sh \
     's/\${!orders}\.push(Command::Upgrade { building: \${v}at\.id });/let _ = ${v}at;/'
 mutant bug "the rival counts every building's upgrades together" src/rival-orders.sh \
     's/(RivalOrder::Upgrade(\${v}a), RivalOrder::Upgrade(\${v}b)) => \${v}a == \${v}b,/(RivalOrder::Upgrade(_), RivalOrder::Upgrade(_)) => true,/'
-mutant bug "the rival's tower goes where its warrior stands" src/models.sh \
+mutant bug "the rival's tower goes where its warrior stands" src/maps/winters-edge.sh \
     's/Tower, Vec2::new(950\.0, 330\.0)/Tower, Vec2::new(650.0, 440.0)/' all
 mutant bug "no upgrade button" src/hud-buttons.sh \
     '/HudAction::Upgrade(\${v}sold\.id)/d'
@@ -1280,7 +1282,10 @@ copy_repo() {
     # that fails to load where src/main.rs isn't generated (CI's shards)
     printf '\n[workspace]\n' >> "$2/Cargo.toml"
     rm -f "$2/src/"*.sh
+    rm -rf "$2/src/maps"
     cp "$1/src/"*.sh "$2/src/"
+    # each map's data, in a folder of its own
+    cp -r "$1/src/maps" "$2/src/"
     cp "$1/tests/"*.test.sh "$2/tests/"
     # cargo needs the bin target to exist; the tests don't compile it
     [[ -f "$2/src/main.rs" ]] || echo 'fn main() {}' > "$2/src/main.rs"

@@ -40,6 +40,7 @@ export ${v}canghost_Player=world.me
 export ${v}canghost_Units=world.units
 export ${v}canghost_Buildings=world.buildings
 export ${v}canghost_Grid=world.grid
+export ${v}canghost_Builders=ghost_builders
 export ${v}canghost_Ok=world.placing_ok
 export ${v}place_Placing=world.placing
 export ${v}place_Outbox=world.outbox
@@ -72,6 +73,7 @@ export ${v}canapply_Player=player
 export ${v}canapply_Units=world.units
 export ${v}canapply_Buildings=world.buildings
 export ${v}canapply_Grid=world.grid
+export ${v}canapply_Builders=site_builders
 export ${v}canapply_Ok=placeable
 export ${v}apply_Command=cmd
 export ${v}apply_SitePos=site_pos
@@ -107,6 +109,8 @@ export ${v}applypath_Unit=world.units[unit_i]
 export ${v}applypath_Cells=path_cells
 export ${v}applypath_Found=path_found
 export ${v}applypath_Grid=${v}enemies_Blocked
+export ${v}unblock_Grid=${v}enemies_Blocked
+export ${v}unblock_Start=path_start
 export ${v}units_Units=world.units
 export ${v}units_DeltaT=TICK_SECS
 export ${v}units_Grid=world.grid
@@ -151,6 +155,11 @@ export ${v}enddraw_Bottom=menu_buttons[0].rect.y
 export ${v}scroll_Units=world.units
 export ${v}scroll_View=world.view
 export ${v}scroll_Me=world.me
+export ${v}scroll_DeltaT=t
+export ${v}scroll_Following=world.following
+export ${v}scroll_ViewSize=world.view_size
+export ${v}scroll_ViewAim=world.view_aim
+export ${v}scroll_ViewShown=world.view_shown
 export ${v}sheet_Unit=unit
 export ${v}anim_AnimatedSprite=pawn_sprite
 export ${v}frame_Unit=unit
@@ -453,18 +462,21 @@ cat << EOF
                         game_state = GameState::Briefing;
                     }
                     // the menu's buttons: root_ui() holds their drawing until
-                    // next_frame(), so it shows over the ground drawn below
+                    // next_frame(), so it shows over the ground drawn below.
+                    // A ui window keeps the position it was made with, so it's
+                    // moved to the middle every frame: it stays centered when
+                    // the window is resized (in and out of full screen).
                     let mut ui = root_ui();
-                    let window = Window::new(
-                        hash!(),
-                        vec2(
-                            screen_width() / 2.0 - window_size.x / 2.0,
-                            screen_height() / 2.0 - window_size.y / 2.0,
-                        ),
-                        window_size,
-                    )
-                    .titlebar(false)
-                    .begin(&mut *ui);
+                    let menu_id = hash!();
+                    let menu_pos = vec2(
+                        screen_width() / 2.0 - window_size.x / 2.0,
+                        screen_height() / 2.0 - window_size.y / 2.0,
+                    );
+                    ui.move_window(menu_id, menu_pos);
+                    let window = Window::new(menu_id, menu_pos, window_size)
+                        .titlebar(false)
+                        .movable(false)
+                        .begin(&mut *ui);
                     ` ./update-menu.sh ${v}uipress_ `
                     window.end(&mut *ui);
                 }
@@ -596,6 +608,8 @@ cat << EOF
                             if let Some(ghost_kind) = world.placing {
                                 let (mouse_x, mouse_y) = mouse_position();
                                 let ghost_pos = (vec2(mouse_x, mouse_y) + world.view).round();
+                                // the pawns that would build it (update-placement.sh sends them)
+                                let ghost_builders: Vec<u32> = world.units.iter().filter(|unit| unit.selected && unit.owner == world.me).map(|unit| unit.id).collect();
                                 ` ./can-place.sh ${v}canghost_ `
                             }
                             ` ./update-placement.sh ${v}place_ `
@@ -724,7 +738,7 @@ cat << EOF
                                         // the world, and whether it can go there
                                         let mut site_pos = Vec2::ZERO;
                                         let mut placeable = false;
-                                        if let Command::PlaceBuilding { kind: site_kind, x, y, .. } = cmd {
+                                        if let Command::PlaceBuilding { kind: site_kind, x, y, pawns: site_builders } = cmd {
                                             site_pos = vec2((*x).clamp(0, WORLD_W as i32) as f32, (*y).clamp(0, WORLD_H as i32) as f32);
                                             ` ./can-place.sh ${v}canapply_ `
                                         }
@@ -741,8 +755,9 @@ cat << EOF
                                         ` ./block-enemies.sh ${v}enemies_ `
                                         let unit_pos = world.units[unit_i].pos;
                                         let unit_target = world.units[unit_i].target;
-                                        let path_start = ((unit_pos.x / CELL) as usize, (unit_pos.y / CELL) as usize);
+                                        let mut path_start = ((unit_pos.x / CELL) as usize, (unit_pos.y / CELL) as usize);
                                         let path_goal = ((unit_target.x / CELL) as usize, (unit_target.y / CELL) as usize);
+                                        ` ./leave-blocked.sh ${v}unblock_ `
                                         ` ${ORC_PATHFINDING}/snippets/find-path.sh ${v}path_ `
                                         ` ./apply-path.sh ${v}applypath_ `
                                     }

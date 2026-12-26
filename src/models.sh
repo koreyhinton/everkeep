@@ -404,8 +404,12 @@ cat << 'EOF'
     // keeps at least HUD_TEXT_W of room left of the buttons
     const HUD_TEXT_LEFT: f32 = 8.0 + (HUD_H - 16.0) * WORLD_W / WORLD_H + 20.0;
     const HUD_TEXT_W: f32 = 170.0;
-    // the view scrolls to keep a walking unit this far inside its edges
+    // a walking unit this far inside the edges starts the view following
+    // it (update-scroll.sh), and never walks closer to them
     const SCROLL_MARGIN: f32 = 120.0;
+    // the view, following a walking group (update-scroll.sh), closes this
+    // share of the gap to centering them each second (scaled by the frame)
+    const FOLLOW_EASE: f32 = 4.0;
     // while placing a building, the mouse in a band along the map's bottom
     // edge (PLACING_EDGE above the HUD, and the HUD's empty top 8 px) scrolls
     // the view down at PLACING_SCROLL px a second, so a spot under the HUD
@@ -1116,6 +1120,14 @@ cat << 'EOF'
         attacking: bool,          // local: Attack was pressed, so the next left click on a monster orders an attack
         stats_open: bool,         // local: the stats panel is showing
         outcome_seen: bool,       // local: the end screen has shown (Continue plays on without it)
+        following: bool,          // local: the view is centering the selected units walking (update-scroll.sh)
+        // local, for keeping the view on its spot when the window is resized
+        // (update-scroll.sh): the map area's size the view was set for, where
+        // the view would be without the world's edges, and the view as
+        // update-scroll.sh last left it (so it knows when it's moved since)
+        view_size: Vec2,
+        view_aim: Vec2,
+        view_shown: Vec2,
     }
 
     // an empty world, before world-reset.sh
@@ -1144,6 +1156,10 @@ cat << 'EOF'
         attacking: false,
         stats_open: false,
         outcome_seen: false,
+        following: false,
+        view_size: Vec2::ZERO,
+        view_aim: Vec2::ZERO,
+        view_shown: Vec2::ZERO,
     };
 
     // An order. On the wire: {"op":"move","units":[0,1],"x":740,"y":300}.

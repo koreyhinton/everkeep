@@ -51,7 +51,7 @@
 #   update-minimap-view.sh  Minimap View DragStart: holding the left button
 #                        on the minimap centers the view there, unless a box
 #                        drag is under way.
-#   can-place.sh         Kind Pos Player Units Buildings Grid -> Ok: whether a
+#   can-place.sh         Kind Pos Player Units Buildings Grid Builders -> Ok: whether a
 #                        building can go there (the ghost's PlacingOk, and
 #                        each PlaceBuilding order before it's applied).
 #   apply-command.sh     Command Player Units Buildings Gold NextId SitePos
@@ -60,7 +60,7 @@
 #                        never stepping into a blocked cell.
 #   update-buildings.sh  Units Buildings Grid NextId: builders build, halls
 #                        train, a tick (frame) at a time.
-#   update-scroll.sh     Units View Me: scrolls the view (the world position
+#   update-scroll.sh     Units View Me DeltaT Following ViewSize ViewAim ViewShown: scrolls the view (the world position
 #                        of the screen's top-left) to follow selected units
 #                        walking on screen.
 #   find-path.sh, apply-path.sh: the paths for units given new orders, as
@@ -132,6 +132,7 @@ export ${v}canghost_Player=world.me
 export ${v}canghost_Units=world.units
 export ${v}canghost_Buildings=world.buildings
 export ${v}canghost_Grid=world.grid
+export ${v}canghost_Builders=ghost_builders
 export ${v}canghost_Ok=world.placing_ok
 export ${v}place_Placing=world.placing
 export ${v}place_Outbox=world.outbox
@@ -163,6 +164,7 @@ export ${v}canapply_Player=world.me
 export ${v}canapply_Units=world.units
 export ${v}canapply_Buildings=world.buildings
 export ${v}canapply_Grid=world.grid
+export ${v}canapply_Builders=site_builders
 export ${v}canapply_Ok=placeable
 export ${v}apply_Command=cmd
 export ${v}apply_SitePos=site_pos
@@ -191,6 +193,8 @@ export ${v}applypath_Unit=world.units[unit_i]
 export ${v}applypath_Cells=path_cells
 export ${v}applypath_Found=path_found
 export ${v}applypath_Grid=${v}enemies_Blocked
+export ${v}unblock_Grid=${v}enemies_Blocked
+export ${v}unblock_Start=path_start
 export ${v}bld_Units=world.units
 export ${v}bld_Buildings=world.buildings
 export ${v}bld_Grid=world.grid
@@ -220,6 +224,11 @@ export ${v}fly_MonstersKilled=world.monsters_killed
 export ${v}scroll_Units=world.units
 export ${v}scroll_View=world.view
 export ${v}scroll_Me=world.me
+export ${v}scroll_DeltaT=t
+export ${v}scroll_Following=world.following
+export ${v}scroll_ViewSize=world.view_size
+export ${v}scroll_ViewAim=world.view_aim
+export ${v}scroll_ViewShown=world.view_shown
 export ${v}world_Units=world.units
 export ${v}world_Buildings=world.buildings
 export ${v}world_View=world.view
@@ -386,12 +395,17 @@ fn is_key_pressed(_key: KeyCode) -> bool {
     false
 }
 
+thread_local! {
+    // the window's size, SCREEN_W x SCREEN_H unless a test resizes it
+    static SCREEN: RefCell<(f32, f32)> = const { RefCell::new((SCREEN_W, SCREEN_H)) };
+}
+
 fn screen_width() -> f32 {
-    SCREEN_W
+    SCREEN.with(|screen| screen.borrow().0)
 }
 
 fn screen_height() -> f32 {
-    SCREEN_H
+    SCREEN.with(|screen| screen.borrow().1)
 }
 
 fn get_frame_time() -> f32 {
@@ -587,6 +601,8 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
         if let Some(ghost_kind) = world.placing {
             let (mouse_x, mouse_y) = mouse_position();
             let ghost_pos = (vec2(mouse_x, mouse_y) + world.view).round();
+            // the pawns that would build it (update-placement.sh sends them)
+            let ghost_builders: Vec<u32> = world.units.iter().filter(|unit| unit.selected && unit.owner == world.me).map(|unit| unit.id).collect();
             ` ./can-place.sh ${v}canghost_ `
         }
         ` ./update-placement.sh ${v}place_ `
@@ -603,7 +619,7 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     for cmd in cmds.iter() {
         let mut site_pos = Vec2::ZERO;
         let mut placeable = false;
-        if let Command::PlaceBuilding { kind: site_kind, x, y, .. } = cmd {
+        if let Command::PlaceBuilding { kind: site_kind, x, y, pawns: site_builders } = cmd {
             site_pos = vec2((*x).clamp(0, WORLD_W as i32) as f32, (*y).clamp(0, WORLD_H as i32) as f32);
             ` ./can-place.sh ${v}canapply_ `
         }
@@ -616,8 +632,9 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
             ` ./block-enemies.sh ${v}enemies_ `
             let unit_pos = world.units[unit_i].pos;
             let unit_target = world.units[unit_i].target;
-            let path_start = ((unit_pos.x / CELL) as usize, (unit_pos.y / CELL) as usize);
+            let mut path_start = ((unit_pos.x / CELL) as usize, (unit_pos.y / CELL) as usize);
             let path_goal = ((unit_target.x / CELL) as usize, (unit_target.y / CELL) as usize);
+            ` ./leave-blocked.sh ${v}unblock_ `
             ` ${ORC_PATHFINDING}/snippets/find-path.sh ${v}path_ `
             ` ./apply-path.sh ${v}applypath_ `
         }
@@ -1392,6 +1409,153 @@ fn the_view_scrolls_to_follow_a_walking_unit() {
     assert!(world.view.x > 0.0, "the view didn't scroll right (view {:?})", world.view);
     let on_screen = world.units[0].pos - world.view;
     assert!(on_screen.x >= 0.0 && on_screen.x <= SCREEN_W, "the view lost the unit ({on_screen:?} on screen)");
+}
+
+// once a walking unit nears the edge, the view glides over and keeps it
+// centered while it walks
+#[test]
+fn the_view_centers_a_walking_unit() {
+    let mid = (SCREEN_W / 2.0, SCREEN_H / 2.0);
+    let map = vec2(SCREEN_W, SCREEN_H - HUD_H);
+    let mut world = World::new();
+    world.view = vec2(1000.0, 1000.0);
+    world.units[0].pos = world.view + vec2(400.0, 300.0);
+    world.units[0].target = world.units[0].pos + vec2(1200.0, 0.0);
+    world.units[0].path = vec![world.units[0].target];
+    world.units[0].selected = true;
+    let mut frames = 0;
+    while !world.following && frames < 600 {
+        frame(&mut world, hover(mid));
+        frames += 1;
+    }
+    assert!(world.following, "the view didn't start following at the edge");
+    assert!(world.units[0].pos.x - world.view.x >= SCREEN_W - SCROLL_MARGIN - 40.0, "the view started following before the band");
+    for _ in 0..90 {
+        frame(&mut world, hover(mid));
+    }
+    assert!(world.units[0].running, "the pawn should still be walking");
+    let off = world.units[0].pos - world.view - map / 2.0;
+    assert!(off.length() < 8.0, "the walking pawn is {off:?} from the middle");
+}
+
+// a group is centered on its middle, not on one of them
+#[test]
+fn the_view_centers_on_a_walking_group() {
+    let mid = (SCREEN_W / 2.0, SCREEN_H / 2.0);
+    let map = vec2(SCREEN_W, SCREEN_H - HUD_H);
+    let mut world = World::new();
+    world.view = vec2(1000.0, 1500.0);
+    let mut second = World::new().units.remove(0);
+    second.id = 1;
+    world.units.push(second);
+    world.next_id = 2;
+    for (i, x) in [(0, 300.0), (1, 500.0)] {
+        let unit = &mut world.units[i];
+        unit.pos = vec2(1000.0 + x, 1500.0 + 200.0);
+        unit.target = unit.pos - vec2(0.0, 1300.0);
+        unit.path = vec![unit.target];
+        unit.selected = true;
+    }
+    world.units[1].pos.y += 60.0;
+    let mut frames = 0;
+    while !world.following && frames < 600 {
+        frame(&mut world, hover(mid));
+        frames += 1;
+    }
+    assert!(world.following, "the view didn't start following at the edge");
+    assert!(world.units[0].pos.y - world.view.y <= SCROLL_MARGIN + 40.0, "the view started following before the band");
+    for _ in 0..90 {
+        frame(&mut world, hover(mid));
+    }
+    assert!(world.units.iter().all(|unit| unit.running), "the pawns should still be walking");
+    let middle = (world.units[0].pos + world.units[1].pos) / 2.0;
+    let off = middle - world.view - map / 2.0;
+    assert!(off.length() < 8.0, "the group's middle is {off:?} from the screen's");
+}
+
+// once they've arrived, the view stops following and stays put
+// going full screen and back leaves the pawn where it was on screen, though
+// the bigger window pushed the view in from the world's corner
+#[test]
+fn the_view_comes_back_after_full_screen() {
+    let mut world = World::new();
+    let pos = vec2(3700.0, 2700.0);
+    world.units[0].pos = pos;
+    world.units[0].target = pos;
+    let map = vec2(SCREEN_W, SCREEN_H - HUD_H);
+    world.view = (pos - map / 2.0).clamp(Vec2::ZERO, vec2(WORLD_W, WORLD_H) - map);
+    frame(&mut world, hover((10.0, 10.0)));
+    let before = world.view;
+    SCREEN.with(|screen| *screen.borrow_mut() = (1280.0, 800.0));
+    for _ in 0..3 {
+        frame(&mut world, hover((10.0, 10.0)));
+    }
+    let on_screen = pos - world.view;
+    assert!(
+        on_screen.x > 0.0 && on_screen.x < 1280.0 && on_screen.y > 0.0 && on_screen.y < 800.0 - HUD_H,
+        "the pawn left the full screen at {on_screen}"
+    );
+    SCREEN.with(|screen| *screen.borrow_mut() = (SCREEN_W, SCREEN_H));
+    for _ in 0..3 {
+        frame(&mut world, hover((10.0, 10.0)));
+    }
+    assert_eq!(world.view, before, "the view didn't come back");
+}
+
+// resizing keeps the middle of the screen on the same spot of the world
+#[test]
+fn a_resized_window_keeps_its_middle() {
+    let mut world = World::new();
+    world.view = vec2(1000.0, 1000.0);
+    frame(&mut world, hover((10.0, 10.0)));
+    let middle = world.view + vec2(SCREEN_W, SCREEN_H - HUD_H) / 2.0;
+    SCREEN.with(|screen| *screen.borrow_mut() = (1280.0, 800.0));
+    frame(&mut world, hover((10.0, 10.0)));
+    SCREEN.with(|screen| *screen.borrow_mut() = (SCREEN_W, SCREEN_H));
+    assert_eq!(world.view + vec2(1280.0, 800.0 - HUD_H) / 2.0, middle, "the middle moved");
+}
+
+#[test]
+fn the_view_stops_following_when_they_arrive() {
+    let mid = (SCREEN_W / 2.0, SCREEN_H / 2.0);
+    let mut world = World::new();
+    world.view = vec2(1000.0, 1000.0);
+    world.units[0].pos = world.view + vec2(SCREEN_W - SCROLL_MARGIN - 20.0, 300.0);
+    world.units[0].target = world.units[0].pos + vec2(100.0, 0.0);
+    world.units[0].path = vec![world.units[0].target];
+    world.units[0].selected = true;
+    for _ in 0..120 {
+        frame(&mut world, hover(mid));
+    }
+    assert!(!world.units[0].running, "the pawn should have arrived");
+    assert!(!world.following, "the view still follows a pawn that arrived");
+    let view = world.view;
+    for _ in 0..30 {
+        frame(&mut world, hover(mid));
+    }
+    assert_eq!(world.view, view, "the view moved after the pawn arrived");
+}
+
+// the ghost is green over the selected pawn that would build it, and red
+// over a pawn that wouldn't
+#[test]
+fn the_ghost_is_green_over_its_builder() {
+    let mut world = World::new();
+    world.units[0].pos = vec2(250.0, 250.0);
+    world.units[0].target = world.units[0].pos;
+    world.units[0].selected = true;
+    let mut other = World::new().units.remove(0);
+    other.id = 1;
+    other.pos = vec2(600.0, 250.0);
+    other.target = other.pos;
+    other.selected = false;
+    world.units.push(other);
+    world.next_id = 2;
+    world.placing = Some(BuildingKind::MainHall);
+    frame(&mut world, hover((250.0, 270.0)));
+    assert!(world.placing_ok, "the ghost is red over its own builder");
+    frame(&mut world, hover((600.0, 270.0)));
+    assert!(!world.placing_ok, "the ghost is green over a pawn that won't build it");
 }
 
 // while placing, a see-through hall follows the mouse; the click places it

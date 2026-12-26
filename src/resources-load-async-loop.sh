@@ -53,6 +53,10 @@ cat << EOF
             start_coroutine(load_texture("UI Elements/UI Elements/Bars/SmallBar_Base.png")),
             start_coroutine(load_texture("UI Elements/UI Elements/Bars/SmallBar_Fill.png")),
         ],
+        fx_cos: [
+            start_coroutine(load_texture("Particle FX/Fire_01.png")),
+            start_coroutine(load_texture("Particle FX/Explosion_01.png")),
+        ],
         paper_co: start_coroutine(load_texture("UI Elements/UI Elements/Papers/RegularPaper.png")),
         grass_co: start_coroutine(load_texture("Terrain/Tileset/Tilemap_color1.png")),
         tree_cos: [
@@ -78,6 +82,7 @@ cat << EOF
             && ${v}ResCo.lair_cos.iter().all(|co| co.is_done())
             && ${v}ResCo.projectile_cos.iter().all(|co| co.is_done())
             && ${v}ResCo.bar_cos.iter().all(|co| co.is_done())
+            && ${v}ResCo.fx_cos.iter().all(|co| co.is_done())
             && ${v}ResCo.paper_co.is_done()
             && ${v}ResCo.grass_co.is_done()
             && ${v}ResCo.tree_cos.iter().all(|co| co.is_done())
@@ -148,6 +153,11 @@ cat << EOF
             ${v}ResCo.bar_cos[0].retrieve().unwrap()?,
             ${v}ResCo.bar_cos[1].retrieve().unwrap()?,
         ],
+        // Particle FX: [Fire_01, Explosion_01]
+        fx_textures: [
+            ${v}ResCo.fx_cos[0].retrieve().unwrap()?,
+            ${v}ResCo.fx_cos[1].retrieve().unwrap()?,
+        ],
         // the preamble's parchment, a 9-slice
         paper_texture: ${v}ResCo.paper_co.retrieve().unwrap()?,
         grass_texture: ${v}ResCo.grass_co.retrieve().unwrap()?,
@@ -177,7 +187,7 @@ cat << EOF
         ${v}texture.set_filter(FilterMode::Nearest);
     }
     ${!resources}.grass_texture.set_filter(FilterMode::Nearest);
-    for ${v}texture in ${!resources}.bar_textures.iter() {
+    for ${v}texture in ${!resources}.bar_textures.iter().chain(${!resources}.fx_textures.iter()) {
         ${v}texture.set_filter(FilterMode::Nearest);
     }
     ${!resources}.paper_texture.set_filter(FilterMode::Nearest);

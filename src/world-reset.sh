@@ -19,6 +19,7 @@ cat << EOF
     ${!world}.buildings.clear();
     ${!world}.props.clear();
     ${!world}.projectiles.clear();
+    ${!world}.ruins.clear();
     ${!world}.gold = [START_GOLD; 2];
     ${!world}.placing = None;
     ${!world}.drag_start = None;

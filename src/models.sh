@@ -561,13 +561,17 @@ cat << 'EOF'
     const ATTACK_MOVE_SIGHT: f32 = 250.0;
 
     // a lair is bothered (all its monsters set on the nearest of the
-    // players' pawns and warriors in MONSTER_SIGHT) by one of them coming
-    // this close to one of its monsters, or half as close walking under a
-    // Move order (sneaking), or by one of its monsters being hit
+    // players' pawns and warriors in MONSTER_SIGHT, else their buildings)
+    // by one of them coming this close to one of its monsters, or half as
+    // close walking under a Move order (sneaking), or a building this close
+    // (to its footprint), or by one of its monsters being hit
     const ALERT_RADIUS: f32 = 250.0;
     const MONSTER_SIGHT: f32 = 400.0;
     // a monster this far from its post gives up its fight and goes home
     const LEASH: f32 = 500.0;
+    // a villager with a monster this close to it, or to its house, goes
+    // home and stays there until it's gone (update-villagers.sh)
+    const FLEE_RADIUS: f32 = 250.0;
 
     // the monsters' side: the owner of every monster, next to players 0 and
     // 1. It has no gold, objectives or stats, so it's no index into them.
@@ -598,6 +602,9 @@ cat << 'EOF'
         label: &'static str,
         build_label: &'static str, // its HUD button, for a selected pawn
         cost: u32,
+        // the damage it takes to destroy it (Building::wounds), going up or
+        // finished
+        max_hp: u32,
         build_ticks: u32,
         // taking it down (selling it) takes half as long as building it, plus
         // VILLAGER_SELL_TICKS for each bought villager living in it
@@ -628,6 +635,7 @@ cat << 'EOF'
             label: "Main Hall",
             build_label: "Build Main Hall",
             cost: HALL_COST,
+            max_hp: 1200,
             build_ticks: HALL_BUILD_TICKS,
             sell_ticks: HALL_BUILD_TICKS / 2,
             needs: None,
@@ -667,6 +675,7 @@ cat << 'EOF'
             label: "Village House",
             build_label: "Build Village House",
             cost: HOUSE_COST,
+            max_hp: 300,
             build_ticks: HOUSE_BUILD_TICKS,
             sell_ticks: HOUSE_BUILD_TICKS / 2,
             needs: Some(BuildingKind::MainHall),
@@ -684,6 +693,7 @@ cat << 'EOF'
             label: "Training Fieldhouse",
             build_label: "Build Fieldhouse",
             cost: FIELDHOUSE_COST,
+            max_hp: 500,
             build_ticks: FIELDHOUSE_BUILD_TICKS,
             sell_ticks: FIELDHOUSE_BUILD_TICKS / 2,
             // a village first, so a player always has an income before the
@@ -714,6 +724,7 @@ cat << 'EOF'
             label: "Barracks",
             build_label: "Build Barracks",
             cost: BARRACKS_COST,
+            max_hp: 500,
             build_ticks: BARRACKS_BUILD_TICKS,
             sell_ticks: BARRACKS_BUILD_TICKS / 2,
             needs: Some(BuildingKind::Fieldhouse),
@@ -731,6 +742,7 @@ cat << 'EOF'
             label: "Tower",
             build_label: "Build Tower",
             cost: TOWER_COST,
+            max_hp: 400,
             build_ticks: TOWER_BUILD_TICKS,
             sell_ticks: TOWER_BUILD_TICKS / 2,
             needs: Some(BuildingKind::MainHall),
@@ -1034,6 +1046,9 @@ cat << 'EOF'
         // the monster they last shot at (None once there's none in range)
         reload: u32,
         aim: Option<u32>,
+        // the damage monsters have done it: destroyed at its BUILDING_INFO
+        // max_hp (update-buildings.sh)
+        wounds: u32,
     }
 
     // a building just placed (not built yet): fill in its id, owner, kind,
@@ -1057,10 +1072,21 @@ cat << 'EOF'
         sell_total: 0,
         reload: 0,
         aim: None,
+        wounds: 0,
     };
 
+    // where a destroyed building stood, burning for RUIN_TICKS (drawn only:
+    // its ground is free at once)
+    struct Ruin {
+        owner: usize,
+        pos: Vec2,
+        hitbox: Rect,
+        ticks: u32, // left burning
+    }
+    const RUIN_TICKS: u32 = 4 * 60;
+
     // Everything the sim changes (units, buildings, props, gold, next_id,
-    // objectives, grid, rng, start, monsters_killed, projectiles) changes only in the sim
+    // objectives, grid, rng, start, monsters_killed, projectiles, ruins) changes only in the sim
     // snippets, the same way on every player's machine. The rest is this
     // player's own: selection, placing, moving, attacking, the drag, the view, the fog
     // (explored, and each building's seen), and whether the quest bubble and
@@ -1070,6 +1096,7 @@ cat << 'EOF'
         buildings: Vec<Building>,
         props: Vec<Prop>, // the houses' yards
         projectiles: Vec<Projectile>, // in flight (fly.sh)
+        ruins: Vec<Ruin>,             // destroyed buildings, still burning
         gold: [u32; 2], // per player
         me: usize,      // this player's index
         placing: Option<BuildingKind>,
@@ -1097,6 +1124,7 @@ cat << 'EOF'
         buildings: Vec::new(),
         props: Vec::new(),
         projectiles: Vec::new(),
+        ruins: Vec::new(),
         gold: [START_GOLD; 2],
         me: 0,
         placing: None,

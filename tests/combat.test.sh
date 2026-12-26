@@ -11,10 +11,13 @@
 # throws, and the dead). The sim's loop with them in it, orders and paths
 # too, is lockstep.test.sh's.
 #
-#   update-fights.sh  Units
+#   update-fights.sh  Units Buildings
 #   shoot.sh          Buildings Units Projectiles
-#   fly.sh            Projectiles Units MonstersKilled
-#   strike.sh         Units MonstersKilled Projectiles
+#   fly.sh            Projectiles Units Buildings MonstersKilled
+#   strike.sh         Units Buildings MonstersKilled Projectiles
+#
+# (A building destroyed is gone in update-buildings.sh, which the lockstep
+# tests run.)
 
 : "${NSMAP:?set NSMAP (see test.sh)}"
 
@@ -23,12 +26,14 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../src" || exit 1
 v=mn_
 # maps
 export ${v}fights_Units=units
+export ${v}fights_Buildings=buildings
 export ${v}units_Units=units
 export ${v}units_DeltaT=TICK_SECS
 export ${v}units_Grid=grid
 export ${v}sep_Units=units
 export ${v}sep_Grid=grid
 export ${v}strike_Units=units
+export ${v}strike_Buildings=buildings
 export ${v}strike_MonstersKilled=killed
 export ${v}strike_Projectiles=projectiles
 export ${v}shoot_Buildings=buildings
@@ -36,6 +41,7 @@ export ${v}shoot_Units=units
 export ${v}shoot_Projectiles=projectiles
 export ${v}fly_Projectiles=projectiles
 export ${v}fly_Units=units
+export ${v}fly_Buildings=buildings
 export ${v}fly_MonstersKilled=killed
 
 cat << EOF
@@ -96,6 +102,11 @@ fn ticks(fight: &mut Fight, count: u32) {
 
 // only the choosing, for one tick: no walking or blows
 fn choose(units: &mut Vec<Unit>) {
+    choose_among(units, &vec![]);
+}
+
+// the same, with buildings about
+fn choose_among(units: &mut Vec<Unit>, buildings: &Vec<Building>) {
     ` ./update-fights.sh ${v}fights_ `
 }
 
@@ -103,8 +114,16 @@ fn choose(units: &mut Vec<Unit>) {
 fn blows(units: &mut Vec<Unit>) -> [u32; 2] {
     let mut killed = [0; 2];
     let mut projectiles: Vec<Projectile> = vec![];
+    let mut buildings: Vec<Building> = vec![];
     ` ./strike.sh ${v}strike_ `
     killed
+}
+
+// only the blows, with buildings about
+fn blows_among(units: &mut Vec<Unit>, buildings: &mut Vec<Building>) {
+    let mut killed = [0; 2];
+    let mut projectiles: Vec<Projectile> = vec![];
+    ` ./strike.sh ${v}strike_ `
 }
 
 // only the buildings' archers, for one tick: what they shot
@@ -544,13 +563,15 @@ fn guard_towers_and_halls_shoot_but_not_fieldhouses() {
 }
 
 // a tower's arrows wake the lair they hit (it goes for the nearest pawn or
-// warrior in its sight) and kill: the kill counts for the tower's owner
+// warrior in its sight) and kill: the kill counts for the tower's owner. The
+// goblin stands in the arrows' range but past ALERT_RADIUS of the tower's
+// footprint, so the tower doesn't wake it by standing there.
 #[test]
 fn a_towers_arrows_wake_the_lair_and_kill() {
     let at = vec2(1000.0, 1000.0);
     let mut f = fight(vec![
-        unit(0, 0, UnitKind::Pawn, at + vec2(-100.0, 0.0)),
-        unit(1, MONSTERS, UnitKind::TorchGoblin, at + vec2(260.0, 0.0)),
+        unit(0, 0, UnitKind::Pawn, at + vec2(0.0, 50.0)),
+        unit(1, MONSTERS, UnitKind::TorchGoblin, at + vec2(310.0, 0.0)),
     ]);
     f.buildings.push(building(9, BuildingKind::Tower, at, 1));
     tick(&mut f);
@@ -564,7 +585,7 @@ fn a_towers_arrows_wake_the_lair_and_kill() {
     tick(&mut f);
     assert_eq!(get(&f, 1).unwrap().foe, Some(0), "an arrow didn't wake the goblin's lair");
     f.units[0].pos = vec2(3000.0, 3000.0);
-    f.units[1].pos = at + vec2(260.0, 0.0);
+    f.units[1].pos = at + vec2(310.0, 0.0);
     f.units[1].post = f.units[1].pos;
     ticks(&mut f, 60 * 10);
     assert!(get(&f, 1).is_none(), "the tower didn't kill the goblin");
@@ -572,11 +593,13 @@ fn a_towers_arrows_wake_the_lair_and_kill() {
 }
 
 // arrows landing in the same tick don't kill twice: a hall's two archers
-// finish off a goblin, and it counts once
+// finish off a goblin, and it counts once. The goblin stands as far from
+// each archer (x -98 and 90), so their arrows land together, and past
+// ALERT_RADIUS of the hall's footprint, so it stays put until it's hit.
 #[test]
 fn a_kill_counts_once() {
     let at = vec2(1000.0, 1000.0);
-    let mut goblin = unit(1, MONSTERS, UnitKind::TorchGoblin, at + vec2(0.0, 100.0));
+    let mut goblin = unit(1, MONSTERS, UnitKind::TorchGoblin, at + vec2(-4.0, ALERT_RADIUS + 40.0));
     goblin.wounds = UNIT_INFO[UnitKind::TorchGoblin as usize].max_hp - 1;
     let mut f = fight(vec![goblin]);
     f.buildings.push(building(9, BuildingKind::MainHall, at, 2));
@@ -617,5 +640,183 @@ fn an_attack_move_goes_on_after_a_fight() {
     let warrior = get(&f, 0).unwrap();
     assert!((warrior.pos - to).length() < 2.0, "the warrior stopped at {} after its fight", warrior.pos);
     assert_eq!(warrior.heading, None, "the attack-move didn't end there");
+}
+
+// the gap from a spot to a building's footprint
+fn gap(building: &Building, at: Vec2) -> f32 {
+    let rect = Rect::new(building.pos.x + building.hitbox.x, building.pos.y + building.hitbox.y, building.hitbox.w, building.hitbox.h);
+    (at.clamp(vec2(rect.x, rect.y), vec2(rect.right(), rect.bottom())) - at).length()
+}
+
+// a building within ALERT_RADIUS of a lair's monster (its footprint)
+// bothers the lair, and with no pawn or warrior about, the monster goes
+// for it
+#[test]
+fn a_building_near_a_lair_wakes_it() {
+    let at = vec2(1000.0, 1000.0);
+    for (away, wakes) in [(ALERT_RADIUS - 10.0, true), (ALERT_RADIUS + 10.0, false)] {
+        let house = building(9, BuildingKind::House, at, 0);
+        // straight below the house's bottom edge
+        let mut units = vec![unit(1, MONSTERS, UnitKind::TorchGoblin, at + vec2(0.0, away))];
+        let buildings = vec![house];
+        choose_among(&mut units, &buildings);
+        assert_eq!(units[0].foe, if wakes { Some(9) } else { None }, "a house {away} px from a goblin");
+    }
+}
+
+// a bothered monster goes for a pawn or warrior in its sight before any
+// building, however near
+#[test]
+fn a_monster_goes_for_units_before_buildings() {
+    let at = vec2(1000.0, 1000.0);
+    let mut units = vec![
+        unit(0, 0, UnitKind::Pawn, at + vec2(0.0, 300.0)),
+        unit(1, MONSTERS, UnitKind::TorchGoblin, at + vec2(0.0, 100.0)),
+    ];
+    let buildings = vec![building(9, BuildingKind::House, at, 0)];
+    choose_among(&mut units, &buildings);
+    assert_eq!(units[1].foe, Some(0), "the goblin went for the house before the pawn");
+}
+
+// a monster shot by a building goes for that building, not a nearer one
+#[test]
+fn a_monster_fights_back_at_the_building_that_shot_it() {
+    let at = vec2(1000.0, 1000.0);
+    let mut units = vec![unit(1, MONSTERS, UnitKind::TorchGoblin, at)];
+    units[0].hit_by = Some(8);
+    let buildings = vec![
+        building(8, BuildingKind::Tower, at + vec2(0.0, MONSTER_SIGHT - 10.0), 1),
+        building(9, BuildingKind::House, at + vec2(0.0, 250.0), 0),
+    ];
+    choose_among(&mut units, &buildings);
+    assert_eq!(units[0].foe, Some(8), "the goblin didn't go for the tower that shot it");
+    // and keeps it, unhit and with the house nearer
+    choose_among(&mut units, &buildings);
+    assert_eq!(units[0].foe, Some(8), "the goblin left the tower for the house");
+    // one shot from out of its sight: the nearest building in sight instead
+    let mut units = vec![unit(1, MONSTERS, UnitKind::TorchGoblin, at)];
+    units[0].hit_by = Some(8);
+    let buildings = vec![
+        building(9, BuildingKind::House, at + vec2(0.0, 250.0), 0),
+        building(8, BuildingKind::Tower, at + vec2(0.0, MONSTER_SIGHT + 200.0), 1),
+    ];
+    choose_among(&mut units, &buildings);
+    assert_eq!(units[0].foe, Some(9));
+}
+
+// a monster walks up to the building it fights and strikes it from its
+// reach until it's destroyed (its wounds at its max_hp)
+#[test]
+fn a_monster_strikes_a_building_down() {
+    let at = vec2(1000.0, 1000.0);
+    let mut f = fight(vec![unit(1, MONSTERS, UnitKind::TorchGoblin, at + vec2(0.0, 200.0))]);
+    f.buildings.push(building(9, BuildingKind::House, at, 0));
+    let max_hp = BUILDING_INFO[BuildingKind::House as usize].max_hp;
+    let mut waited = 0;
+    while f.buildings[0].wounds == 0 && waited < 600 {
+        tick(&mut f);
+        waited += 1;
+    }
+    assert_eq!(f.buildings[0].wounds, UNIT_INFO[UnitKind::TorchGoblin as usize].damage, "the goblin didn't strike the house");
+    let goblin = get(&f, 1).unwrap();
+    let reach = UNIT_INFO[UnitKind::TorchGoblin as usize].reach;
+    // it stopped once the footprint's nearest point was in its reach
+    let struck_from = gap(&f.buildings[0], goblin.pos);
+    assert!(struck_from <= reach && struck_from > reach - 8.0, "the goblin struck from {struck_from} px");
+    assert!(goblin.striking);
+    // and strikes again only after its cooldown
+    ticks(&mut f, UNIT_INFO[UnitKind::TorchGoblin as usize].cooldown - 1);
+    assert_eq!(f.buildings[0].wounds, UNIT_INFO[UnitKind::TorchGoblin as usize].damage, "the goblin struck again before its cooldown");
+    let mut waited = 0;
+    while f.buildings[0].wounds < max_hp && waited < 60 * 120 {
+        tick(&mut f);
+        waited += 1;
+    }
+    assert_eq!(f.buildings[0].wounds, max_hp, "the goblin didn't wreck the house");
+}
+
+// a gnoll throws its bones at a building, and they hit it when they land
+#[test]
+fn a_gnoll_throws_at_a_building() {
+    let at = vec2(1000.0, 1000.0);
+    let mut f = fight(vec![unit(1, MONSTERS, UnitKind::Gnoll, at + vec2(0.0, 200.0))]);
+    f.buildings.push(building(9, BuildingKind::House, at, 0));
+    let mut waited = 0;
+    while f.projectiles.is_empty() && waited < 600 {
+        tick(&mut f);
+        waited += 1;
+    }
+    assert_eq!(f.projectiles.len(), 1, "the gnoll threw nothing at the house");
+    assert_eq!(f.projectiles[0].target, 9);
+    assert_eq!(f.buildings[0].wounds, 0, "the house was hit before the bone landed");
+    let mut waited = 0;
+    while !f.projectiles.is_empty() && waited < 600 {
+        tick(&mut f);
+        waited += 1;
+    }
+    assert_eq!(f.buildings[0].wounds, UNIT_INFO[UnitKind::Gnoll as usize].damage, "the bone didn't hit the house");
+}
+
+// a pawn or warrior that hits a monster fighting a building takes its place
+#[test]
+fn a_warrior_pulls_a_monster_off_a_building() {
+    let at = vec2(1000.0, 1000.0);
+    let mut units = vec![
+        unit(0, 0, UnitKind::Warrior, at + vec2(0.0, 1000.0)),
+        unit(1, MONSTERS, UnitKind::TorchGoblin, at + vec2(0.0, 40.0)),
+    ];
+    units[1].foe = Some(9);
+    let buildings = vec![building(9, BuildingKind::House, at, 0)];
+    choose_among(&mut units, &buildings);
+    assert_eq!(units[1].foe, Some(9), "the goblin left the house unhit");
+    units[1].hit_by = Some(0);
+    choose_among(&mut units, &buildings);
+    assert_eq!(units[1].foe, Some(0), "the goblin kept at the house while the warrior hit it");
+}
+
+// a monster gives up a building out of its MONSTER_SIGHT
+#[test]
+fn a_monster_gives_up_a_building_out_of_sight() {
+    let at = vec2(1000.0, 1000.0);
+    for (away, keeps) in [(MONSTER_SIGHT - 10.0, true), (MONSTER_SIGHT + 10.0, false)] {
+        let mut units = vec![unit(1, MONSTERS, UnitKind::TorchGoblin, at + vec2(0.0, away))];
+        units[0].foe = Some(9);
+        let buildings = vec![building(9, BuildingKind::House, at, 0)];
+        choose_among(&mut units, &buildings);
+        assert_eq!(units[0].foe.is_some(), keeps, "a house {away} px away");
+    }
+}
+
+// a blow at a building lands only with its footprint in reach
+#[test]
+fn a_blow_at_a_building_lands_only_in_reach() {
+    let at = vec2(1000.0, 1000.0);
+    let reach = UNIT_INFO[UnitKind::TorchGoblin as usize].reach;
+    for (away, lands) in [(reach - 1.0, true), (reach + 1.0, false)] {
+        let mut units = vec![unit(1, MONSTERS, UnitKind::TorchGoblin, at + vec2(0.0, away))];
+        units[0].foe = Some(9);
+        units[0].striking = true;
+        let mut buildings = vec![building(9, BuildingKind::House, at, 0)];
+        blows_among(&mut units, &mut buildings);
+        assert_eq!(buildings[0].wounds > 0, lands, "a blow from {away} px");
+    }
+}
+
+// a warrior keeps a foe that its owner's building can see, though none of
+// its units can
+#[test]
+fn a_building_keeps_a_warriors_foe_in_sight() {
+    let bear = vec2(1000.0 + SIGHT_RANGE + 20.0, 1000.0);
+    for (watched, keeps) in [(true, true), (false, false)] {
+        let mut units = vec![
+            unit(0, 0, UnitKind::Warrior, vec2(1000.0, 1000.0)),
+            unit(1, MONSTERS, UnitKind::Bear, bear),
+        ];
+        set_on(&mut units[0], 1);
+        let watch = if watched { bear + vec2(0.0, SIGHT_RANGE - 10.0) } else { bear + vec2(0.0, SIGHT_RANGE + 200.0) };
+        let buildings = vec![building(9, BuildingKind::House, watch + vec2(0.0, 96.0), 0)];
+        choose_among(&mut units, &buildings);
+        assert_eq!(units[0].foe.is_some(), keeps, "a house {} px from the bear", gap(&buildings[0], bear));
+    }
 }
 EOF

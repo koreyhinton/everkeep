@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units Buildings Props Grid NextId Rng Gold
+. ${NSMAP}/bind ${v} Units Buildings Props Grid NextId Rng Gold Ruins
 
 cat << EOF
 
@@ -28,15 +28,26 @@ cat << EOF
     //   freed, and its own), and its owner gets back what it cost, its
     //   upgrades too. Its
     //   builders are free again.
+    // - Destroyed: a building whose wounds reach its BUILDING_INFO max_hp
+    //   (from the monsters, strike.sh and fly.sh) is gone the same way, at
+    //   once and paying nothing back, and with every villager living in it.
+    //   It leaves a Ruin, burning for RUIN_TICKS.
     // (A villager's working is its chore's, from update-villagers.sh.)
     for ${v}unit in ${!units}.iter_mut() {
         if ${v}unit.kind == UnitKind::Pawn {
             ${v}unit.working = false;
         }
     }
-    let mut ${v}down: Vec<u32> = vec![];
+    for ${v}ruin in ${!ruins}.iter_mut() {
+        ${v}ruin.ticks = ${v}ruin.ticks.saturating_sub(1);
+    }
+    ${!ruins}.retain(|ruin| ruin.ticks > 0);
+    // (its id, and whether it was destroyed rather than sold)
+    let mut ${v}down: Vec<(u32, bool)> = vec![];
     for ${v}building in ${!buildings}.iter_mut() {
-        if ${v}building.selling > 0 {
+        if ${v}building.wounds >= BUILDING_INFO[${v}building.kind as usize].max_hp {
+            ${v}down.push((${v}building.id, true));
+        } else if ${v}building.selling > 0 {
             ${v}building.selling -= 1;
             // a villager's turn to leave: each VILLAGER_SELL_TICKS step down
             // to the building's own sell_ticks. There's one step for each
@@ -50,18 +61,23 @@ cat << EOF
                 ${!gold}[${v}building.owner] += VILLAGER_COST;
             }
             if ${v}building.selling == 0 {
-                ${v}down.push(${v}building.id);
+                ${v}down.push((${v}building.id, false));
             }
         }
     }
-    for ${v}id in ${v}down {
+    for (${v}id, ${v}destroyed) in ${v}down {
         if let Some(${v}i) = ${!buildings}.iter().position(|building| building.id == ${v}id) {
             let ${v}gone = ${!buildings}.remove(${v}i);
-            // (its bought villagers have all left by now, and it couldn't
-            // train more while coming down); its free villager goes with it
-            ${!gold}[${v}gone.owner] += BUILDING_INFO[${v}gone.kind as usize].cost;
-            ${!gold}[${v}gone.owner] +=
-                BUILDING_INFO[${v}gone.kind as usize].upgrades[..${v}gone.level].iter().map(|upgrade| upgrade.cost).sum::<u32>();
+            // sold, its bought villagers have all left by now (and it
+            // couldn't train more while coming down), and its free villager
+            // goes with it; destroyed, they all do
+            if ${v}destroyed {
+                ${!ruins}.push(Ruin { owner: ${v}gone.owner, pos: ${v}gone.pos, hitbox: ${v}gone.hitbox, ticks: RUIN_TICKS });
+            } else {
+                ${!gold}[${v}gone.owner] += BUILDING_INFO[${v}gone.kind as usize].cost;
+                ${!gold}[${v}gone.owner] +=
+                    BUILDING_INFO[${v}gone.kind as usize].upgrades[..${v}gone.level].iter().map(|upgrade| upgrade.cost).sum::<u32>();
+            }
             ${!units}.retain(|unit| unit.home != Some(${v}id));
             for ${v}unit in ${!units}.iter_mut() {
                 if ${v}unit.builds == Some(${v}id) {

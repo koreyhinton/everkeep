@@ -77,6 +77,7 @@ cat << EOF
             ${v}building.sell_total,
             ${v}building.reload,
             ${v}building.aim.map_or(u32::MAX, |id| id),
+            ${v}building.wounds,
         ]);
     }
     for ${v}prop in ${!world}.props.iter() {
@@ -101,6 +102,9 @@ cat << EOF
             ${v}shot.to.y.to_bits(),
             ${v}shot.damage,
         ]);
+    }
+    for ${v}ruin in ${!world}.ruins.iter() {
+        ${v}words.extend([${v}ruin.owner as u32, ${v}ruin.pos.x.to_bits(), ${v}ruin.pos.y.to_bits(), ${v}ruin.ticks]);
     }
     for ${v}word in ${v}words {
         for ${v}byte in ${v}word.to_le_bytes() {

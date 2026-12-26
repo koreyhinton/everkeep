@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Projectiles Units MonstersKilled
+. ${NSMAP}/bind ${v} Projectiles Units Buildings MonstersKilled
 
 cat << EOF
 
@@ -12,10 +12,13 @@ cat << EOF
     // target's there, at its PROJECTILE_INFO speed. Reaching it, it lands:
     // it's gone, and a target still standing takes its damage and knows who
     // shot it (hit_by), and a monster's killing blow by a player's arrow
-    // counts for that player (MonstersKilled). The dead are removed in
-    // strike.sh.
+    // counts for that player (MonstersKilled). A building it's thrown at
+    // (by a monster, at a building it fights, which stays put) takes its
+    // damage. The dead are removed in
+    // strike.sh, and what's destroyed in update-buildings.sh.
     ${!projectiles}.retain_mut(|${v}shot| {
         let ${v}target = ${!units}.iter_mut().find(|unit| unit.id == ${v}shot.target);
+        let ${v}site = ${!buildings}.iter_mut().find(|building| building.id == ${v}shot.target);
         if let Some(${v}unit) = ${v}target.as_ref() {
             ${v}shot.to = ${v}unit.pos - vec2(0.0, BODY_HEIGHT);
         }
@@ -32,6 +35,10 @@ cat << EOF
                     ${!monsters_killed}[${v}shot.owner] += 1;
                 }
             }
+        }
+        if let Some(${v}building) = ${v}site.filter(|_| ${v}lands) {
+            let ${v}max_hp = BUILDING_INFO[${v}building.kind as usize].max_hp;
+            ${v}building.wounds = (${v}building.wounds + ${v}shot.damage).min(${v}max_hp);
         }
         !${v}lands
     });

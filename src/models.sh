@@ -41,7 +41,47 @@ cat << 'EOF'
         entrances: &'static [Vec2],
         // the offline rival's build order, in order (rival-orders.sh)
         rival_script: &'static [RivalStep],
+        // its raids, each in one of the standard NIGHTS (update-raids.sh)
+        raids: &'static [Raid],
     }
+
+    // a raid: new monsters from a lair, after the greedier player, if one
+    // goes over the night's lure (update-raids.sh). night is an index into
+    // NIGHTS, lair one into the map's lairs, and count its size before the
+    // greed bonus (a monster more per RAID_GREED villagers over the lure)
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    struct Raid {
+        night: usize,
+        lair: usize,
+        count: u32,
+    }
+
+    // a night, when raids can come: its first tick and the tick it ends
+    // (world.ticks), and its lure, the most villagers a player can have
+    // during it without drawing its raids. Between nights is a dawn.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    struct Night {
+        from: u32,
+        to: u32,
+        lure: u32,
+    }
+
+    // ticks in a minute of play
+    const MINUTE_TICKS: u32 = 3600;
+    // the standard nights, the same on every map of this size (placeholder
+    // numbers, to tune in play): 6-10, 11-15 and 16-20 minutes, with a
+    // dawn of a minute between each two
+    const NIGHTS: [Night; 3] = [
+        Night { from: 6 * MINUTE_TICKS, to: 10 * MINUTE_TICKS, lure: 8 },
+        Night { from: 11 * MINUTE_TICKS, to: 15 * MINUTE_TICKS, lure: 12 },
+        Night { from: 16 * MINUTE_TICKS, to: 20 * MINUTE_TICKS, lure: 16 },
+    ];
+    // a raid gets one more monster for every this many villagers its target
+    // is over the lure (rounded down): enough to punish greed, not so many
+    // that a village with no army yet is wiped out
+    const RAID_GREED: u32 = 3;
+    // how long a raid's warning shows (draw-raid-warning.sh, draw-minimap.sh)
+    const RAID_WARNING_TICKS: u32 = 5 * 60;
 
     // a monsters' camp: what's in it, by how far from its middle
     struct Lair {
@@ -824,6 +864,9 @@ cat << 'EOF'
         // a warrior's attack-move: where it's going, fighting what it meets
         // on the way (None once it's there, or under another order)
         heading: Option<Vec2>,
+        // a raider's target player (update-raids.sh spawned it): it goes
+        // after their buildings, never rests and has no leash
+        raiding: Option<usize>,
     }
 
     // a new pawn's fields: fill in its id, owner, pos and target (its pos)
@@ -866,6 +909,7 @@ cat << 'EOF'
         post: Vec2::ZERO,
         returning: false,
         heading: None,
+        raiding: None,
     };
 
     struct Building {
@@ -956,6 +1000,12 @@ cat << 'EOF'
         rng: u64,                 // the sim's random numbers (RNG_GAMMA), from the seed
         start: [Vec2; 2],         // per player: where their pawn started (the rival builds around it)
         monsters_killed: [u32; 2], // per player: the monsters their warriors and archers have killed
+        // the raids (update-raids.sh): the sim's age, each player's most
+        // villagers this night, and for each of the map's raids the tick it
+        // came and its target (None until then)
+        ticks: u32,
+        greed: [u32; 2],
+        raided: Vec<Option<(u32, usize)>>,
         moving: bool,             // local: Move was pressed, so the next left click orders a move
         attacking: bool,          // local: Attack was pressed, so the next left click on a monster orders an attack
         stats_open: bool,         // local: the stats panel is showing
@@ -992,6 +1042,9 @@ cat << 'EOF'
         rng: 0,
         start: [Vec2::ZERO; 2],
         monsters_killed: [0; 2],
+        ticks: 0,
+        greed: [0; 2],
+        raided: Vec::new(),
         moving: false,
         attacking: false,
         stats_open: false,

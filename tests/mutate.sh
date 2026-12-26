@@ -116,6 +116,7 @@ tests_for() {
             src/net-turn-msg.sh | src/update-villagers.sh) echo lockstep ;;
         src/can-place.sh | src/rival-orders.sh) echo lockstep ;;
         src/separate-units.sh | src/block-enemies.sh) echo units ;;
+        src/update-raids.sh) echo raids ;;
         src/update-units.sh) echo lockstep units ;;
         src/count-stats.sh | src/update-stats.sh) echo stats ;;
         src/draw-stats.sh) echo stats phone ;;
@@ -146,12 +147,82 @@ for snippet in hud-layout update-hud update-placement update-select update-order
     can-place unit-sheet rival-orders count-stats update-stats draw-stats separate-units \
     block-enemies mp-menu-buttons code-buttons notice-buttons press-button update-code match-url \
     join-reply draw-menu-buttons draw-code draw-notice update-fights strike outcome end-buttons \
-    draw-outcome placing-scroll shoot fly draw-projectiles draw-damage leave-blocked; do
+    draw-outcome placing-scroll shoot fly draw-projectiles draw-damage leave-blocked update-raids draw-raid-warning; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
 mutant missing "winters-edge.sh not written" src/maps/winters-edge.sh \
     "/^cat << 'EOF'\$/,/^EOF\$/d" preamble
 mutant missing "orc websockets not wired in" "orc-env.sh build-web.sh src/main.sh" '/ORC_WS/d'
+
+# ---- raids (update-raids.sh, the raiders in update-fights.sh, the warning) ----
+mutant bug "a raid comes at the lure" src/update-raids.sh \
+    's/\[1\]) > \${v}lure,/[1]) >= ${v}lure,/'
+mutant bug "every villager over the lure adds a raider" src/update-raids.sh \
+    's/ \/ RAID_GREED;/;/'
+mutant bug "selling a house lowers greed" src/update-raids.sh \
+    's/\${!greed}\[\${v}p\] = \${!greed}\[\${v}p\]\.max(\${v}count);/${!greed}[${v}p] = ${v}count;/'
+mutant bug "greed carries over the dawn" src/update-raids.sh \
+    '/\${!greed} = \[0; 2\];/d'
+mutant bug "a raid's size ignores greed" src/update-raids.sh \
+    's/let \${v}size = \${v}raid\.count + .*/let ${v}size = ${v}raid.count;/'
+mutant bug "a cleared lair still raids" src/update-raids.sh \
+    's/ \&\& unit\.raiding\.is_none());/);/'
+mutant bug "a raid comes every tick" src/update-raids.sh \
+    's/ \&\& \${!raided}\[\${v}i\]\.is_none()//'
+mutant bug "a raid comes in every night" src/update-raids.sh \
+    's/\${v}raid\.night == \${v}n \&\& //'
+mutant bug "a tie always picks player 0" src/update-raids.sh \
+    's/((\${v}z ^ (\${v}z >> 31)) % 2) as usize/0/'
+mutant bug "a raid goes after the less greedy" src/update-raids.sh \
+    's/if \${!greed}\[0\] > \${!greed}\[1\] {/if ${!greed}[0] < ${!greed}[1] {/'
+mutant bug "raiders come out on blocked cells" src/update-raids.sh \
+    's/if !\${!grid}\.blocked\[\${v}c\] {/if true {/'
+mutant bug "raiders come out far from their lair" src/update-raids.sh \
+    '/\${v}cells\.sort();/d'
+mutant bug "raiders are all one kind" src/update-raids.sh \
+    's/\.get(\${v}k % /.get(0 * ${v}k % /'
+mutant bug "raids come at dawn" src/update-raids.sh \
+    's/ \&\& \${!ticks} < night\.to//'
+mutant bug "the sim's clock doesn't tick" src/update-raids.sh \
+    '/\${!ticks} += 1;/d'
+mutant bug "a raider has a leash" src/update-fights.sh \
+    's/let \${v}leashed = \${v}monster \&\& !\${v}raider \&\& /let ${v}leashed = ${v}monster \&\& /'
+mutant bug "a raider waits to be bothered" src/update-fights.sh \
+    's/(\${v}raider || \${v}bothered\[\${v}unit\.lair\])/${v}bothered[${v}unit.lair]/'
+mutant bug "a raider fights the other player's buildings" src/update-fights.sh \
+    's/\${v}raided\.is_none_or(|target| owner == target)/true/'
+mutant bug "a raider fights back at the other player's tower" src/update-fights.sh \
+    's/ \&\& \${v}fair(site\.1)//'
+mutant bug "a raider marches on the keep before houses" src/update-fights.sh \
+    's/let \${v}key = (!\*\${v}house,/let ${v}key = (false,/'
+mutant bug "a raider marches on the farthest building" src/update-fights.sh \
+    's/\${v}key\.1 < \${v}best\.1/${v}key.1 > ${v}best.1/'
+mutant bug "a raider never turns on the other player" src/update-fights.sh \
+    '/^ *\${v}target = \${v}other;$/d'
+mutant bug "a raider goes home after a fight" src/update-fights.sh \
+    's/let \${v}homeless = \${v}monster \&\& !\${v}raider \&\& /let ${v}homeless = ${v}monster \&\& /'
+mutant bug "a raider doesn't march" src/update-fights.sh \
+    's/if \${v}raider \&\& \${v}unit\.foe\.is_none() {/if false {/'
+mutant bug "every raid's warning is for you" src/draw-raid-warning.sh \
+    's/if \*\${v}target == \${!me} {/if true {/'
+mutant bug "a raid's warning never ends" src/draw-raid-warning.sh \
+    's/\.filter(|(tick, _)| \${!ticks}\.saturating_sub(\*tick) < RAID_WARNING_TICKS)/.filter(|_| true)/'
+mutant bug "the minimap's raid ring never ends" src/draw-minimap.sh \
+    's/if \${!ticks}\.saturating_sub(\*\${v}tick) < RAID_WARNING_TICKS {/if true {/'
+mutant bug "the raid ring is drawn at the minimap's corner" src/draw-minimap.sh \
+    's/\${v}map\.x + \${v}lair\.pos\.x \* \${v}scale,/${v}map.x,/'
+mutant bug "raids aren't in the checksum" src/world-checksum.sh \
+    '/\${v}words\.extend(\[\${v}raid\.map_or/d'
+mutant bug "raiders aren't in the checksum" src/world-checksum.sh \
+    '/\${v}unit\.raiding\.map_or/d'
+mutant bug "the sim's age isn't in the checksum" src/world-checksum.sh \
+    '/^ *\${!world}\.ticks,$/d'
+mutant bug "greed isn't in the checksum" src/world-checksum.sh \
+    '/^ *\${!world}\.greed\[1\],$/d'
+mutant bug "a new game keeps the last one's raids" src/world-reset.sh \
+    '/\${!world}\.raided\.clear();/d'
+mutant bug "a new game keeps the last one's clock" src/world-reset.sh \
+    '/\${!world}\.ticks = 0;/d'
 
 # ---- HUD and placement ----
 # (a 5th argument of "all" runs every test against the mutant, the full
@@ -340,7 +411,7 @@ mutant bug "a hit doesn't wake the lair" src/update-fights.sh \
 mutant bug "monsters go for villagers" src/update-fights.sh \
     's/let \${v}prey = \*\${v}owner != MONSTERS \&\& matches!(\${v}kind, UnitKind::Pawn | UnitKind::Warrior);/let ${v}prey = *${v}owner != MONSTERS;/'
 mutant bug "a bothered lair wakes every lair" src/update-fights.sh \
-    's/\&\& \${v}bothered\[\${v}unit\.lair\] {/\&\& ${v}bothered.iter().any(|lair| *lair) {/'
+    's/(\${v}raider || \${v}bothered\[\${v}unit\.lair\]) {/(${v}raider || ${v}bothered.iter().any(|lair| *lair)) {/'
 mutant bug "monsters have no leash" src/update-fights.sh \
     's/\.length() > LEASH;/.length() > 1.0e9;/'
 mutant bug "a monster with no foe left stays out" src/update-fights.sh \
@@ -492,7 +563,7 @@ mutant bug "monsters leave buildings alone" src/update-fights.sh \
 mutant bug "a monster shot by a building doesn't go for it" src/update-fights.sh \
     's/\${v}shooter\.or(\${v}near_site)/${v}near_site/'
 mutant bug "a monster goes for any building in the list" src/update-fights.sh \
-    's/if \*\${v}owner != MONSTERS \&\& \${v}dist <= \${v}best {/if *${v}owner != MONSTERS {/'
+    's/if \${v}fair(\*\${v}owner) \&\& \${v}dist <= \${v}best {/if ${v}fair(*${v}owner) {/'
 mutant bug "a monster goes for buildings before units" src/update-fights.sh \
     's/if let (None, Some(\${v}site)) = /if let (_, Some(${v}site)) = /'
 mutant bug "a monster drops the building it fights" src/update-fights.sh \

@@ -20,6 +20,15 @@ cat << EOF
     //   building turns on a pawn or warrior that hits it.
     // - A monster past LEASH from its post gives up and goes back, fighting
     //   nothing on the way. One with no foe left goes back too.
+    // - A raider (raiding a player, from update-raids.sh) is always
+    //   bothered, has no leash and never goes back. Its foes are the
+    //   nearest pawn or warrior in MONSTER_SIGHT, else its target's
+    //   building that shot it, else its target's nearest building in
+    //   MONSTER_SIGHT: never the other player's buildings. With no foe it
+    //   walks to its mark, the middle of its target's nearest house, else
+    //   their nearest building; a target with no buildings left gives way
+    //   to the other player, and with neither having any it goes to its
+    //   post (where it came out) and stays.
     // - A warrior keeps its foe until it's dead or out of its owner's sight
     //   (no unit or building of theirs within SIGHT_RANGE of it, as the fog
     //   shows it, but from the sim's units and buildings).
@@ -43,6 +52,15 @@ cat << EOF
         .collect();
     // the point of a footprint nearest to a spot
     let ${v}nearest = |rect: &Rect, at: Vec2| at.clamp(vec2(rect.x, rect.y), vec2(rect.right(), rect.bottom()));
+    // what raiders march on: each player's buildings' owner, whether it's
+    // a house, and its footprint
+    let ${v}marks: Vec<(usize, bool, Rect)> = ${!buildings}
+        .iter()
+        .map(|building| {
+            let ${v}hitbox = building.hitbox;
+            (building.owner, building.kind == BuildingKind::House, Rect::new(building.pos.x + ${v}hitbox.x, building.pos.y + ${v}hitbox.y, ${v}hitbox.w, ${v}hitbox.h))
+        })
+        .collect();
     let ${v}lairs = ${!units}.iter().filter(|unit| unit.owner == MONSTERS).map(|unit| unit.lair + 1).max().unwrap_or(0);
     let mut ${v}bothered = vec![false; ${v}lairs];
     for ${v}monster in ${!units}.iter().filter(|unit| unit.owner == MONSTERS) {
@@ -62,6 +80,7 @@ cat << EOF
     for ${v}unit in ${!units}.iter_mut() {
         let ${v}info = &UNIT_INFO[${v}unit.kind as usize];
         let ${v}monster = ${v}unit.owner == MONSTERS;
+        let ${v}raider = ${v}monster && ${v}unit.raiding.is_some();
         let ${v}warrior = ${v}unit.kind == UnitKind::Warrior && !${v}monster;
         let ${v}had_foe = ${v}unit.foe.is_some();
         // its foe, if it's still there and still worth fighting: a monster's
@@ -94,8 +113,11 @@ cat << EOF
             ${v}unit.target = ${v}unit.pos;
             ${v}unit.path.clear();
         }
-        let ${v}leashed = ${v}monster && (${v}unit.post - ${v}unit.pos).length() > LEASH;
-        if ${v}monster && !${v}unit.returning && !${v}leashed && ${v}unit.foe.is_none() && ${v}bothered[${v}unit.lair] {
+        let ${v}leashed = ${v}monster && !${v}raider && (${v}unit.post - ${v}unit.pos).length() > LEASH;
+        // a raider goes only after its target's buildings
+        let ${v}raided = ${v}unit.raiding;
+        let ${v}fair = |owner: usize| owner != MONSTERS && ${v}raided.is_none_or(|target| owner == target);
+        if ${v}monster && !${v}unit.returning && !${v}leashed && ${v}unit.foe.is_none() && (${v}raider || ${v}bothered[${v}unit.lair]) {
             let mut ${v}best = MONSTER_SIGHT;
             for (${v}id, ${v}owner, ${v}kind, ${v}pos, _) in ${v}snap.iter() {
                 let ${v}dist = (*${v}pos - ${v}unit.pos).length();
@@ -107,13 +129,13 @@ cat << EOF
             }
             // no one to fight: the building that shot it, else the nearest
             let ${v}shooter = ${v}unit.hit_by.filter(|id| {
-                ${v}sites.iter().any(|site| site.0 == *id && (${v}nearest(&site.2, ${v}unit.pos) - ${v}unit.pos).length() <= MONSTER_SIGHT)
+                ${v}sites.iter().any(|site| site.0 == *id && ${v}fair(site.1) && (${v}nearest(&site.2, ${v}unit.pos) - ${v}unit.pos).length() <= MONSTER_SIGHT)
             });
             let mut ${v}best = MONSTER_SIGHT;
             let mut ${v}near_site: Option<u32> = None;
             for (${v}id, ${v}owner, ${v}rect) in ${v}sites.iter() {
                 let ${v}dist = (${v}nearest(${v}rect, ${v}unit.pos) - ${v}unit.pos).length();
-                if *${v}owner != MONSTERS && ${v}dist <= ${v}best {
+                if ${v}fair(*${v}owner) && ${v}dist <= ${v}best {
                     ${v}best = ${v}dist;
                     ${v}near_site = Some(*${v}id);
                 }
@@ -123,7 +145,33 @@ cat << EOF
                 ${v}unit.chase_at = vec2(f32::MAX, f32::MAX);
             }
         }
-        let ${v}homeless = ${v}monster && ${v}unit.foe.is_none() && (${v}unit.post - ${v}unit.pos).length() > 2.0 * UNIT_RADIUS;
+        // a raider with no foe: on to its mark
+        if ${v}raider && ${v}unit.foe.is_none() {
+            let mut ${v}target = ${v}unit.raiding.unwrap_or(0);
+            let ${v}other = 1 - ${v}target.min(1);
+            if !${v}marks.iter().any(|mark| mark.0 == ${v}target) && ${v}marks.iter().any(|mark| mark.0 == ${v}other) {
+                ${v}target = ${v}other;
+            }
+            ${v}unit.raiding = Some(${v}target);
+            // the nearest house, else the nearest building (by distance to
+            // its footprint, then order)
+            let mut ${v}best = (true, f32::MAX);
+            let mut ${v}mark = ${v}unit.post;
+            for (${v}owner, ${v}house, ${v}rect) in ${v}marks.iter() {
+                let ${v}key = (!*${v}house, (${v}nearest(${v}rect, ${v}unit.pos) - ${v}unit.pos).length());
+                if *${v}owner == ${v}target && (${v}key.0 < ${v}best.0 || (${v}key.0 == ${v}best.0 && ${v}key.1 < ${v}best.1)) {
+                    ${v}best = ${v}key;
+                    ${v}mark = ${v}rect.center();
+                }
+            }
+            if (${v}mark - ${v}unit.chase_at).length() > UNIT_RADIUS {
+                ${v}unit.target = ${v}mark;
+                ${v}unit.chase_at = ${v}mark;
+                ${v}unit.path.clear();
+                ${v}unit.repath = true;
+            }
+        }
+        let ${v}homeless = ${v}monster && !${v}raider && ${v}unit.foe.is_none() && (${v}unit.post - ${v}unit.pos).length() > 2.0 * UNIT_RADIUS;
         if ${v}monster && !${v}unit.returning && (${v}leashed || (${v}homeless && ${v}had_foe)) {
             ${v}unit.foe = None;
             ${v}unit.returning = true;

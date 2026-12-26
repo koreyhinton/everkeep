@@ -24,7 +24,13 @@ cat << EOF
         ${!world}.start[1].y.to_bits(),
         ${!world}.monsters_killed[0],
         ${!world}.monsters_killed[1],
+        ${!world}.ticks,
+        ${!world}.greed[0],
+        ${!world}.greed[1],
     ];
+    for ${v}raid in ${!world}.raided.iter() {
+        ${v}words.extend([${v}raid.map_or(u32::MAX, |raid| raid.0), ${v}raid.map_or(u32::MAX, |raid| raid.1 as u32)]);
+    }
     for ${v}unit in ${!world}.units.iter() {
         ${v}words.extend([
             ${v}unit.id,
@@ -57,6 +63,7 @@ cat << EOF
             ${v}unit.heading.is_some() as u32,
             ${v}unit.heading.unwrap_or_default().x.to_bits(),
             ${v}unit.heading.unwrap_or_default().y.to_bits(),
+            ${v}unit.raiding.map_or(u32::MAX, |target| target as u32),
         ]);
         for ${v}point in ${v}unit.path.iter() {
             ${v}words.extend([${v}point.x.to_bits(), ${v}point.y.to_bits()]);

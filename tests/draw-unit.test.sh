@@ -62,6 +62,8 @@ EOF
 
 # the game's constants and types
 ./models.sh
+# and the map, Winter's Edge (its own file, one per map)
+./maps/winters-edge.sh
 ${ORC_PATHFINDING}/models.sh "${ORC_PATHFINDING_VERSION}" || exit 1
 
 # between heredocs, not in backticks, so a version mismatch stops generation

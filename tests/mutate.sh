@@ -149,6 +149,8 @@ for snippet in hud-layout update-hud update-placement update-select update-order
     draw-outcome placing-scroll shoot fly draw-projectiles draw-damage leave-blocked; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
+mutant missing "winters-edge.sh not written" src/maps/winters-edge.sh \
+    "/^cat << 'EOF'\$/,/^EOF\$/d" preamble
 mutant missing "orc websockets not wired in" "orc-env.sh build-web.sh src/main.sh" '/ORC_WS/d'
 
 # ---- HUD and placement ----
@@ -1280,7 +1282,10 @@ copy_repo() {
     # that fails to load where src/main.rs isn't generated (CI's shards)
     printf '\n[workspace]\n' >> "$2/Cargo.toml"
     rm -f "$2/src/"*.sh
+    rm -rf "$2/src/maps"
     cp "$1/src/"*.sh "$2/src/"
+    # each map's data, in a folder of its own
+    cp -r "$1/src/maps" "$2/src/"
     cp "$1/tests/"*.test.sh "$2/tests/"
     # cargo needs the bin target to exist; the tests don't compile it
     [[ -f "$2/src/main.rs" ]] || echo 'fn main() {}' > "$2/src/main.rs"

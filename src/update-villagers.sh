@@ -17,7 +17,11 @@ cat << EOF
     // - The sheep: a knife slaughters it, so it's away (and not to be worked)
     //   for SHEEP_AWAY_TURNS, then back in its yard.
     // - Tribute: every TRIBUTE_TURNS turns it pays its owner TRIBUTE gold.
+    // - Fleeing: with a monster within FLEE_RADIUS of it or of its house, it
+    //   drops its chore and goes home, and rests there until it's gone.
+    //   (Monsters never fight villagers: they die only with their house.)
     // A villager whose house is gone stands still and pays nothing.
+    let ${v}monsters: Vec<Vec2> = ${!units}.iter().filter(|unit| unit.owner == MONSTERS).map(|unit| unit.pos).collect();
     for ${v}prop in ${!props}.iter_mut() {
         ${v}prop.away = ${v}prop.away.saturating_sub(1);
     }
@@ -100,6 +104,20 @@ cat << EOF
                         ${v}unit.timer = REST_TURNS;
                     }
                 }
+            }
+            let ${v}afraid = ${v}monsters
+                .iter()
+                .any(|at| (*at - ${v}unit.pos).length() < FLEE_RADIUS || (*at - ${v}house.pos).length() < FLEE_RADIUS);
+            match ${v}unit.chore {
+                Chore::ToWork | Chore::Working if ${v}afraid => {
+                    ${v}unit.working = false;
+                    ${v}unit.target = ${v}home_at;
+                    ${v}unit.path.clear();
+                    ${v}unit.repath = true;
+                    ${v}unit.chore = Chore::ToHome;
+                }
+                Chore::Resting if ${v}afraid => ${v}unit.timer = REST_TURNS,
+                _ => {}
             }
         }
     }

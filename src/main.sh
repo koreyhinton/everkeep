@@ -112,7 +112,9 @@ export ${v}units_DeltaT=TICK_SECS
 export ${v}units_Grid=world.grid
 export ${v}sep_Units=world.units
 export ${v}fights_Units=world.units
+export ${v}fights_Buildings=world.buildings
 export ${v}strike_Units=world.units
+export ${v}strike_Buildings=world.buildings
 export ${v}strike_MonstersKilled=world.monsters_killed
 export ${v}strike_Projectiles=world.projectiles
 export ${v}shoot_Buildings=world.buildings
@@ -120,6 +122,7 @@ export ${v}shoot_Units=world.units
 export ${v}shoot_Projectiles=world.projectiles
 export ${v}fly_Projectiles=world.projectiles
 export ${v}fly_Units=world.units
+export ${v}fly_Buildings=world.buildings
 export ${v}fly_MonstersKilled=world.monsters_killed
 export ${v}sep_Grid=world.grid
 export ${v}bld_Units=world.units
@@ -129,6 +132,7 @@ export ${v}bld_NextId=world.next_id
 export ${v}bld_Props=world.props
 export ${v}bld_Gold=world.gold
 export ${v}bld_Rng=world.rng
+export ${v}bld_Ruins=world.ruins
 export ${v}obj_Units=world.units
 export ${v}obj_Buildings=world.buildings
 export ${v}obj_Objectives=world.objectives
@@ -222,6 +226,13 @@ export ${v}shots_Projectiles=world.projectiles
 export ${v}shots_View=world.view
 export ${v}shots_ProjectileTextures=resources.projectile_textures
 export ${v}shots_Light=light
+export ${v}damage_Buildings=world.buildings
+export ${v}damage_Ruins=world.ruins
+export ${v}damage_View=world.view
+export ${v}damage_Me=world.me
+export ${v}damage_Light=light
+export ${v}damage_BarTextures=resources.bar_textures
+export ${v}damage_FxTextures=resources.fx_textures
 export ${v}fog_Units=world.units
 export ${v}fog_Buildings=world.buildings
 export ${v}fog_Me=world.me
@@ -336,6 +347,7 @@ cat << EOF
         lair_textures: Vec<Texture2D>,          // by LairPropKind
         projectile_textures: Vec<Texture2D>,    // by ProjectileKind (PROJECTILE_INFO)
         bar_textures: [Texture2D; 2],
+        fx_textures: [Texture2D; 2], // Particle FX: [Fire_01, Explosion_01]
         paper_texture: Texture2D,
         tree_textures: [Texture2D; 4],
         grass_texture: Texture2D,
@@ -350,6 +362,7 @@ cat << EOF
         lair_cos: Vec<Coroutine<Result<Texture2D, Error>>>,
         projectile_cos: Vec<Coroutine<Result<Texture2D, Error>>>,
         bar_cos: [Coroutine<Result<Texture2D, Error>>; 2],
+        fx_cos: [Coroutine<Result<Texture2D, Error>>; 2],
         paper_co: Coroutine<Result<Texture2D, Error>>,
         grass_co: Coroutine<Result<Texture2D, Error>>,
         tree_cos: [Coroutine<Result<Texture2D, Error>>; 4],
@@ -901,6 +914,7 @@ cat << EOF
                 GameState::Playing | GameState::Paused | GameState::Over(_) => {
                     ` ./draw-ground.sh ${v}ground_ `
                     ` ./draw-world.sh ${v}world_ `
+                    ` ./draw-damage.sh ${v}damage_ `
                     ` ./draw-projectiles.sh ${v}shots_ `
                     ` ./draw-fog.sh ${v}fogdraw_ `
                     ` ./draw-placement.sh ${v}ghost_ `

@@ -120,7 +120,7 @@ tests_for() {
         src/count-stats.sh | src/update-stats.sh) echo stats ;;
         src/draw-stats.sh) echo stats phone ;;
         src/draw-objectives.sh | src/hud-layout.sh) echo rts_flow phone ;;
-        src/update-unit-frame.sh | src/unit-sheet.sh | src/draw-projectiles.sh) echo draw_unit ;;
+        src/update-unit-frame.sh | src/unit-sheet.sh | src/draw-projectiles.sh | src/draw-damage.sh) echo draw_unit ;;
         src/update-orders.sh | src/placing-scroll.sh) echo rts_flow ;;
         src/draw-world.sh) echo draw_unit drag_select rts_flow ;;
         src/update-select.sh) echo drag_select rts_flow ;;
@@ -146,7 +146,7 @@ for snippet in hud-layout update-hud update-placement update-select update-order
     can-place unit-sheet rival-orders count-stats update-stats draw-stats separate-units \
     block-enemies mp-menu-buttons code-buttons notice-buttons press-button update-code match-url \
     join-reply draw-menu-buttons draw-code draw-notice update-fights strike outcome end-buttons \
-    draw-outcome placing-scroll shoot fly draw-projectiles; do
+    draw-outcome placing-scroll shoot fly draw-projectiles draw-damage; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
 mutant missing "orc websockets not wired in" "orc-env.sh build-web.sh src/main.sh" '/ORC_WS/d'
@@ -483,6 +483,84 @@ mutant bug "bones don't spin" src/draw-projectiles.sh \
     's/(get_time() \* 12\.0) as u32 % /0 % /'
 mutant bug "what's thrown shows in the fog" src/draw-projectiles.sh \
     's/\.unwrap_or(0\.0) >= 0\.5 {/.unwrap_or(0.0) >= 0.0 {/'
+
+# ---- buildings under attack ----
+mutant bug "a building doesn't wake a lair" src/update-fights.sh \
+    's/if \${v}near || \${v}built_near || /if ${v}near || /'
+mutant bug "monsters leave buildings alone" src/update-fights.sh \
+    's/(\${v}unit\.foe, \${v}shooter\.or(\${v}near_site))/(${v}unit.foe, None::<u32>)/'
+mutant bug "a monster shot by a building doesn't go for it" src/update-fights.sh \
+    's/\${v}shooter\.or(\${v}near_site)/${v}near_site/'
+mutant bug "a monster goes for any building in the list" src/update-fights.sh \
+    's/if \*\${v}owner != MONSTERS \&\& \${v}dist <= \${v}best {/if *${v}owner != MONSTERS {/'
+mutant bug "a monster goes for buildings before units" src/update-fights.sh \
+    's/if let (None, Some(\${v}site)) = /if let (_, Some(${v}site)) = /'
+mutant bug "a monster drops the building it fights" src/update-fights.sh \
+    's/if !(\${v}keep || \${v}keep_site) ||/if !${v}keep ||/'
+mutant bug "a monster fights a building out of its sight" src/update-fights.sh \
+    's/^\( *\)(\${v}nearest(&site\.2, \${v}unit\.pos) - \${v}unit\.pos)\.length() <= MONSTER_SIGHT$/\1true/'
+mutant bug "a monster at a building ignores who hits it" src/update-fights.sh \
+    's/= (\${v}keep_site, \${v}hitter)/= (false, ${v}hitter)/'
+mutant bug "buildings don't see a warrior's foe" src/update-fights.sh \
+    's/|| \${v}sites\.iter()\.any(|(_, owner, rect)| \*owner == \${v}unit\.owner/|| false \&\& ${v}sites.iter().any(|(_, owner, rect)| *owner == ${v}unit.owner/'
+mutant bug "a monster heads for a building's corner" src/update-fights.sh \
+    's/\.map(|site| \${v}nearest(&site\.2, \${v}unit\.pos)))/.map(|site| vec2(site.2.x, site.2.y)))/'
+mutant bug "a blow at a building lands out of reach" src/strike.sh \
+    's/if \${v}gap\.length() <= \${v}info\.reach \&\& /if /'
+mutant bug "blows don't hurt buildings" src/strike.sh \
+    's/\${v}building\.wounds = (\${v}building\.wounds + \${v}info\.damage)\.min(\${v}max_hp);//'
+mutant bug "a bone thrown at a building flies at nothing" src/strike.sh \
+    's/target: \${v}building\.id,/target: u32::MAX,/'
+mutant bug "no cooldown after a blow at a building" src/strike.sh \
+    '/if \${v}gap\.length() <= \${v}info\.reach/{n;d}'
+mutant bug "bones don't hurt buildings" src/fly.sh \
+    's/\${v}building\.wounds = (\${v}building\.wounds + \${v}shot\.damage)/${v}building.wounds = (${v}building.wounds + 0)/'
+mutant bug "a destroyed building stands" src/update-buildings.sh \
+    's/if \${v}building\.wounds >= BUILDING_INFO\[\${v}building\.kind as usize\]\.max_hp {/if false {/'
+mutant bug "a destroyed building pays back" src/update-buildings.sh \
+    's/if \${v}destroyed {/if false {/'
+mutant bug "a destroyed building leaves no ruin" src/update-buildings.sh \
+    's/\${!ruins}\.push(/drop(/'
+mutant bug "ruins never go out" src/update-buildings.sh \
+    '/\${!ruins}\.retain(|ruin| ruin\.ticks > 0);/d'
+mutant bug "ruins don't burn down" src/update-buildings.sh \
+    's/\${v}ruin\.ticks = \${v}ruin\.ticks\.saturating_sub(1);//'
+mutant bug "villagers don't flee" src/update-villagers.sh \
+    's/Chore::ToWork | Chore::Working if \${v}afraid => {/Chore::ToWork | Chore::Working if false => {/'
+mutant bug "villagers don't stay home" src/update-villagers.sh \
+    's/Chore::Resting if \${v}afraid => \${v}unit\.timer = REST_TURNS,/Chore::Resting if false => {}/'
+mutant bug "villagers fear only monsters near them" src/update-villagers.sh \
+    's/ || (\*at - \${v}house\.pos)\.length() < FLEE_RADIUS//'
+mutant bug "villagers fear only monsters near their house" src/update-villagers.sh \
+    's/(\*at - \${v}unit\.pos)\.length() < FLEE_RADIUS || //'
+mutant bug "villagers flee still working" src/update-villagers.sh \
+    '/Chore::ToWork | Chore::Working if/{n;d}'
+mutant bug "the checksum skips buildings' wounds" src/world-checksum.sh \
+    '/\${v}building\.wounds,/d'
+mutant bug "the checksum skips ruins" src/world-checksum.sh \
+    '/for \${v}ruin in/,+2d'
+mutant bug "ruins outlive their game" src/world-reset.sh \
+    '/\.ruins\.clear();/d'
+mutant bug "no health bars on buildings" src/draw-damage.sh \
+    's/if \${v}building\.wounds > 0 {/if false {/'
+mutant bug "a building's health bar is always full" src/draw-damage.sh \
+    's/(\${v}w - 32\.0) \* \${v}left_hp/(${v}w - 32.0)/'
+mutant bug "buildings never burn" src/draw-damage.sh \
+    's/if \${v}building\.wounds \* 2 >= \${v}max_hp {/if false {/'
+mutant bug "a building burns with one flame" src/draw-damage.sh \
+    's/((hitbox\.w \/ 64\.0) as usize)\.max(1)/1/'
+mutant bug "a rival's damage shows in the fog" src/draw-damage.sh \
+    's/building\.owner == \${!me} || \${v}lit(building\.pos)/true/'
+mutant bug "a rival's ruins show in the fog" src/draw-damage.sh \
+    's/ruin\.owner == \${!me} || \${v}lit(ruin\.pos)/true/'
+mutant bug "ruins don't blow up" src/draw-damage.sh \
+    's/if \${v}frame < 8 {/if false {/'
+mutant bug "ruins blow up all the time" src/draw-damage.sh \
+    's/if \${v}frame < 8 {/if true {/'
+mutant bug "the explosion doesn't play" src/draw-damage.sh \
+    's/\${v}frame as f32 \* 192\.0/0.0/'
+mutant bug "ruins burn without flames" src/draw-damage.sh \
+    '/for \${v}ruin in/,/if \${v}frame < 8/s/\${!fx_textures}\[0\]/${!fx_textures}[1]/'
 
 # ---- the end of the game ----
 mutant bug "the forest is clear on a map without monsters" src/update-objectives.sh \

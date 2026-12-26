@@ -71,7 +71,9 @@ export ${v}units_Grid=world.grid
 export ${v}sep_Units=world.units
 export ${v}sep_Grid=world.grid
 export ${v}fights_Units=world.units
+export ${v}fights_Buildings=world.buildings
 export ${v}strike_Units=world.units
+export ${v}strike_Buildings=world.buildings
 export ${v}strike_MonstersKilled=world.monsters_killed
 export ${v}strike_Projectiles=world.projectiles
 export ${v}shoot_Buildings=world.buildings
@@ -79,6 +81,7 @@ export ${v}shoot_Units=world.units
 export ${v}shoot_Projectiles=world.projectiles
 export ${v}fly_Projectiles=world.projectiles
 export ${v}fly_Units=world.units
+export ${v}fly_Buildings=world.buildings
 export ${v}fly_MonstersKilled=world.monsters_killed
 export ${v}bld_Units=world.units
 export ${v}bld_Buildings=world.buildings
@@ -87,6 +90,7 @@ export ${v}bld_NextId=world.next_id
 export ${v}bld_Props=world.props
 export ${v}bld_Gold=world.gold
 export ${v}bld_Rng=world.rng
+export ${v}bld_Ruins=world.ruins
 export ${v}obj_Units=world.units
 export ${v}obj_Buildings=world.buildings
 export ${v}obj_Objectives=world.objectives
@@ -1197,6 +1201,91 @@ fn a_sold_house_comes_down_and_pays_back_it_and_its_villagers() {
     }
 }
 
+// a building whose wounds reach its max_hp is destroyed: gone at once, with
+// every villager living in it and its yard, its ground freed, nothing paid
+// back, and a ruin left burning for RUIN_TICKS
+#[test]
+fn a_destroyed_house_is_gone_with_its_villagers() {
+    let (mut world, house) = village(7);
+    buy_villager(&mut world, house);
+    // no tribute in this test
+    world.units.iter_mut().for_each(|unit| unit.tribute = 1_000_000);
+    let gold = world.gold[0];
+    let max_hp = BUILDING_INFO[BuildingKind::House as usize].max_hp;
+    let i = world.buildings.iter().position(|building| building.id == house).unwrap();
+    let pos = world.buildings[i].pos;
+    world.buildings[i].wounds = max_hp - 1;
+    run_turns(&mut world, BTreeMap::new(), 1);
+    assert!(world.buildings.iter().any(|building| building.id == house), "the house fell short of its max_hp");
+    world.buildings[i].wounds = max_hp;
+    run_turns(&mut world, BTreeMap::new(), 1);
+    assert!(world.buildings.iter().all(|building| building.id != house), "the destroyed house still stands");
+    assert!(world.units.iter().all(|unit| unit.kind != UnitKind::Villager), "the destroyed house's villagers lived on");
+    assert!(world.props.is_empty(), "the destroyed house's yard is still there");
+    assert!(!blocked_at(&world, pos - vec2(0.0, 40.0)), "the destroyed house's ground is still blocked");
+    assert_eq!(world.gold[0], gold, "a destroyed house paid something back");
+    assert_eq!(world.ruins.len(), 1, "the destroyed house left no ruin");
+    assert_eq!((world.ruins[0].owner, world.ruins[0].pos, world.ruins[0].hitbox), (0, pos, HOUSE_HITBOX));
+    assert!(world.ruins[0].ticks > RUIN_TICKS - TICKS_PER_TURN - 1, "the ruin burned down {} ticks", RUIN_TICKS - world.ruins[0].ticks);
+    run_turns(&mut world, BTreeMap::new(), RUIN_TICKS / TICKS_PER_TURN);
+    assert!(world.ruins.is_empty(), "the ruin burned past RUIN_TICKS");
+}
+
+// a villager with a monster within FLEE_RADIUS of it, or of its house, drops
+// its chore and goes home; with one near its house, it rests there until
+// the monster's gone
+#[test]
+fn villagers_flee_home_from_monsters() {
+    for near_house in [false, true] {
+        let (mut world, house) = village(7);
+        let i = buy_villager(&mut world, house);
+        world.units[i].tool = Tool::Pickaxe;
+        let mut waited = 0;
+        while world.units[i].chore != Chore::Working && waited < 300 {
+            run_turns(&mut world, BTreeMap::new(), 1);
+            waited += 1;
+        }
+        assert_eq!(world.units[i].chore, Chore::Working, "the villager never got to work");
+        let home = world.buildings.iter().find(|building| building.id == house).unwrap().pos;
+        let away = (world.units[i].pos - home).normalize();
+        // past FLEE_RADIUS of the other: beyond the villager from its house,
+        // or beyond the house from it
+        let at = if near_house { home - away * (FLEE_RADIUS - 20.0) } else { world.units[i].pos + away * (FLEE_RADIUS - 20.0) };
+        let id = world.next_id;
+        world.next_id += 1;
+        world.units.push(Unit { id, owner: MONSTERS, kind: UnitKind::TorchGoblin, pos: at, target: at, post: at, ..NEW_PAWN });
+        run_turns(&mut world, BTreeMap::new(), 1);
+        let villager = world.units.iter().find(|unit| unit.kind == UnitKind::Villager && unit.tool == Tool::Pickaxe).unwrap();
+        assert_eq!(villager.chore, Chore::ToHome, "near the house {near_house}: the villager didn't flee");
+        assert!(!villager.working, "near the house {near_house}: the villager fled still working");
+        assert_eq!(villager.target, home + vec2(0.0, 24.0), "near the house {near_house}: the villager didn't head home");
+        if !near_house {
+            continue;
+        }
+        // it stays home while the monster's there (held still, so it stays):
+        // once resting, it rests on
+        let mut rested = false;
+        for _ in 0..3 * REST_TURNS {
+            if let Some(goblin) = world.units.iter_mut().find(|unit| unit.id == id) {
+                goblin.pos = at;
+                goblin.target = at;
+                goblin.path.clear();
+                goblin.foe = None;
+            }
+            run_turns(&mut world, BTreeMap::new(), 1);
+            let villager = world.units.iter().find(|unit| unit.kind == UnitKind::Villager && unit.tool == Tool::Pickaxe).unwrap();
+            assert!(!rested || villager.chore == Chore::Resting, "the villager set out from home with a monster about: {:?}", villager.chore);
+            rested = villager.chore == Chore::Resting;
+        }
+        let villager = world.units.iter().find(|unit| unit.kind == UnitKind::Villager && unit.tool == Tool::Pickaxe).unwrap();
+        assert_eq!(villager.chore, Chore::Resting, "near the house {near_house}: the villager left home with a monster about");
+        world.units.retain(|unit| unit.id != id);
+        run_turns(&mut world, BTreeMap::new(), REST_TURNS + 1);
+        let villager = world.units.iter().find(|unit| unit.kind == UnitKind::Villager && unit.tool == Tool::Pickaxe).unwrap();
+        assert_ne!(villager.chore, Chore::Resting, "near the house {near_house}: the villager stayed home once the monster was gone");
+    }
+}
+
 // only the player's own building sells, only once, and not while it's
 // training; a hall coming down trains no pawns
 #[test]
@@ -1885,6 +1974,20 @@ fn the_maps_rival_script_plays_out_from_every_start() {
             assert!(nearest > ARCHER_RANGE, "seed {seed}: the rival's {:?} can shoot a monster {nearest} px away", building.kind);
         }
         assert_eq!(world.monsters_killed, [0, 0], "seed {seed}: the rival's script killed monsters");
+        // and its buildings don't wake a lair (within ALERT_RADIUS of a
+        // monster's footprint gap), so none is attacked
+        for building in world.buildings.iter().filter(|building| building.owner == 1) {
+            let hitbox = building.hitbox;
+            let rect = Rect::new(building.pos.x + hitbox.x, building.pos.y + hitbox.y, hitbox.w, hitbox.h);
+            let nearest = world
+                .units
+                .iter()
+                .filter(|unit| unit.owner == MONSTERS)
+                .map(|unit| (unit.pos.clamp(vec2(rect.x, rect.y), vec2(rect.right(), rect.bottom())) - unit.pos).length())
+                .fold(f32::MAX, f32::min);
+            assert!(nearest > ALERT_RADIUS, "seed {seed}: the rival's {:?} wakes a lair {nearest} px away", building.kind);
+            assert_eq!(building.wounds, 0, "seed {seed}: the rival's {:?} was attacked", building.kind);
+        }
     }
 }
 
@@ -2378,11 +2481,12 @@ fn the_checksum_covers_fighting() {
         finished(world, 0, BuildingKind::Tower, vec2(1000.0, 1200.0));
         world.projectiles.push(Projectile { pos: vec2(0.0, 1.0), ..ARROW });
         world.units[0].heading = Some(vec2(5.0, 5.0));
+        world.ruins.push(Ruin { owner: 0, pos: vec2(1.0, 1.0), hitbox: HOUSE_HITBOX, ticks: 5 });
     };
     let mut world = world_with(&OPEN_GROUND, &[(0, UnitKind::Warrior, vec2(1400.0, 1200.0)), (MONSTERS, UnitKind::Bear, vec2(1600.0, 1200.0))]);
     with_tower(&mut world);
     let base = checksum_of(&world);
-    let changes: [(&str, fn(&mut World)); 18] = [
+    let changes: [(&str, fn(&mut World)); 24] = [
         ("wounds", |world| world.units[0].wounds = 5),
         ("foe", |world| world.units[0].foe = Some(1)),
         ("cooldown", |world| world.units[0].cooldown = 3),
@@ -2401,6 +2505,12 @@ fn the_checksum_covers_fighting() {
         ("a projectile's damage", |world| world.projectiles[0].damage += 1),
         ("a building's reload", |world| world.buildings[0].reload = 3),
         ("a building's aim", |world| world.buildings[0].aim = Some(1)),
+        ("a building's wounds", |world| world.buildings[0].wounds = 3),
+        ("a ruin", |world| world.ruins.push(Ruin { owner: 0, pos: vec2(1.0, 1.0), hitbox: HOUSE_HITBOX, ticks: 5 })),
+        ("a ruin's owner", |world| world.ruins[0].owner = 1),
+        ("a ruin's x", |world| world.ruins[0].pos.x += 1.0),
+        ("a ruin's y", |world| world.ruins[0].pos.y += 1.0),
+        ("a ruin's ticks", |world| world.ruins[0].ticks += 1),
     ];
     for (what, change) in changes {
         let mut changed = world_with(&OPEN_GROUND, &[(0, UnitKind::Warrior, vec2(1400.0, 1200.0)), (MONSTERS, UnitKind::Bear, vec2(1600.0, 1200.0))]);
@@ -2459,10 +2569,12 @@ fn an_attack_move_sends_your_warriors_fighting() {
 fn a_new_game_has_nothing_in_flight() {
     let mut world = new_world(3);
     world.projectiles.push(ARROW);
+    world.ruins.push(Ruin { owner: 0, pos: vec2(1.0, 1.0), hitbox: HOUSE_HITBOX, ticks: 5 });
     let map = DEFAULT_MAP;
     let seed = 3u64;
     ` ./world-reset.sh ${v}reset_ `
     assert!(world.projectiles.is_empty(), "an arrow outlived its game");
+    assert!(world.ruins.is_empty(), "a ruin outlived its game");
 }
 
 // the map's final objective: once the last monster is killed, the forest is

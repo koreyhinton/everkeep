@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units
+. ${NSMAP}/bind ${v} Units Buildings
 
 cat << EOF
 
@@ -12,14 +12,17 @@ cat << EOF
     // agrees. (strike.sh then deals the blows.)
     // - A lair is bothered when one of its monsters was hit, or one of the
     //   players' pawns or warriors is within ALERT_RADIUS of one of its
-    //   monsters (half that walking under a Move order). Its monsters
-    //   without a foe then each take the nearest pawn or warrior in
-    //   MONSTER_SIGHT. Villagers are never fought.
+    //   monsters (half that walking under a Move order), or one of their
+    //   buildings is (its footprint). Its monsters without a foe then each
+    //   take the nearest pawn or warrior in MONSTER_SIGHT, or with none,
+    //   the building that shot it, else the nearest building in
+    //   MONSTER_SIGHT. Villagers are never fought. A monster fighting a
+    //   building turns on a pawn or warrior that hits it.
     // - A monster past LEASH from its post gives up and goes back, fighting
     //   nothing on the way. One with no foe left goes back too.
     // - A warrior keeps its foe until it's dead or out of its owner's sight
-    //   (no unit of theirs within SIGHT_RANGE of it, as the fog shows it,
-    //   but from the sim's units only).
+    //   (no unit or building of theirs within SIGHT_RANGE of it, as the fog
+    //   shows it, but from the sim's units and buildings).
     //   Not under a Move order (marching), one without a foe fights back
     //   when hit, or takes on a monster in its reach, or, under an
     //   attack-move order (heading), within ATTACK_MOVE_SIGHT. After each
@@ -27,8 +30,19 @@ cat << EOF
     // - With a foe in reach a unit stands and strikes (striking), facing
     //   it; out of reach it walks to it: a new path (at the next turn) once
     //   the foe has moved on from where it set out for, else straight on.
+    //   A building is as far as the nearest point of its footprint.
     let ${v}snap: Vec<(u32, usize, UnitKind, Vec2, bool)> =
         ${!units}.iter().map(|unit| (unit.id, unit.owner, unit.kind, unit.pos, unit.marching)).collect();
+    // each building's id, owner and footprint, in world space
+    let ${v}sites: Vec<(u32, usize, Rect)> = ${!buildings}
+        .iter()
+        .map(|building| {
+            let ${v}hitbox = building.hitbox;
+            (building.id, building.owner, Rect::new(building.pos.x + ${v}hitbox.x, building.pos.y + ${v}hitbox.y, ${v}hitbox.w, ${v}hitbox.h))
+        })
+        .collect();
+    // the point of a footprint nearest to a spot
+    let ${v}nearest = |rect: &Rect, at: Vec2| at.clamp(vec2(rect.x, rect.y), vec2(rect.right(), rect.bottom()));
     let ${v}lairs = ${!units}.iter().filter(|unit| unit.owner == MONSTERS).map(|unit| unit.lair + 1).max().unwrap_or(0);
     let mut ${v}bothered = vec![false; ${v}lairs];
     for ${v}monster in ${!units}.iter().filter(|unit| unit.owner == MONSTERS) {
@@ -38,7 +52,10 @@ cat << EOF
                 && matches!(kind, UnitKind::Pawn | UnitKind::Warrior)
                 && (*pos - ${v}monster.pos).length() < ${v}alert
         });
-        if ${v}near || ${v}monster.hit_by.is_some() {
+        let ${v}built_near = ${v}sites
+            .iter()
+            .any(|(_, owner, rect)| *owner != MONSTERS && (${v}nearest(rect, ${v}monster.pos) - ${v}monster.pos).length() < ALERT_RADIUS);
+        if ${v}near || ${v}built_near || ${v}monster.hit_by.is_some() {
             ${v}bothered[${v}monster.lair] = true;
         }
     }
@@ -50,11 +67,24 @@ cat << EOF
         // its foe, if it's still there and still worth fighting: a monster's
         // in its MONSTER_SIGHT, a warrior's in its owner's sight
         let ${v}keep = ${v}unit.foe.and_then(|id| ${v}snap.iter().find(|other| other.0 == id)).is_some_and(|other| {
-            let ${v}seen = ${v}snap.iter().any(|mine| mine.1 == ${v}unit.owner && (mine.3 - other.3).length() <= SIGHT_RANGE);
+            let ${v}seen = ${v}snap.iter().any(|mine| mine.1 == ${v}unit.owner && (mine.3 - other.3).length() <= SIGHT_RANGE)
+                || ${v}sites.iter().any(|(_, owner, rect)| *owner == ${v}unit.owner && (${v}nearest(rect, other.3) - other.3).length() <= SIGHT_RANGE);
             if ${v}monster { (other.3 - ${v}unit.pos).length() <= MONSTER_SIGHT } else { ${v}seen }
         });
-        if !${v}keep || !(${v}monster || ${v}warrior) {
+        // a monster's building foe, still standing and in sight
+        let ${v}keep_site = ${v}monster
+            && ${v}unit.foe.and_then(|id| ${v}sites.iter().find(|site| site.0 == id)).is_some_and(|site| {
+                (${v}nearest(&site.2, ${v}unit.pos) - ${v}unit.pos).length() <= MONSTER_SIGHT
+            });
+        if !(${v}keep || ${v}keep_site) || !(${v}monster || ${v}warrior) {
             ${v}unit.foe = None;
+        }
+        // a pawn or warrior that hits a monster fighting a building takes
+        // the building's place
+        let ${v}hitter = ${v}unit.hit_by.filter(|id| ${v}snap.iter().any(|other| other.0 == *id && other.1 != MONSTERS));
+        if let (true, Some(${v}hitter)) = (${v}keep_site, ${v}hitter) {
+            ${v}unit.foe = Some(${v}hitter);
+            ${v}unit.chase_at = vec2(f32::MAX, f32::MAX);
         }
         if ${v}warrior && ${v}unit.marching && ${v}unit.path.is_empty() && (${v}unit.target - ${v}unit.pos).length() < 1.0 {
             ${v}unit.marching = false;
@@ -74,6 +104,23 @@ cat << EOF
                     ${v}best = ${v}dist;
                     ${v}unit.foe = Some(*${v}id);
                 }
+            }
+            // no one to fight: the building that shot it, else the nearest
+            let ${v}shooter = ${v}unit.hit_by.filter(|id| {
+                ${v}sites.iter().any(|site| site.0 == *id && (${v}nearest(&site.2, ${v}unit.pos) - ${v}unit.pos).length() <= MONSTER_SIGHT)
+            });
+            let mut ${v}best = MONSTER_SIGHT;
+            let mut ${v}near_site: Option<u32> = None;
+            for (${v}id, ${v}owner, ${v}rect) in ${v}sites.iter() {
+                let ${v}dist = (${v}nearest(${v}rect, ${v}unit.pos) - ${v}unit.pos).length();
+                if *${v}owner != MONSTERS && ${v}dist <= ${v}best {
+                    ${v}best = ${v}dist;
+                    ${v}near_site = Some(*${v}id);
+                }
+            }
+            if let (None, Some(${v}site)) = (${v}unit.foe, ${v}shooter.or(${v}near_site)) {
+                ${v}unit.foe = Some(${v}site);
+                ${v}unit.chase_at = vec2(f32::MAX, f32::MAX);
             }
         }
         let ${v}homeless = ${v}monster && ${v}unit.foe.is_none() && (${v}unit.post - ${v}unit.pos).length() > 2.0 * UNIT_RADIUS;
@@ -113,7 +160,14 @@ cat << EOF
         }
         // into reach, or striking
         ${v}unit.striking = false;
-        if let Some(${v}foe_pos) = ${v}unit.foe.and_then(|id| ${v}snap.iter().find(|other| other.0 == id)).map(|other| other.3) {
+        let ${v}foe_at = ${v}unit.foe.and_then(|id| {
+            ${v}snap
+                .iter()
+                .find(|other| other.0 == id)
+                .map(|other| other.3)
+                .or_else(|| ${v}sites.iter().find(|site| site.0 == id).map(|site| ${v}nearest(&site.2, ${v}unit.pos)))
+        });
+        if let Some(${v}foe_pos) = ${v}foe_at {
             if (${v}foe_pos - ${v}unit.pos).length() <= ${v}info.reach {
                 ${v}unit.striking = true;
                 ${v}unit.target = ${v}unit.pos;

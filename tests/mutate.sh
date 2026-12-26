@@ -112,7 +112,7 @@ RN_SLOW=(build_a_hall_train_a_pawn_and_move_both_to_a_scrolled_view the_maps_riv
 tests_for() {
     case "$1" in
         src/apply-command.sh | src/update-buildings.sh | src/world-reset.sh | \
-            src/world-checksum.sh | src/apply-path.sh | src/update-objectives.sh | src/net-recv.sh | \
+            src/world-checksum.sh | src/apply-path.sh | src/leave-blocked.sh | src/update-objectives.sh | src/net-recv.sh | \
             src/net-turn-msg.sh | src/update-villagers.sh) echo lockstep ;;
         src/can-place.sh | src/rival-orders.sh) echo lockstep ;;
         src/separate-units.sh | src/block-enemies.sh) echo units ;;
@@ -146,7 +146,7 @@ for snippet in hud-layout update-hud update-placement update-select update-order
     can-place unit-sheet rival-orders count-stats update-stats draw-stats separate-units \
     block-enemies mp-menu-buttons code-buttons notice-buttons press-button update-code match-url \
     join-reply draw-menu-buttons draw-code draw-notice update-fights strike outcome end-buttons \
-    draw-outcome placing-scroll shoot fly draw-projectiles draw-damage; do
+    draw-outcome placing-scroll shoot fly draw-projectiles draw-damage leave-blocked; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
 mutant missing "orc websockets not wired in" "orc-env.sh build-web.sh src/main.sh" '/ORC_WS/d'
@@ -234,7 +234,7 @@ mutant bug "a left click on the minimap doesn't center the view" src/update-mini
 mutant bug "a box drag over the minimap moves the view" src/update-minimap-view.sh \
     's/ && \${!drag_start}\.is_none()//'
 mutant bug "the view snaps back to walking units off screen" src/update-scroll.sh \
-    's/ && \${v}visible {/ {/'
+    '/^ *\&\& \${v}on_screen\.[xy] [<>]= /d'
 mutant bug "placing never scrolls" src/placing-scroll.sh \
     's/if \${!placing}\.is_some() \&\& \${v}in_band {/if false {/'
 mutant bug "the edge scrolls when not placing" src/placing-scroll.sh \
@@ -246,7 +246,7 @@ mutant bug "the band reaches up the map" src/placing-scroll.sh \
 mutant bug "the view scrolls past the world's bottom" src/update-scroll.sh \
     's/(WORLD_H - \${v}map_h)\.max(0\.0)/WORLD_H/'
 mutant bug "the view follows units that aren't selected" src/update-scroll.sh \
-    's/ \&\& \${v}unit\.selected \&\& / \&\& /'
+    '/^ *\&\& unit\.selected$/d'
 mutant bug "right-click orders no units" src/update-orders.sh \
     's/units: \${v}ids,/units: vec![],/'
 
@@ -273,8 +273,6 @@ mutant bug "units never move" src/update-units.sh \
     '/\${v}unit\.pos = \${v}try;/d'
 mutant bug "units overshoot instead of stopping at their target" src/update-units.sh \
     '/\${v}unit\.pos = \${v}next;/d'
-mutant bug "the view doesn't scroll right" src/update-scroll.sh \
-    '/\${!view}\.x = \${v}unit\.pos\.x - (\${v}map_w - SCROLL_MARGIN);/d' all
 mutant bug "the spawn spots change from game to game on the same seed" src/world-reset.sh \
     's/let mut \${v}rng: u64 = \${!seed} as u64;/let mut ${v}rng: u64 = ${!seed} as u64 ^ (Box::into_raw(Box::new(0u8)) as u64);/'
 mutant bug "spawn spots aren't shuffled" src/world-reset.sh \
@@ -860,6 +858,32 @@ mutant bug "a hall can go on trees" src/can-place.sh \
     's/ \&\& !\${v}on_trees \&\& / \&\& /' lockstep
 mutant bug "a hall can go on a unit" src/can-place.sh \
     's/ \&\& !\${v}on_unit \&\& / \&\& /' lockstep
+mutant bug "a builder blocks its own site" src/can-place.sh \
+    's/!\${v}builder \&\& \${v}ucx/${v}ucx/'
+mutant bug "a hall can go on anyone" src/can-place.sh \
+    's/let \${v}builder = .*;/let ${v}builder = true;/'
+mutant bug "a rival's pawn can be named to build" src/can-place.sh \
+    's/let \${v}builder = unit\.owner == \${!player} \&\& /let ${v}builder = /'
+mutant bug "the view never centers" src/update-scroll.sh \
+    '/\${!following} = true;/d'
+mutant bug "the view follows from anywhere on screen" src/update-scroll.sh \
+    's/if \${v}in_band {/if true {/'
+mutant bug "the view keeps following after they arrive" src/update-scroll.sh \
+    '/\${!following} = false;/d'
+mutant bug "the view centers on one of a group" src/update-scroll.sh \
+    's/let \${v}middle = .*/let ${v}middle = ${v}followed[0].0;/'
+mutant bug "the view jumps instead of gliding" src/update-scroll.sh \
+    's/(FOLLOW_EASE \* \${!delta_t})\.min(1\.0)/1.0/'
+mutant bug "the view lags behind its group" src/update-scroll.sh \
+    's/\${v}walking \* \${!delta_t} + //'
+mutant bug "the view stays pushed in after full screen" src/update-scroll.sh \
+    '/^ *\${!view} = \${!view_aim};$/d'
+mutant bug "a resized window keeps its corner" src/update-scroll.sh \
+    '/\${!view_aim} += /d'
+mutant bug "the view undoes the minimap" src/update-scroll.sh \
+    '/^ *\${!view_aim} = \${!view};$/d'
+mutant bug "following leaves the aim behind" src/update-scroll.sh \
+    '/\${!view_aim} = \${!view}\.clamp(/d'
 mutant bug "a hall can hang off the world's edge" src/can-place.sh \
     's/^    \${!ok} = \${v}in_world \&\& /    ${!ok} = /' lockstep
 mutant bug "a Move doesn't ask for a path" src/apply-command.sh \
@@ -874,6 +898,10 @@ mutant bug "straightened paths cut through blocked cells" src/apply-path.sh \
     's/ && !\${!grid}\.blocked\[\${v}cy as usize \* \${!grid}\.w + \${v}cx as usize\]//'
 mutant bug "a target in the trees isn't moved out" src/apply-path.sh \
     '/\${!unit}\.target = \${v}points\.last()/d'
+mutant bug "a unit deep under a hall can't get out" src/leave-blocked.sh \
+    '/\${!start} = \${v}cell;/d'
+mutant bug "a unit walks out of a hall to the far side" src/leave-blocked.sh \
+    's/if !\${!grid}\.blocked\[\${v}i\] \&\& (\${v}d, \${v}i) < \${v}best {/if !${!grid}.blocked[${v}i] \&\& ${v}best.0 == usize::MAX {/'
 mutant bug "units ignore their waypoints" src/update-units.sh \
     's/let \${v}next = \${v}unit\.path\.first()\.copied()\.unwrap_or(\${v}unit\.target);/let ${v}next = ${v}unit.target;/'
 mutant bug "the checksum ignores paths" src/world-checksum.sh \

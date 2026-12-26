@@ -30,6 +30,7 @@ export ${v}canapply_Player=player
 export ${v}canapply_Units=world.units
 export ${v}canapply_Buildings=world.buildings
 export ${v}canapply_Grid=world.grid
+export ${v}canapply_Builders=site_builders
 export ${v}canapply_Ok=placeable
 export ${v}apply_Command=cmd
 export ${v}apply_SitePos=site_pos
@@ -65,6 +66,8 @@ export ${v}applypath_Unit=world.units[unit_i]
 export ${v}applypath_Cells=path_cells
 export ${v}applypath_Found=path_found
 export ${v}applypath_Grid=${v}enemies_Blocked
+export ${v}unblock_Grid=${v}enemies_Blocked
+export ${v}unblock_Start=path_start
 export ${v}units_Units=world.units
 export ${v}units_DeltaT=TICK_SECS
 export ${v}units_Grid=world.grid
@@ -220,7 +223,7 @@ fn run_turns_with_rival(
                 for cmd in turn_cmds[player].iter() {
                     let mut site_pos = Vec2::ZERO;
                     let mut placeable = false;
-                    if let Command::PlaceBuilding { kind: site_kind, x, y, .. } = cmd {
+                    if let Command::PlaceBuilding { kind: site_kind, x, y, pawns: site_builders } = cmd {
                         site_pos = vec2((*x).clamp(0, WORLD_W as i32) as f32, (*y).clamp(0, WORLD_H as i32) as f32);
                         ` ./can-place.sh ${v}canapply_ `
                     }
@@ -233,8 +236,9 @@ fn run_turns_with_rival(
                 ` ./block-enemies.sh ${v}enemies_ `
                     let unit_pos = world.units[unit_i].pos;
                     let unit_target = world.units[unit_i].target;
-                    let path_start = ((unit_pos.x / CELL) as usize, (unit_pos.y / CELL) as usize);
+                    let mut path_start = ((unit_pos.x / CELL) as usize, (unit_pos.y / CELL) as usize);
                     let path_goal = ((unit_target.x / CELL) as usize, (unit_target.y / CELL) as usize);
+                    ` ./leave-blocked.sh ${v}unblock_ `
                     ` ${ORC_PATHFINDING}/snippets/find-path.sh ${v}path_ `
                     ` ./apply-path.sh ${v}applypath_ `
                 }
@@ -2190,20 +2194,67 @@ fn a_new_hall_in_the_way_reroutes_walking_units() {
     assert_eq!(world.units[0].pos, vec2(2000.0, 1200.0), "the pawn didn't get around the new hall");
 }
 
+// not on trees, nor on a unit other than its builders: here a second pawn,
+// and one of the rival's, neither of them sent to build it
 #[test]
 fn a_hall_isnt_built_on_trees_or_on_a_unit() {
     let mut world = rival_hall_world(5);
-    let pawn = world.units[0].pos;
+    let other = vec2(1400.0, 1700.0);
+    world.units.push(Unit { id: world.next_id, owner: 0, pos: other, target: other, ..NEW_PAWN });
+    world.next_id += 1;
+    let rivals = vec2(2200.0, 1700.0);
+    let rival_id = world.next_id;
+    world.units.push(Unit { id: rival_id, owner: 1, pos: rivals, target: rivals, ..NEW_PAWN });
+    world.next_id += 1;
     let mut confirmed = BTreeMap::new();
     confirmed.insert(0, [vec![
         // in the trees along the top edge
         place(1600, 150, &[0]),
-        // on the pawn
-        place(pawn.x as i32, pawn.y as i32 + 20, &[0]),
+        // on the second pawn, built by the first
+        place(other.x as i32, other.y as i32 + 20, &[0]),
+        // on the rival's pawn (the rival's own pawn can't build it)
+        place(rivals.x as i32, rivals.y as i32 + 20, &[0, rival_id]),
     ], vec![]]);
     run_turns(&mut world, confirmed, 1);
     assert!(world.buildings.iter().all(|building| building.owner != 0), "a hall was built on trees or a unit");
     assert_eq!(world.gold[0], START_GOLD);
+}
+
+// a hall can go right where its builder stands: the pawn walks out of the
+// footprint and builds it
+#[test]
+fn a_hall_goes_on_the_pawn_building_it() {
+    let mut world = rival_hall_world(5);
+    let pawn = world.units[0].pos;
+    run_turns(&mut world, orders(vec![place(pawn.x as i32, pawn.y as i32 + 20, &[0])]), 1);
+    let hall = world.buildings.iter().find(|building| building.owner == 0).expect("the hall wasn't placed on its builder");
+    assert_eq!(world.gold[0], START_GOLD - HALL_COST);
+    let (hall, id) = (footprint(hall), hall.id);
+    assert!(hall.contains(pawn), "the pawn didn't start under the hall");
+    run_turns(&mut world, BTreeMap::new(), 20);
+    assert!(!hall.contains(world.units[0].pos), "the pawn stayed under its hall at {:?}", world.units[0].pos);
+    run_turns(&mut world, BTreeMap::new(), HALL_BUILD_TICKS / TICKS_PER_TURN + 1);
+    let built = world.buildings.iter().find(|building| building.id == id).unwrap().built;
+    assert_eq!(built, HALL_BUILD_TICKS, "the pawn didn't build its hall");
+}
+
+// a hall put up with its pawn deep under it (no open cell next to it): the
+// pawn walks out and builds it from outside
+#[test]
+fn a_pawn_deep_under_its_hall_walks_out() {
+    let mut world = rival_hall_world(5);
+    let pawn = world.units[0].pos;
+    run_turns(&mut world, orders(vec![place(pawn.x as i32, pawn.y as i32 + 60, &[0])]), 1);
+    let hall = world.buildings.iter().find(|building| building.owner == 0).expect("the hall wasn't placed on its builder");
+    let (rect, id) = (footprint(hall), hall.id);
+    assert!(blocked_at(&world, pawn + vec2(0.0, CELL)), "the pawn should be deep under the hall");
+    run_turns(&mut world, BTreeMap::new(), 20);
+    assert!(!rect.contains(world.units[0].pos), "the pawn stayed under its hall at {:?}", world.units[0].pos);
+    assert!(!blocked_at(&world, world.units[0].pos), "the pawn is on a blocked cell at {:?}", world.units[0].pos);
+    run_turns(&mut world, BTreeMap::new(), HALL_BUILD_TICKS / TICKS_PER_TURN + 10);
+    let built = world.buildings.iter().find(|building| building.id == id).unwrap().built;
+    assert_eq!(built, HALL_BUILD_TICKS, "the pawn didn't build its hall");
+    assert!(!rect.contains(world.units[0].pos), "the pawn built from under its hall");
 }
 
 #[test]

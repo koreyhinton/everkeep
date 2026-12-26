@@ -29,6 +29,7 @@ cat << EOF
     ${!world}.monsters_killed = [0; 2];
     ${!world}.moving = false;
     ${!world}.attacking = false;
+    ${!world}.following = false;
     ${!world}.stats_open = false;
     ${!world}.outcome_seen = false;
     ${!world}.explored = vec![false; FOG_W * FOG_H];
@@ -120,5 +121,8 @@ cat << EOF
     let ${v}area = vec2(screen_width(), screen_height() - HUD_H);
     ${!world}.view = (${v}mine.unwrap_or(Vec2::ZERO) - ${v}area / 2.0)
         .clamp(Vec2::ZERO, (vec2(WORLD_W, WORLD_H) - ${v}area).max(Vec2::ZERO));
+    // (the size it's set for, so update-scroll.sh doesn't shift it for a
+    // window resized since the last game)
+    ${!world}.view_size = ${v}area;
 
 EOF

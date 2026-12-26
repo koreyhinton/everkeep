@@ -288,6 +288,15 @@ export ${v}drawhud_Placing=world.placing
 export ${v}drawhud_Moving=world.moving
 export ${v}drawhud_Attacking=world.attacking
 export ${v}drawhud_Me=world.me
+export ${v}drawhud_Upkeep=${v}nightstate_Upkeep
+export ${v}nightstate_Ticks=world.ticks
+export ${v}nightstate_Greed=world.greed
+export ${v}nightstate_Units=world.units
+export ${v}nightstate_Me=world.me
+export ${v}drawnight_Darkness=${v}nightstate_Darkness
+export ${v}mix_Mix=music_mix
+export ${v}mix_Night=${v}nightstate_Night
+export ${v}mix_DeltaT=t
 export ${v}drawhud_HudButtons=hud_buttons
 export ${v}quests_Objectives=world.objectives[world.me]
 export ${v}quests_MapName=DEFAULT_MAP.name
@@ -325,7 +334,7 @@ cat << EOF
 
     use macroquad::experimental::coroutines::{start_coroutine, Coroutine};
     use macroquad::Error;
-    use macroquad::audio::{load_sound, play_sound, stop_sound, PlaySoundParams, Sound};
+    use macroquad::audio::{load_sound, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
     use macroquad::ui::{hash, root_ui, widgets::Window, Skin};
     use macroquad::prelude::*;
     use std::collections::BTreeMap;
@@ -378,7 +387,7 @@ cat << EOF
         paper_texture: Texture2D,
         tree_textures: [Texture2D; 4],
         grass_texture: Texture2D,
-        music: [Option<Sound>; 2], // [the story's, the battle's], each if its file is in assets/
+        music: [Option<Sound>; 3], // [the story's, the battle's, the night's], each if its file is in assets/
         ui_skin: Skin,
     }
 
@@ -393,7 +402,7 @@ cat << EOF
         paper_co: Coroutine<Result<Texture2D, Error>>,
         grass_co: Coroutine<Result<Texture2D, Error>>,
         tree_cos: [Coroutine<Result<Texture2D, Error>>; 4],
-        music_cos: [Coroutine<Result<Sound, Error>>; 2],
+        music_cos: [Coroutine<Result<Sound, Error>>; 3],
     }
 
     #[macroquad::main("EverKeep")]
@@ -461,7 +470,8 @@ cat << EOF
         root_ui().push_skin(&resources.ui_skin);
         let window_size = vec2(370.0, 360.0);
         let mut music_playing: Option<usize> = None; // which of resources.music is looping
-        let music_volumes = [0.5, 0.3]; // [the story's, the battle's]: the battle's is louder, so it's turned down
+        let music_volumes = [0.5, 0.3, 0.5]; // [the story's, the battle's, the night's]: the battle's is louder, so it's turned down
+        let mut music_mix: f32 = 0.0; // the battle's music (0) crossfaded with the night's (1)
 
         loop {
             let t = get_frame_time();
@@ -902,9 +912,15 @@ cat << EOF
                 _ => {}
             }
 
+            // Local: how the night looks and what the HUD says about it,
+            // from sim state (the darkness, whether it's night, and this
+            // player's Lean or Gluttonous with its countdown)
+            ` ./night-state.sh ${v}nightstate_ `
+
             // Local: the story's music on the menus and under the king's
             // message, then the battle's once it's closed (or, with a code to
-            // enter, once it's accepted), each looping
+            // enter, once it's accepted), each looping. In a game the night's
+            // loops with the battle's, crossfaded in at dusk and out at dawn.
             let on_menus = matches!(
                 game_state,
                 GameState::MainMenu | GameState::Multiplayer | GameState::Briefing | GameState::EnterCode
@@ -915,10 +931,26 @@ cat << EOF
                 if let Some(music) = music_playing.and_then(|i| resources.music[i].as_ref()) {
                     stop_sound(music);
                 }
+                if let (Some(1), Some(night_music)) = (music_playing, &resources.music[2]) {
+                    stop_sound(night_music);
+                }
                 if let Some(music) = &resources.music[music_wanted] {
                     play_sound(music, PlaySoundParams { looped: true, volume: music_volumes[music_wanted] });
                 }
+                if let (1, Some(night_music)) = (music_wanted, &resources.music[2]) {
+                    play_sound(night_music, PlaySoundParams { looped: true, volume: 0.0 });
+                }
+                music_mix = 0.0;
                 music_playing = Some(music_wanted);
+            }
+            if music_playing == Some(1) {
+                ` ./music-mix.sh ${v}mix_ `
+                if let Some(music) = &resources.music[1] {
+                    set_sound_volume(music, music_volumes[1] * (1.0 - music_mix));
+                }
+                if let Some(night_music) = &resources.music[2] {
+                    set_sound_volume(night_music, music_volumes[2] * music_mix);
+                }
             }
 
             // Draw
@@ -951,6 +983,7 @@ cat << EOF
                     ` ./draw-damage.sh ${v}damage_ `
                     ` ./draw-projectiles.sh ${v}shots_ `
                     ` ./draw-fog.sh ${v}fogdraw_ `
+                    ` ./draw-night.sh ${v}drawnight_ `
                     ` ./draw-placement.sh ${v}ghost_ `
                     ` ./draw-drag-box.sh ${v}dragbox_ `
                     ` ./draw-hud.sh ${v}drawhud_ `

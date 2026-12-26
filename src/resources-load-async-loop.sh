@@ -65,10 +65,11 @@ cat << EOF
             start_coroutine(load_texture("Terrain/Resources/Wood/Trees/Tree3.png")),
             start_coroutine(load_texture("Terrain/Resources/Wood/Trees/Tree4.png")),
         ],
-        // the story's music, then the battle's
+        // the story's music, the battle's, then the night's
         music_cos: [
             start_coroutine(load_sound("Music/Crusade.ogg")),
             start_coroutine(load_sound("Music/Epic_Battle.ogg")),
+            start_coroutine(load_sound("Music/Dark_Fantasy.ogg")),
         ],
     };
 
@@ -171,6 +172,7 @@ cat << EOF
         music: [
             ${v}ResCo.music_cos[0].retrieve().unwrap().ok(),
             ${v}ResCo.music_cos[1].retrieve().unwrap().ok(),
+            ${v}ResCo.music_cos[2].retrieve().unwrap().ok(),
         ],
         ui_skin: Skin {
             window_style: ${v}window_style,

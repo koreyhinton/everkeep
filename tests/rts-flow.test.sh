@@ -86,9 +86,12 @@
 #                        pixels, at least 2.0 thick.
 #   draw-drag-box.sh     DragStart: the drag box, outlined like the minimap's
 #                        view.
-#   draw-hud.sh          Units Buildings Gold Placing Me HudButtons:
+#   draw-hud.sh          Units Buildings Gold Placing Me HudButtons Upkeep:
 #                        "Gold: <n>", the buttons (clicking a label's text hits
 #                        its button) and the selection.
+#   night-state.sh       Ticks Greed Units Me -> Darkness Night Upkeep: the
+#                        night's look and the HUD's Lean or Gluttonous.
+#   draw-night.sh        Darkness: the night's tint over the map area.
 #   draw-raid-warning.sh Raided Ticks Me: the banner while a raid has just
 #                        come, for this player or the other.
 #   draw-objectives.sh   Objectives MapName FinalObjective Open QuestsToggle:
@@ -294,6 +297,12 @@ export ${v}drawhud_Moving=world.moving
 export ${v}drawhud_Attacking=world.attacking
 export ${v}drawhud_Me=world.me
 export ${v}drawhud_HudButtons=hud_buttons
+export ${v}drawhud_Upkeep=${v}nightstate_Upkeep
+export ${v}nightstate_Ticks=world.ticks
+export ${v}nightstate_Greed=world.greed
+export ${v}nightstate_Units=world.units
+export ${v}nightstate_Me=world.me
+export ${v}drawnight_Darkness=${v}nightstate_Darkness
 export ${v}dragbox_DragStart=world.drag_start
 export ${v}quests_Objectives=world.objectives[world.me]
 export ${v}quests_MapName=DEFAULT_MAP.name
@@ -688,6 +697,10 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     ` ./draw-world.sh ${v}world_ `
     PHASE.with(|phase| *phase.borrow_mut() = "fog");
     ` ./draw-fog.sh ${v}fogdraw_ `
+    // as main.sh: the night's look and the HUD's word on it, from sim state
+    ` ./night-state.sh ${v}nightstate_ `
+    PHASE.with(|phase| *phase.borrow_mut() = "night");
+    ` ./draw-night.sh ${v}drawnight_ `
     PHASE.with(|phase| *phase.borrow_mut() = "placement");
     ` ./draw-placement.sh ${v}ghost_ `
     PHASE.with(|phase| *phase.borrow_mut() = "dragbox");

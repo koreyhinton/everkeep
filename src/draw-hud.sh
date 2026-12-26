@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units Buildings Gold Placing Moving Attacking Me HudButtons
+. ${NSMAP}/bind ${v} Units Buildings Gold Placing Moving Attacking Me HudButtons Upkeep
 
 cat << EOF
 
@@ -69,6 +69,21 @@ cat << EOF
     if !${v}hint.is_empty() {
         let ${v}hint_size = (20.0 * ${v}room / measure_text(${v}hint, None, 20, 1.0).width).min(20.0);
         draw_text(${v}hint, ${v}left, ${v}top + 96.0, ${v}hint_size, LIGHTGRAY);
+    }
+    // the night's state and countdown (night-state.sh): green when Lean,
+    // red when Gluttonous. After the gold, shrunk to fit what's left of its
+    // line; on a screen too narrow for that (under HUD_UPKEEP_MIN), on the
+    // hint's line instead, unless a hint is showing there.
+    if let Some((${v}greedy, ${v}upkeep_text)) = ${!upkeep}.as_ref() {
+        let ${v}upkeep_color = if *${v}greedy { Color::from_rgba(255, 110, 90, 255) } else { Color::from_rgba(130, 220, 120, 255) };
+        let ${v}upkeep_left = ${v}left + measure_text(&${v}gold_text, None, ${v}gold_size as u16, 1.0).width + 24.0;
+        let ${v}upkeep_size = (24.0 * (${v}right - ${v}upkeep_left) / measure_text(${v}upkeep_text, None, 24, 1.0).width).min(24.0);
+        if ${v}upkeep_size >= HUD_UPKEEP_MIN {
+            draw_text(${v}upkeep_text.as_str(), ${v}upkeep_left, ${v}top + 34.0, ${v}upkeep_size, ${v}upkeep_color);
+        } else if ${v}hint.is_empty() {
+            let ${v}low_size = (20.0 * ${v}room / measure_text(${v}upkeep_text, None, 20, 1.0).width).min(20.0);
+            draw_text(${v}upkeep_text.as_str(), ${v}left, ${v}top + 96.0, ${v}low_size, ${v}upkeep_color);
+        }
     }
 
     // the buttons, from hud-buttons.sh; greyed out when disabled. A label

@@ -36,6 +36,7 @@ export ${v}drawhud_Moving=world.moving
 export ${v}drawhud_Attacking=world.attacking
 export ${v}drawhud_Me=world.me
 export ${v}drawhud_HudButtons=hud_buttons
+export ${v}drawhud_Upkeep=upkeep
 export ${v}quests_Objectives=world.objectives[world.me]
 export ${v}quests_MapName=DEFAULT_MAP.name
 export ${v}quests_FinalObjective=DEFAULT_MAP.final_objective
@@ -143,6 +144,8 @@ fn overlays(world: &World, size: (f32, f32)) -> Frame {
     ` ./hud-buttons.sh ${v}hbtn_ `
     let stats = [Stats { villagers: 12, houses: 3, monsters_killed: 0, city_value: 98765 }; 2];
     PART.with(|part| *part.borrow_mut() = "hud");
+    // the longest the night's state gets
+    let upkeep = Some((true, "Gluttonous · dawn in 3:59".to_string()));
     ` ./draw-hud.sh ${v}drawhud_ `
     PART.with(|part| *part.borrow_mut() = "objectives");
     ` ./draw-objectives.sh ${v}quests_ `
@@ -283,6 +286,23 @@ fn the_hud_fits_a_phone_with_a_pawn_and_a_warrior_selected() {
         let frame = overlays(&world, size);
         assert_eq!(frame.buttons.len(), 2, "a pawn and a warrior should show Move and Attack");
         assert_hud_fits(&frame, size, "a pawn and a warrior");
+    }
+}
+// on a phone the night's state doesn't fit after the gold, so it goes on
+// the hint's line, readable and clear of the buttons; a hint (Move pressed)
+// takes that line from it
+#[test]
+fn the_nights_state_fits_a_phone() {
+    for size in PHONES {
+        let mut world = World { units: vec![pawn()], buildings: vec![hall()], ..NEW_WORLD };
+        let frame = overlays(&world, size);
+        assert_hud_fits(&frame, size, "the night's state");
+        let state = frame.draws.iter().find(|draw| draw.part == "hud" && draw.text.starts_with("Gluttonous")).expect("the night's state isn't shown on a phone");
+        assert!(state.rect.bottom() > size.1 - HUD_H + 70.0, "the night's state isn't on the hint's line at {size:?}");
+        world.moving = true;
+        let frame = overlays(&world, size);
+        assert!(frame.draws.iter().any(|draw| draw.text == "Click where to move"));
+        assert!(!frame.draws.iter().any(|draw| draw.text.starts_with("Gluttonous")), "the night's state and a hint share a line at {size:?}");
     }
 }
 EOF

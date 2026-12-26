@@ -82,6 +82,17 @@ cat << 'EOF'
     const RAID_GREED: u32 = 3;
     // how long a raid's warning shows (draw-raid-warning.sh, draw-minimap.sh)
     const RAID_WARNING_TICKS: u32 = 5 * 60;
+    // the view darkens over this long before a night, and lightens over
+    // this long after it (night-state.sh, draw-night.sh), to NIGHT_TINT
+    // over the map area at its darkest
+    const NIGHT_FADE_TICKS: u32 = 20 * 60;
+    const NIGHT_TINT: Color = Color::new(0.03, 0.05, 0.2, 0.45);
+    // the music crossfades between the battle's and the night's over this
+    // long at dusk and dawn (music-mix.sh)
+    const MUSIC_FADE_SECS: f32 = 3.0;
+    // the smallest the night's state is drawn after the gold in the HUD;
+    // on a screen with less room, it goes on the hint's line (draw-hud.sh)
+    const HUD_UPKEEP_MIN: f32 = 16.0;
 
     // a monsters' camp: what's in it, by how far from its middle
     struct Lair {

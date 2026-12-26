@@ -117,6 +117,7 @@ tests_for() {
         src/can-place.sh | src/rival-orders.sh) echo lockstep ;;
         src/separate-units.sh | src/block-enemies.sh) echo units ;;
         src/update-raids.sh) echo raids ;;
+        src/night-state.sh | src/draw-night.sh | src/music-mix.sh) echo nights ;;
         src/update-units.sh) echo lockstep units ;;
         src/count-stats.sh | src/update-stats.sh) echo stats ;;
         src/draw-stats.sh) echo stats phone ;;
@@ -147,12 +148,67 @@ for snippet in hud-layout update-hud update-placement update-select update-order
     can-place unit-sheet rival-orders count-stats update-stats draw-stats separate-units \
     block-enemies mp-menu-buttons code-buttons notice-buttons press-button update-code match-url \
     join-reply draw-menu-buttons draw-code draw-notice update-fights strike outcome end-buttons \
-    draw-outcome placing-scroll shoot fly draw-projectiles draw-damage leave-blocked update-raids draw-raid-warning; do
+    draw-outcome placing-scroll shoot fly draw-projectiles draw-damage leave-blocked update-raids draw-raid-warning \
+    night-state draw-night music-mix; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
 mutant missing "winters-edge.sh not written" src/maps/winters-edge.sh \
     "/^cat << 'EOF'\$/,/^EOF\$/d" preamble
 mutant missing "orc websockets not wired in" "orc-env.sh build-web.sh src/main.sh" '/ORC_WS/d'
+
+# ---- nights (night-state.sh, draw-night.sh, music-mix.sh, the HUD's line) ----
+mutant bug "night isn't fully dark" src/night-state.sh \
+    's/^            1\.0$/            0.5/'
+mutant bug "the night falls all at once" src/night-state.sh \
+    's/} else if \${v}now < \${v}dark.from && .* <= NIGHT_FADE_TICKS {/} else if false {/'
+mutant bug "the night lifts all at once at dawn" src/night-state.sh \
+    's/} else if \${v}now >= \${v}dark.to && .* < NIGHT_FADE_TICKS {/} else if false {/'
+mutant bug "it's never night for the music" src/night-state.sh \
+    's/\${!night} = true;/${!night} = false;/'
+mutant bug "Gluttonous at night at the lure" src/night-state.sh \
+    's/\${!greed}\[\${!me}\] > \${v}dark.lure/${!greed}[${!me}] >= ${v}dark.lure/'
+mutant bug "Gluttonous by day at the lure" src/night-state.sh \
+    's/\${v}villagers > \${v}dark.lure/${v}villagers >= ${v}dark.lure/'
+mutant bug "at night it reads villagers now, not greed" src/night-state.sh \
+    's/let \${v}greedy = \${!greed}\[\${!me}\] > /let ${v}greedy = ${!units}.iter().filter(|unit| unit.owner == ${!me} \&\& unit.kind == UnitKind::Villager).count() as u32 > /'
+mutant bug "at night it reads the other player's greed" src/night-state.sh \
+    's/\${!greed}\[\${!me}\] > /${!greed}[1 - ${!me}] > /'
+mutant bug "by day it reads greed" src/night-state.sh \
+    's/let \${v}greedy = \${v}villagers > /let ${v}greedy = ${!greed}[${!me}] > /'
+mutant bug "by day every player's villagers count" src/night-state.sh \
+    's/unit.owner == \${!me} && unit.kind == UnitKind::Villager/unit.kind == UnitKind::Villager/'
+mutant bug "by day it's always the first night's lure" src/night-state.sh \
+    's/let \${v}greedy = \${v}villagers > \${v}dark.lure;/let ${v}greedy = ${v}villagers > NIGHTS[0].lure;/'
+mutant bug "the HUD still shows a state after the last night" src/night-state.sh \
+    's/let mut \${!upkeep}: Option<(bool, String)> = None;/let mut ${!upkeep}: Option<(bool, String)> = Some((false, String::new()));/'
+mutant bug "the countdown rounds down" src/night-state.sh \
+    's/left.div_ceil(60)/left \/ 60/'
+mutant bug "the night's tint covers the HUD" src/draw-night.sh \
+    's/screen_height() - HUD_H,/screen_height(),/'
+mutant bug "the tint is as dark at dusk as at midnight" src/draw-night.sh \
+    's/a: NIGHT_TINT.a \* \${!darkness}/a: NIGHT_TINT.a/'
+mutant bug "a tint by day" src/draw-night.sh \
+    's/if \${!darkness} > 0.0 {/if true {/'
+mutant bug "the music switches at once" src/music-mix.sh \
+    's/let \${v}step = \${!delta_t} \/ MUSIC_FADE_SECS;/let ${v}step = 1.0;/'
+mutant bug "the music fades at half the rate" src/music-mix.sh \
+    's/\${!delta_t} \/ MUSIC_FADE_SECS;/${!delta_t} \/ MUSIC_FADE_SECS \/ 2.0;/'
+mutant bug "the mix goes past the night's music" src/music-mix.sh \
+    's/(\${!mix} + \${v}step).min(\${v}goal)/${!mix} + ${v}step/'
+mutant bug "the mix goes past the battle's music" src/music-mix.sh \
+    's/(\${!mix} - \${v}step).max(\${v}goal)/${!mix} - ${v}step/'
+mutant bug "the night's music never fades out" src/music-mix.sh \
+    's/{ (\${!mix} - \${v}step).max(\${v}goal) }/{ ${!mix} }/'
+mutant bug "Gluttonous is drawn green" src/draw-hud.sh \
+    's/if \*\${v}greedy { Color::from_rgba(255, 110, 90, 255) }/if *${v}greedy { Color::from_rgba(130, 220, 120, 255) }/'
+mutant bug "the night's state never fits after the gold" src/draw-hud.sh \
+    's/if \${v}upkeep_size >= HUD_UPKEEP_MIN {/if false {/'
+mutant bug "on a phone the night's state is squeezed after the gold" src/draw-hud.sh \
+    's/if \${v}upkeep_size >= HUD_UPKEEP_MIN {/if true {/'
+mutant bug "the night's state shares a line with a hint" src/draw-hud.sh \
+    's/} else if \${v}hint.is_empty() {/} else {/'
+mutant bug "the night's state is drawn over the gold" src/draw-hud.sh \
+    's/1\.0).width + 24\.0;/1.0).width * 0.0;/'
 
 # ---- raids (update-raids.sh, the raiders in update-fights.sh, the warning) ----
 mutant bug "a raid comes at the lure" src/update-raids.sh \

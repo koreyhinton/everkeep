@@ -68,6 +68,8 @@ cat << EOF
             ${v}unit.heading.unwrap_or_default().x.to_bits(),
             ${v}unit.heading.unwrap_or_default().y.to_bits(),
             ${v}unit.raiding.map_or(u32::MAX, |target| target as u32),
+            ${v}unit.winding,
+            ${v}unit.boss as u32,
         ]);
         for ${v}point in ${v}unit.path.iter() {
             ${v}words.extend([${v}point.x.to_bits(), ${v}point.y.to_bits()]);

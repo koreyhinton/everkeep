@@ -14,15 +14,38 @@ cat << EOF
     // missile) throws instead: its missile goes in Projectiles, to hit when
     // it lands (fly.sh). A monster's foe can be a building, struck the same
     // way when its footprint is in reach: it takes the damage (and is
-    // destroyed in update-buildings.sh). Then the dead (wounds up to their
+    // destroyed in update-buildings.sh). A kind with a big hit (its
+    // UNIT_INFO windup) winds up first (winding, counting down) and the blow
+    // lands when it's done, on its foe if it's still in reach (out of reach,
+    // it's dodged), then its cooldown is its recovery. Where it lands (on
+    // its foe, or at its reach toward it), its splash hits every player
+    // pawn and warrior within it too. Then the dead (wounds up to their
     // max_hp, from blows or from what landed) are gone.
     for ${v}i in 0..${!units}.len() {
         ${!units}[${v}i].cooldown = ${!units}[${v}i].cooldown.saturating_sub(1);
         let ${v}info = &UNIT_INFO[${!units}[${v}i].kind as usize];
         let ${v}foe = ${!units}[${v}i].foe.and_then(|id| ${!units}.iter().position(|unit| unit.id == id));
-        let ${v}ready = ${!units}[${v}i].striking && ${!units}[${v}i].cooldown == 0 && ${v}info.damage > 0;
-        if let Some(${v}j) = ${v}foe.filter(|_| ${v}ready) {
+        // a big hit wound up lands as its winding runs out; a kind without
+        // one strikes as soon as it's ready
+        let ${v}was_winding = ${!units}[${v}i].winding > 0;
+        ${!units}[${v}i].winding = ${!units}[${v}i].winding.saturating_sub(1);
+        let ${v}lands = ${v}was_winding && ${!units}[${v}i].winding == 0;
+        let ${v}ready = ${!units}[${v}i].striking && ${!units}[${v}i].cooldown == 0 && ${v}info.damage > 0 && !${v}was_winding;
+        if ${v}ready && ${v}info.windup > 0 {
+            ${!units}[${v}i].winding = ${v}info.windup;
+        }
+        let ${v}blow = (${v}ready && ${v}info.windup == 0) || ${v}lands;
+        if ${v}lands {
+            ${!units}[${v}i].cooldown = ${v}info.cooldown;
+        }
+        // where a big hit lands, for its splash
+        let mut ${v}splash_at: Option<Vec2> = None;
+        if let Some(${v}j) = ${v}foe.filter(|_| ${v}blow) {
             let ${v}in_reach = (${!units}[${v}j].pos - ${!units}[${v}i].pos).length() <= ${v}info.reach;
+            if ${v}lands {
+                let ${v}toward = (${!units}[${v}j].pos - ${!units}[${v}i].pos).normalize_or_zero() * ${v}info.reach;
+                ${v}splash_at = Some(if ${v}in_reach { ${!units}[${v}j].pos } else { ${!units}[${v}i].pos + ${v}toward });
+            }
             let ${v}max_hp = UNIT_INFO[${!units}[${v}j].kind as usize].max_hp;
             if ${v}in_reach && ${!units}[${v}j].wounds < ${v}max_hp {
                 ${!units}[${v}i].cooldown = ${v}info.cooldown;
@@ -48,13 +71,17 @@ cat << EOF
         }
         // a building it fights
         let ${v}site = ${!units}[${v}i].foe.and_then(|id| ${!buildings}.iter().position(|building| building.id == id));
-        if let Some(${v}k) = ${v}site.filter(|_| ${v}ready) {
+        if let Some(${v}k) = ${v}site.filter(|_| ${v}blow) {
             let ${v}building = &mut ${!buildings}[${v}k];
             let ${v}hitbox = ${v}building.hitbox;
             let ${v}rect = Rect::new(${v}building.pos.x + ${v}hitbox.x, ${v}building.pos.y + ${v}hitbox.y, ${v}hitbox.w, ${v}hitbox.h);
             let ${v}pos = ${!units}[${v}i].pos;
             let ${v}gap = ${v}pos.clamp(vec2(${v}rect.x, ${v}rect.y), vec2(${v}rect.right(), ${v}rect.bottom())) - ${v}pos;
             let ${v}max_hp = BUILDING_INFO[${v}building.kind as usize].max_hp;
+            if ${v}lands {
+                let ${v}toward = ${v}gap.normalize_or_zero() * ${v}gap.length().min(${v}info.reach);
+                ${v}splash_at = Some(${v}pos + ${v}toward);
+            }
             if ${v}gap.length() <= ${v}info.reach && ${v}building.wounds < ${v}max_hp {
                 ${!units}[${v}i].cooldown = ${v}info.cooldown;
                 if let Some(${v}kind) = ${v}info.missile {
@@ -69,6 +96,21 @@ cat << EOF
                     });
                 } else {
                     ${v}building.wounds = (${v}building.wounds + ${v}info.damage).min(${v}max_hp);
+                }
+            }
+        }
+        // the splash: every player's pawn and warrior within it but its foe
+        if let Some(${v}at) = ${v}splash_at.filter(|_| ${v}info.splash > 0.0) {
+            let ${v}striker = ${!units}[${v}i].id;
+            let ${v}struck = ${!units}[${v}i].foe;
+            for ${v}other in ${!units}.iter_mut() {
+                let ${v}caught = matches!(${v}other.kind, UnitKind::Pawn | UnitKind::Warrior)
+                    && Some(${v}other.id) != ${v}struck
+                    && (${v}other.pos - ${v}at).length() <= ${v}info.splash;
+                if ${v}caught {
+                    let ${v}max_hp = UNIT_INFO[${v}other.kind as usize].max_hp;
+                    ${v}other.wounds = (${v}other.wounds + ${v}info.damage).min(${v}max_hp);
+                    ${v}other.hit_by = Some(${v}striker);
                 }
             }
         }

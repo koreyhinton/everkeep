@@ -156,6 +156,9 @@ export ${v}obj_Units=world.units
 export ${v}obj_Buildings=world.buildings
 export ${v}obj_Objectives=world.objectives
 export ${v}obj_MonstersKilled=world.monsters_killed
+export ${v}obj_Objective=DEFAULT_MAP.objective
+export ${v}obj_Ticks=world.ticks
+export ${v}obj_Out=world.out
 export ${v}outcome_Objectives=world.objectives
 export ${v}outcome_Out=world.out
 export ${v}outcome_Me=world.me
@@ -304,9 +307,27 @@ export ${v}minimap_Ticks=world.ticks
 export ${v}raidwarn_Raided=world.raided
 export ${v}raidwarn_Ticks=world.ticks
 export ${v}raidwarn_Me=world.me
+export ${v}raidwarn_Raids=DEFAULT_MAP.raids
+export ${v}raidwarn_Boss=DEFAULT_MAP.boss
 export ${v}fallen_Out=world.out
 export ${v}fallen_Ticks=world.ticks
 export ${v}fallen_Me=world.me
+export ${v}bosswatch_Units=world.units
+export ${v}bosswatch_Light=light
+export ${v}bosswatch_Ticks=world.ticks
+export ${v}bosswatch_BossWoke=world.boss_woke
+export ${v}bosswatch_BossShown=world.boss_shown
+export ${v}bosswatch_BossLast=world.boss_last
+export ${v}bosswatch_BossFell=world.boss_fell
+export ${v}boss_Units=world.units
+export ${v}boss_Boss=DEFAULT_MAP.boss
+export ${v}boss_BossWoke=world.boss_woke
+export ${v}boss_BossShown=world.boss_shown
+export ${v}boss_Ticks=world.ticks
+export ${v}bossdeath_BossFell=world.boss_fell
+export ${v}bossdeath_Ticks=world.ticks
+export ${v}bossdeath_View=world.view
+export ${v}bossdeath_DeathTextures=resources.death_textures
 export ${v}drawhud_Units=world.units
 export ${v}drawhud_Buildings=world.buildings
 export ${v}drawhud_Gold=world.gold[world.me]
@@ -407,6 +428,7 @@ cat << EOF
         building_textures: Vec<Vec<Texture2D>>, // per owner, then [Castle, House1-3, Archery, Barracks, Tower]
         prop_textures: Vec<Texture2D>,          // gold stones 1-6, then the sheep
         lair_textures: Vec<Texture2D>,          // by LairPropKind
+        death_textures: Vec<Vec<Texture2D>>,    // by monster kind, from TorchGoblin (MONSTER_DEATHS)
         projectile_textures: Vec<Texture2D>,    // by ProjectileKind (PROJECTILE_INFO)
         bar_textures: [Texture2D; 2],
         fx_textures: [Texture2D; 2], // Particle FX: [Fire_01, Explosion_01]
@@ -422,6 +444,7 @@ cat << EOF
         building_cos: Vec<Vec<Coroutine<Result<Texture2D, Error>>>>,
         prop_cos: Vec<Coroutine<Result<Texture2D, Error>>>,
         lair_cos: Vec<Coroutine<Result<Texture2D, Error>>>,
+        death_cos: Vec<Vec<Coroutine<Result<Texture2D, Error>>>>,
         projectile_cos: Vec<Coroutine<Result<Texture2D, Error>>>,
         bar_cos: [Coroutine<Result<Texture2D, Error>>; 2],
         fx_cos: [Coroutine<Result<Texture2D, Error>>; 2],
@@ -481,7 +504,7 @@ cat << EOF
         // and one per monster sheet
         let monster_animations: Vec<Animation> = MONSTER_SHEETS
             .iter()
-            .map(|(sheet, frames, _)| Animation { id: sheet.to_string(), row: 0, frames: *frames, fps: 10.0 })
+            .map(|(sheet, frames, _, fps)| Animation { id: sheet.to_string(), row: 0, frames: *frames, fps: *fps })
             .collect();
 
         // one sprite per unit, by the unit's id (units come and go)
@@ -917,6 +940,7 @@ cat << EOF
             let mut light: Vec<f32> = vec![];
             if matches!(game_state, GameState::Playing | GameState::Paused | GameState::Over(_)) {
                 ` ./update-fog.sh ${v}fog_ `
+                ` ./boss-watch.sh ${v}bosswatch_ `
             }
 
             // Local: both players' end-game statistics, for the stats panel
@@ -1029,6 +1053,7 @@ cat << EOF
                 }
                 GameState::Playing | GameState::Paused | GameState::Over(_) => {
                     ` ./draw-ground.sh ${v}ground_ `
+                    ` ./draw-boss-death.sh ${v}bossdeath_ `
                     ` ./draw-world.sh ${v}world_ `
                     ` ./draw-damage.sh ${v}damage_ `
                     ` ./draw-projectiles.sh ${v}shots_ `
@@ -1040,6 +1065,7 @@ cat << EOF
                     ` ./draw-minimap.sh ${v}minimap_ `
                     ` ./draw-raid-warning.sh ${v}raidwarn_ `
                     ` ./draw-fallen.sh ${v}fallen_ `
+                    ` ./draw-boss.sh ${v}boss_ `
                     ` ./draw-objectives.sh ${v}quests_ `
                     ` ./draw-stats.sh ${v}statsdraw_ `
                     if online {

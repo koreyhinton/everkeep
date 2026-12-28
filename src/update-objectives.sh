@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units Buildings Objectives MonstersKilled
+. ${NSMAP}/bind ${v} Units Buildings Objectives MonstersKilled Objective Ticks Out
 
 cat << EOF
 
@@ -48,13 +48,29 @@ cat << EOF
         }
     }
 
-    // The map's final objective: the forest is clear once no monster is
-    // left and at least one was killed (so a map without monsters is never
-    // won). The monsters are everyone's, so it completes for both players.
-    let ${v}cleared = ${!monsters_killed}.iter().sum::<u32>() > 0 && !${!units}.iter().any(|unit| unit.owner == MONSTERS);
+    // The map's final objective, by its kind (Objective). Clearing: no
+    // monster left (ClearAll), or none of one lair's, its raiders too
+    // (ClearLair), and at least one killed (so a map without monsters is
+    // never won). The monsters are everyone's, so it completes for both
+    // players. Surviving: once the last night is over (Ticks), for each
+    // player still in (not Out).
+    let ${v}killed = ${!monsters_killed}.iter().sum::<u32>() > 0;
+    let ${v}cleared = match ${!objective} {
+        Objective::ClearAll => ${v}killed && !${!units}.iter().any(|unit| unit.owner == MONSTERS),
+        Objective::ClearLair(${v}lair) => ${v}killed && !${!units}.iter().any(|unit| unit.owner == MONSTERS && unit.lair == ${v}lair),
+        Objective::Survive => false,
+    };
     if ${v}cleared {
         ${!objectives}[0] |= OBJ_MAP_FINAL;
         ${!objectives}[1] |= OBJ_MAP_FINAL;
+    }
+    let ${v}dawned = NIGHTS.last().is_some_and(|night| ${!ticks} >= night.to);
+    if ${!objective} == Objective::Survive && ${v}dawned {
+        for ${v}player in 0..2usize {
+            if ${!out}[${v}player].is_none() {
+                ${!objectives}[${v}player] |= OBJ_MAP_FINAL;
+            }
+        }
     }
     // A player finds the rival's (finished or not)
     // main hall when it comes into their sight: within SIGHT_RANGE of one of

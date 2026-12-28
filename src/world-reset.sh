@@ -14,7 +14,7 @@ cat << EOF
     // numbers (models.sh's SplitMix64 steps) carry on in World::rng, for the
     // sim's later picks. The pathfinding grid starts from the Map's trees
     // and its lairs' huts, caves and dead trees. The monsters stand at their
-    // lairs, after the players' pawns.
+    // lairs, after the players' pawns, and the map's boss (Map::boss) last.
     ${!world}.units.clear();
     ${!world}.buildings.clear();
     ${!world}.props.clear();
@@ -40,6 +40,10 @@ cat << EOF
     ${!world}.following = false;
     ${!world}.stats_open = false;
     ${!world}.outcome_seen = false;
+    ${!world}.boss_woke = None;
+    ${!world}.boss_shown = false;
+    ${!world}.boss_last = None;
+    ${!world}.boss_fell = None;
     ${!world}.explored = vec![false; FOG_W * FOG_H];
 
     // the grid: each tree tile blocks its cells
@@ -116,6 +120,25 @@ cat << EOF
                 flip: ${v}offset.x > 0.0,
                 lair: ${v}lair_i,
                 post: ${v}pos,
+                ..NEW_PAWN
+            });
+            ${!world}.next_id += 1;
+        }
+    }
+    // and the map's boss, in its lair, after them
+    if let Some(${v}boss) = ${!map}.boss {
+        if let Some(${v}lair) = ${!map}.lairs.get(${v}boss.lair) {
+            let ${v}pos = ${v}lair.pos + ${v}boss.offset;
+            ${!world}.units.push(Unit {
+                id: ${!world}.next_id,
+                owner: MONSTERS,
+                kind: ${v}boss.kind,
+                pos: ${v}pos,
+                target: ${v}pos,
+                flip: ${v}boss.offset.x > 0.0,
+                lair: ${v}boss.lair,
+                post: ${v}pos,
+                boss: true,
                 ..NEW_PAWN
             });
             ${!world}.next_id += 1;

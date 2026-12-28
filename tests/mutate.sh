@@ -112,26 +112,31 @@ RN_SLOW=(build_a_hall_train_a_pawn_and_move_both_to_a_scrolled_view the_maps_riv
 tests_for() {
     case "$1" in
         src/apply-command.sh | src/update-buildings.sh | src/world-reset.sh | \
-            src/world-checksum.sh | src/apply-path.sh | src/leave-blocked.sh | src/update-objectives.sh | src/net-recv.sh | \
+            src/world-checksum.sh | src/apply-path.sh | src/leave-blocked.sh | src/net-recv.sh | \
             src/net-turn-msg.sh | src/update-villagers.sh) echo lockstep ;;
         src/can-place.sh) echo lockstep ;;
         src/rival-orders.sh | src/update-defeat.sh) echo lockstep defeat ;;
         src/solo-switch.sh | src/draw-fallen.sh) echo defeat ;;
         src/separate-units.sh | src/block-enemies.sh) echo units ;;
-        src/update-raids.sh) echo raids ;;
+        src/update-objectives.sh) echo lockstep boss ;;
+        src/update-raids.sh) echo raids boss ;;
+        src/boss-watch.sh | src/draw-boss.sh) echo boss ;;
+        src/draw-raid-warning.sh) echo boss rts_flow ;;
         src/night-state.sh | src/draw-night.sh | src/music-mix.sh) echo nights ;;
         src/update-units.sh) echo lockstep units ;;
         src/count-stats.sh | src/update-stats.sh) echo stats ;;
         src/draw-stats.sh) echo stats phone ;;
         src/draw-objectives.sh | src/hud-layout.sh) echo rts_flow phone ;;
-        src/update-unit-frame.sh | src/unit-sheet.sh | src/draw-projectiles.sh | src/draw-damage.sh) echo draw_unit ;;
+        src/update-unit-frame.sh | src/unit-sheet.sh | src/draw-projectiles.sh | src/draw-damage.sh | \
+            src/draw-boss-death.sh) echo draw_unit ;;
         src/update-orders.sh | src/placing-scroll.sh) echo rts_flow ;;
         src/draw-world.sh) echo draw_unit drag_select rts_flow ;;
         src/update-select.sh) echo drag_select rts_flow ;;
         src/update-hud.sh) echo hud ;;
         src/hud-buttons.sh | src/draw-hud.sh) echo hud phone ;;
         src/draw-preamble.sh) echo preamble ;;
-        src/update-fights.sh | src/strike.sh | src/shoot.sh | src/fly.sh) echo combat ;;
+        src/update-fights.sh | src/strike.sh) echo combat boss ;;
+        src/shoot.sh | src/fly.sh) echo combat ;;
         src/mp-menu-buttons.sh | src/code-buttons.sh | src/notice-buttons.sh | src/press-button.sh | \
             src/update-code.sh | src/match-url.sh | src/join-reply.sh | src/draw-menu-buttons.sh | \
             src/draw-code.sh | src/draw-notice.sh | src/outcome.sh | src/end-buttons.sh | \
@@ -151,7 +156,7 @@ for snippet in hud-layout update-hud update-placement update-select update-order
     block-enemies mp-menu-buttons code-buttons notice-buttons press-button update-code match-url \
     join-reply draw-menu-buttons draw-code draw-notice update-fights strike outcome end-buttons \
     draw-outcome placing-scroll shoot fly draw-projectiles draw-damage leave-blocked update-raids draw-raid-warning \
-    night-state draw-night music-mix update-defeat solo-switch draw-fallen; do
+    night-state draw-night music-mix update-defeat solo-switch draw-fallen boss-watch draw-boss draw-boss-death; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
 mutant missing "winters-edge.sh not written" src/maps/winters-edge.sh \
@@ -239,6 +244,142 @@ mutant bug "a new game keeps who's out" src/world-reset.sh \
     '/\${!world}.out = \[None; 2\];/d'
 mutant bug "a new game keeps who's had a hall" src/world-reset.sh \
     '/\${!world}.had_hall = \[false; 2\];/d'
+
+# ---- the boss (the big hit, the map's boss, objectives, its bar and body) ----
+mutant bug "a big hit lands at once" src/strike.sh \
+    's/let \${v}blow = (\${v}ready \&\& \${v}info.windup == 0) || \${v}lands;/let ${v}blow = ${v}ready || ${v}lands;/'
+mutant bug "a big hit never lands" src/strike.sh \
+    's/let \${v}lands = \${v}was_winding \&\& \${!units}\[\${v}i\].winding == 0;/let ${v}lands = false;/'
+mutant bug "a big hit never winds up" src/strike.sh \
+    's/\${!units}\[\${v}i\].winding = \${v}info.windup;/${!units}[${v}i].winding = 0;/'
+mutant bug "a windup never runs down" src/strike.sh \
+    's/winding = \${!units}\[\${v}i\].winding.saturating_sub(1);/winding = ${!units}[${v}i].winding;/'
+mutant bug "a windup starts over while winding" src/strike.sh \
+    's/ \&\& \${v}info.damage > 0 \&\& !\${v}was_winding;/ \&\& ${v}info.damage > 0;/'
+mutant bug "a dodged big hit needs no recovery" src/strike.sh \
+    '/^        if \${v}lands {$/,/^        }$/d'
+mutant bug "a big hit reaches past its reach" src/strike.sh \
+    's/let \${v}in_reach = (\${!units}\[\${v}j\].pos - \${!units}\[\${v}i\].pos).length() <= \${v}info.reach;/let ${v}in_reach = (${!units}[${v}j].pos - ${!units}[${v}i].pos).length() <= ${v}info.reach + ${v}info.splash * 4.0;/'
+mutant bug "a dodged big hit splashes around the striker" src/strike.sh \
+    's/{ \${!units}\[\${v}j\].pos } else { \${!units}\[\${v}i\].pos + \${v}toward }/{ ${!units}[${v}j].pos } else { ${!units}[${v}i].pos }/'
+mutant bug "a big hit splashes around the striker" src/strike.sh \
+    's/Some(if \${v}in_reach { \${!units}\[\${v}j\].pos }/Some(if ${v}in_reach { ${!units}[${v}i].pos }/'
+mutant bug "a big hit doesn't splash" src/strike.sh \
+    's/\${v}splash_at.filter(|_| \${v}info.splash > 0.0)/${v}splash_at.filter(|_| false)/'
+mutant bug "the splash hits villagers and monsters" src/strike.sh \
+    's/let \${v}caught = matches!(\${v}other.kind, UnitKind::Pawn | UnitKind::Warrior)/let ${v}caught = true/'
+mutant bug "the splash hits its foe again" src/strike.sh \
+    '/\&\& Some(\${v}other.id) != \${v}struck$/d'
+mutant bug "the splash reaches twice as far" src/strike.sh \
+    's/(\${v}other.pos - \${v}at).length() <= \${v}info.splash;/(${v}other.pos - ${v}at).length() <= ${v}info.splash * 2.0;/'
+mutant bug "the splash's hits don't wake their units" src/strike.sh \
+    '/\${v}other.hit_by = Some(\${v}striker);/d'
+mutant bug "a big hit on a building splashes around the striker" src/strike.sh \
+    's/\${v}splash_at = Some(\${v}pos + \${v}toward);/${v}splash_at = Some(${v}pos);/'
+mutant bug "a big hit on a building doesn't splash" src/strike.sh \
+    '/\${v}splash_at = Some(\${v}pos + \${v}toward);/d'
+mutant bug "winding up, it chases its foe" src/update-fights.sh \
+    's/let \${v}committed = \${v}unit.winding > 0;/let ${v}committed = false;/'
+mutant bug "a windup outlasts its foe" src/update-fights.sh \
+    '/^            \${v}unit.winding = 0;$/d'
+mutant bug "the Troll winds up only once winding" src/unit-sheet.sh \
+    's/if \${v}info.windup > 0 \&\& \${!unit}.striking \&\& \${!unit}.cooldown == 0 {/if ${v}info.windup > 0 \&\& ${!unit}.winding > 0 {/'
+mutant bug "the Troll's blow isn't drawn" src/unit-sheet.sh \
+    's/\${!unit}.cooldown + BIG_HIT_BLOW_TICKS > \${v}info.cooldown/false/'
+mutant bug "the Troll never recovers (drawn)" src/unit-sheet.sh \
+    's/\${!unit}.cooldown + BIG_HIT_BLOW_TICKS > \${v}info.cooldown/true/'
+mutant bug "the Troll draws a bear's sheets" src/models.sh \
+    's/const MONSTER_SHEET_FIRST: \[usize; 5\] = \[0, 3, 6, 9, 12\];/const MONSTER_SHEET_FIRST: [usize; 5] = [0, 3, 6, 9, 9];/' draw_unit
+mutant bug "the Troll has no windup" src/models.sh \
+    's/cooldown: 90, missile: None, windup: 60, splash: 64.0 }/cooldown: 90, missile: None, windup: 0, splash: 64.0 }/' boss
+mutant bug "the Troll has no splash" src/models.sh \
+    's/cooldown: 90, missile: None, windup: 60, splash: 64.0 }/cooldown: 90, missile: None, windup: 60, splash: 0.0 }/' boss
+mutant bug "a raid never brings its boss" src/update-raids.sh \
+    's/if \${v}raid.boss {/if false {/'
+mutant bug "every raid brings its boss" src/update-raids.sh \
+    's/if \${v}raid.boss {/if true {/'
+mutant bug "a raid brings any lair's boss" src/update-raids.sh \
+    's/if \${v}unit.boss \&\& \${v}unit.lair == \${v}raid.lair {/if ${v}unit.boss {/'
+mutant bug "a boss raids the other player" src/update-raids.sh \
+    's/\${v}unit.raiding = Some(\${v}target);/${v}unit.raiding = Some(1 - ${v}target);/'
+mutant bug "clearing a lair needs every lair cleared" src/update-objectives.sh \
+    's/unit.owner == MONSTERS \&\& unit.lair == \${v}lair)/unit.owner == MONSTERS)/'
+mutant bug "a lair no one fought is cleared" src/update-objectives.sh \
+    's/Objective::ClearLair(\${v}lair) => \${v}killed \&\& /Objective::ClearLair(${v}lair) => /'
+mutant bug "surviving is clearing" src/update-objectives.sh \
+    's/Objective::Survive => false,/Objective::Survive => ${v}killed,/'
+mutant bug "no one ever survives" src/update-objectives.sh \
+    's/if \${!objective} == Objective::Survive \&\& \${v}dawned {/if false {/'
+mutant bug "every map is survived" src/update-objectives.sh \
+    's/if \${!objective} == Objective::Survive \&\& \${v}dawned {/if ${v}dawned {/'
+mutant bug "surviving is done as the last night falls" src/update-objectives.sh \
+    's/\${!ticks} >= night.to/${!ticks} >= night.from/'
+mutant bug "an out player survives" src/update-objectives.sh \
+    's/if \${!out}\[\${v}player\].is_none() {/if true {/'
+mutant bug "the map's boss isn't placed" src/world-reset.sh \
+    's/if let Some(\${v}boss) = \${!map}.boss {/if let Some(${v}boss) = None::<Boss> {/'
+mutant bug "the map's boss isn't marked" src/world-reset.sh \
+    '/^                boss: true,$/d'
+mutant bug "the boss stands at its lair's middle" src/world-reset.sh \
+    's/let \${v}pos = \${v}lair.pos + \${v}boss.offset;/let ${v}pos = ${v}lair.pos;/'
+mutant bug "the boss belongs to the first lair" src/world-reset.sh \
+    's/lair: \${v}boss.lair,/lair: 0,/'
+mutant bug "a new game remembers the boss waking" src/world-reset.sh \
+    '/\${!world}.boss_woke = None;/d'
+mutant bug "a new game keeps the boss's bar" src/world-reset.sh \
+    '/\${!world}.boss_shown = false;/d'
+mutant bug "a new game remembers where the boss was" src/world-reset.sh \
+    '/\${!world}.boss_last = None;/d'
+mutant bug "a new game keeps the boss's body" src/world-reset.sh \
+    '/\${!world}.boss_fell = None;/d'
+mutant bug "the checksum misses a windup" src/world-checksum.sh \
+    '/^            \${v}unit.winding,$/d'
+mutant bug "the checksum misses the boss" src/world-checksum.sh \
+    '/^            \${v}unit.boss as u32,$/d'
+mutant bug "Winter's Edge has no boss" src/maps/winters-edge.sh \
+    's/boss: Some(Boss { lair: 1, kind: UnitKind::Troll, offset: Vec2::new(100.0, 20.0), name: "The Troll" }),/boss: None,/' lockstep
+mutant bug "Winter's Edge's Troll raids" src/maps/winters-edge.sh \
+    's/Raid { night: 2, lair: 1, count: 3, boss: false },/Raid { night: 2, lair: 1, count: 3, boss: true },/' lockstep
+mutant bug "Winter's Edge needs only the heart cleared" src/maps/winters-edge.sh \
+    's/objective: Objective::ClearAll,/objective: Objective::ClearLair(1),/' lockstep
+mutant bug "the boss is awake asleep" src/boss-watch.sh \
+    's/let \${v}awake = \${v}unit.foe.is_some() || \${v}unit.winding > 0;/let ${v}awake = true;/'
+mutant bug "a winding boss isn't awake" src/boss-watch.sh \
+    's/let \${v}awake = \${v}unit.foe.is_some() || \${v}unit.winding > 0;/let ${v}awake = ${v}unit.foe.is_some();/'
+mutant bug "the boss is shown out of sight" src/boss-watch.sh \
+    's/\${!boss_shown} = \${v}in_sight \&\& \${v}awake;/${!boss_shown} = ${v}awake;/'
+mutant bug "a fallen boss stays shown" src/boss-watch.sh \
+    '/^    \${!boss_shown} = false;$/d'
+mutant bug "the boss wakes again every time" src/boss-watch.sh \
+    's/if \${!boss_shown} \&\& \${!boss_woke}.is_none() {/if ${!boss_shown} {/'
+mutant bug "a boss dying unseen leaves a body" src/boss-watch.sh \
+    's/, \${v}unit.kind)).filter(|_| \${v}in_sight);/, ${v}unit.kind));/'
+mutant bug "the boss leaves no body" src/boss-watch.sh \
+    '/\${!boss_fell} = Some(/d'
+mutant bug "the boss's body forgets when it fell" src/boss-watch.sh \
+    's/\${v}kind, \${!ticks}));/${v}kind, 0));/'
+mutant bug "the boss's banner never ends" src/draw-boss.sh \
+    's/< BOSS_BANNER_TICKS);/< u32::MAX);/'
+mutant bug "the boss has no banner" src/draw-boss.sh \
+    's/        if \${v}fresh {/        if false {/'
+mutant bug "the boss's bar shows unseen" src/draw-boss.sh \
+    's/.find(|unit| unit.boss).filter(|_| \${!boss_shown});/.find(|unit| unit.boss);/'
+mutant bug "the boss's bar is always full" src/draw-boss.sh \
+    's/\${v}w \* \${v}left, 14.0/${v}w, 14.0/'
+mutant bug "the boss's bar sits at the left" src/draw-boss.sh \
+    's/let \${v}x = (screen_width() - \${v}w) \/ 2.0;/let ${v}x = 20.0;/'
+mutant bug "every raid's warning names the boss" src/draw-raid-warning.sh \
+    's/\${!boss}.filter(|_| \${!raids}.get(\*\${v}i).is_some_and(|raid| raid.boss));/${!boss};/'
+mutant bug "the boss's body doesn't play" src/draw-boss-death.sh \
+    's/let \${v}frame = (\${v}age \/ 6).min(DEATH_FRAMES - 1);/let ${v}frame = 0;/'
+mutant bug "the boss's body plays on past its last frame" src/draw-boss-death.sh \
+    's/let \${v}frame = (\${v}age \/ 6).min(DEATH_FRAMES - 1);/let ${v}frame = ${v}age \/ 6;/'
+mutant bug "the boss's body lies forever" src/draw-boss-death.sh \
+    's/.filter(|_| \${v}age < BOSS_CORPSE_TICKS)//'
+mutant bug "the boss's body isn't turned" src/draw-boss-death.sh \
+    's/flip_x: \${v}flip,/flip_x: false,/'
+mutant bug "the boss's body hangs from its feet" src/draw-boss-death.sh \
+    's/\${v}pos.y - (DEATH_FRAME \* 2.0 \/ 3.0).round() - \${!view}.y,/${v}pos.y - ${!view}.y,/'
 
 # ---- nights (night-state.sh, draw-night.sh, music-mix.sh, the HUD's line) ----
 mutant bug "night isn't fully dark" src/night-state.sh \
@@ -340,7 +481,7 @@ mutant bug "every monster breaks through walls" src/update-fights.sh \
 mutant bug "a raider breaks through the farthest building" src/update-fights.sh \
     's/let mut \${v}wall_gap = MONSTER_SIGHT;/let mut ${v}wall_gap = 0.0f32;/; s/if \${v}gap <= \${v}wall_gap {/if ${v}gap >= ${v}wall_gap \&\& ${v}gap <= MONSTER_SIGHT {/'
 mutant bug "a raider still on its way breaks through" src/update-fights.sh \
-    '232s/} else if \${v}unit.path.is_empty() \&\& (\${v}unit.target - \${v}unit.pos).length() < 1.0 {/} else if true {/'
+    '/let \${v}committed = /,$s/} else if \${v}unit.path.is_empty() \&\& (\${v}unit.target - \${v}unit.pos).length() < 1.0 {/} else if true {/'
 mutant bug "a raider marches on the keep before houses" src/update-fights.sh \
     's/let \${v}key = (!\*\${v}house,/let ${v}key = (false,/'
 mutant bug "a raider marches on the farthest building" src/update-fights.sh \
@@ -352,9 +493,9 @@ mutant bug "a raider goes home after a fight" src/update-fights.sh \
 mutant bug "a raider doesn't march" src/update-fights.sh \
     's/if \${v}raider \&\& \${v}unit\.foe\.is_none() {/if false {/'
 mutant bug "every raid's warning is for you" src/draw-raid-warning.sh \
-    's/if \*\${v}target == \${!me} {/if true {/'
+    's/match (\${v}boss, \*\${v}target == \${!me}) {/match (${v}boss, true) {/'
 mutant bug "a raid's warning never ends" src/draw-raid-warning.sh \
-    's/\.filter(|(tick, _)| \${!ticks}\.saturating_sub(\*tick) < RAID_WARNING_TICKS)/.filter(|_| true)/'
+    's/\.filter(|(_, tick, _)| \${!ticks}\.saturating_sub(\*tick) < RAID_WARNING_TICKS)/.filter(|_| true)/'
 mutant bug "the minimap's raid ring never ends" src/draw-minimap.sh \
     's/if \${!ticks}\.saturating_sub(\*\${v}tick) < RAID_WARNING_TICKS {/if true {/'
 mutant bug "the raid ring is drawn at the minimap's corner" src/draw-minimap.sh \
@@ -625,7 +766,7 @@ mutant bug "Move doesn't turn Attack off" src/update-hud.sh \
 mutant bug "a striking warrior doesn't swing" src/unit-sheet.sh \
     's/\${!unit}\.kind == UnitKind::Warrior \&\& \${!unit}\.striking/false/'
 mutant bug "a monster doesn't strike in its picture" src/unit-sheet.sh \
-    's/if \${!unit}\.striking { 2 }/if false { 2 }/'
+    's/^        } else if \${!unit}\.striking {$/        } else if false {/'
 mutant bug "no health bars" src/draw-world.sh \
     's/if \${v}unit\.wounds > 0 \&\& /if false \&\& /'
 mutant bug "the health bar's always full" src/draw-world.sh \
@@ -783,9 +924,9 @@ mutant bug "ruins burn without flames" src/draw-damage.sh \
 
 # ---- the end of the game ----
 mutant bug "the forest is clear on a map without monsters" src/update-objectives.sh \
-    's/\${!monsters_killed}\.iter()\.sum::<u32>() > 0 \&\& //'
+    's/let \${v}killed = \${!monsters_killed}\.iter()\.sum::<u32>() > 0;/let ${v}killed = true;/'
 mutant bug "the forest is clear with monsters left" src/update-objectives.sh \
-    's/ \&\& !\${!units}\.iter()\.any(|unit| unit\.owner == MONSTERS);/;/'
+    's/Objective::ClearAll => \${v}killed \&\& !\${!units}\.iter()\.any(|unit| unit\.owner == MONSTERS),/Objective::ClearAll => ${v}killed,/'
 mutant bug "only player 0 clears the forest" src/update-objectives.sh \
     '/\${!objectives}\[1\] |= OBJ_MAP_FINAL;/d'
 mutant bug "the end screen shows every frame" src/outcome.sh \
@@ -1197,7 +1338,7 @@ mutant bug "the forest grows where the rival builds" src/maps/winters-edge.sh \
 mutant bug "there's another gap in the forest" src/maps/winters-edge.sh \
     's/"TTT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TTTTTTTTTTT\.\.TTTTTTTTTTT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TTT",/"TTT.................T..TTTTTTTT..TTTTTTTTTTT.................TTT",/; s/"TT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TTTTTTTTTTTT\.\.\.\.TTTTTTTTTTTT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TT",/"TT................TTT..TTTTTTT....TTTTTTTTTTTT................TT",/' lockstep
 mutant bug "monsters count for the rival's city" src/count-stats.sh \
-    's/UnitKind::Bear => {}/UnitKind::Bear => ${!stats}[${v}owner].city_value += PAWN_COST,/'
+    's/UnitKind::Bear | UnitKind::Troll => {}/UnitKind::Bear | UnitKind::Troll => ${!stats}[${v}owner].city_value += PAWN_COST,/'
 mutant bug "monsters draw the pawn's sheets" src/unit-sheet.sh \
     's/if \${!unit}\.owner == MONSTERS {/if false {/'
 mutant bug "a monster draws the goblin's sheet" src/unit-sheet.sh \

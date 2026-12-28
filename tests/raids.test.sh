@@ -57,9 +57,9 @@ const LAIRS: &[Lair] = &[
 // night 1: 2 from the first lair, 1 from the second; night 2: 3 from the
 // first
 const RAIDS: &[Raid] = &[
-    Raid { night: 0, lair: 0, count: 2 },
-    Raid { night: 0, lair: 1, count: 1 },
-    Raid { night: 1, lair: 0, count: 3 },
+    Raid { night: 0, lair: 0, count: 2, boss: false },
+    Raid { night: 0, lair: 1, count: 1, boss: false },
+    Raid { night: 1, lair: 0, count: 3, boss: false },
 ];
 
 // open ground, each lair's monsters at home, and the clock a tick before

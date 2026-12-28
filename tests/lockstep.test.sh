@@ -113,6 +113,9 @@ export ${v}obj_Units=world.units
 export ${v}obj_Buildings=world.buildings
 export ${v}obj_Objectives=world.objectives
 export ${v}obj_MonstersKilled=world.monsters_killed
+export ${v}obj_Objective=DEFAULT_MAP.objective
+export ${v}obj_Ticks=world.ticks
+export ${v}obj_Out=world.out
 export ${v}sum_World=world
 export ${v}sum_Checksum=checksum
 export ${v}msg_Commands=commands
@@ -699,6 +702,36 @@ fn a_fall_is_the_same_on_every_machine() {
         checksum_of(&world)
     };
     assert_eq!(play(), play(), "a fall isn't deterministic");
+}
+
+// warriors sent at the Troll in the heart, with its big hits wound up,
+// landing and splashing: the same on two sims
+#[test]
+fn a_fight_with_the_troll_is_the_same_on_every_machine() {
+    let play = || {
+        let mut world = new_world_on(&DEFAULT_MAP, 9);
+        let troll = world.units.iter().find(|unit| unit.boss).map(|unit| (unit.id, unit.pos)).unwrap();
+        // the heart's other monsters gone, and four warriors beside the Troll
+        world.units.retain(|unit| unit.owner != MONSTERS || unit.boss);
+        let mut warriors = vec![];
+        for i in 0..4 {
+            let id = world.next_id;
+            let pos = troll.1 + vec2(-120.0, -45.0 + 30.0 * i as f32);
+            world.units.push(Unit { id, owner: 0, kind: UnitKind::Warrior, pos, target: pos, ..NEW_PAWN });
+            world.next_id += 1;
+            warriors.push(id);
+        }
+        let mut confirmed = BTreeMap::new();
+        confirmed.insert(0, [vec![Command::Attack { units: warriors.clone(), target: troll.0 }], vec![]]);
+        run_turns(&mut world, confirmed, 60);
+        let the_troll = world.units.iter().find(|unit| unit.boss);
+        let hurt = world.units.iter().filter(|unit| warriors.contains(&unit.id) && unit.wounds > 0).count();
+        let alive = world.units.iter().filter(|unit| warriors.contains(&unit.id)).count();
+        assert!(the_troll.is_none_or(|unit| unit.wounds > 0), "the warriors never hurt the Troll");
+        assert!(hurt + (4 - alive) >= 2, "the Troll's splash didn't catch two warriors");
+        checksum_of(&world)
+    };
+    assert_eq!(play(), play(), "a fight with the Troll isn't deterministic");
 }
 
 // a raid on the map, its raiders marching out of the forest: the same on
@@ -2185,8 +2218,11 @@ fn cell_of(pos: Vec2) -> usize {
 #[test]
 fn monsters_stand_at_their_lairs() {
     let mut world = new_world_on(&DEFAULT_MAP, 4);
-    let expected = lair_spots(DEFAULT_MAP.lairs, |lair| lair.monsters);
+    // the lairs' monsters, then the map's boss in its lair
+    let mut expected = lair_spots(DEFAULT_MAP.lairs, |lair| lair.monsters);
     assert!(!expected.is_empty(), "the default map has no monsters");
+    let boss = DEFAULT_MAP.boss.expect("Winter's Edge has no boss");
+    expected.push((boss.kind, DEFAULT_MAP.lairs[boss.lair].pos + boss.offset));
     let monsters = |world: &World| -> Vec<(UnitKind, Vec2)> {
         world.units.iter().filter(|unit| unit.owner == MONSTERS).map(|unit| (unit.kind, unit.pos)).collect()
     };
@@ -2199,6 +2235,25 @@ fn monsters_stand_at_their_lairs() {
     assert_eq!(ids, (0..world.next_id).collect::<Vec<u32>>(), "units share ids, or the next one is taken");
     run_turns(&mut world, BTreeMap::new(), 50);
     assert_eq!(monsters(&world), expected, "monsters wandered off");
+}
+
+// Winter's Edge's boss: the Troll, in the heart of the forest (lair 1),
+// the one boss, staying home: no raid brings it, so it never raids
+#[test]
+fn the_troll_waits_in_the_heart_of_the_forest() {
+    let world = new_world_on(&DEFAULT_MAP, 4);
+    let bosses: Vec<&Unit> = world.units.iter().filter(|unit| unit.boss).collect();
+    assert_eq!(bosses.len(), 1);
+    let troll = bosses[0];
+    assert_eq!(troll.kind, UnitKind::Troll);
+    assert_eq!(troll.owner, MONSTERS);
+    assert_eq!(troll.lair, 1);
+    assert_eq!(troll.post, troll.pos);
+    assert_eq!(troll.raiding, None);
+    assert!((troll.pos - DEFAULT_MAP.lairs[1].pos).length() < 200.0, "the Troll stands outside the heart at {:?}", troll.pos);
+    assert!(world.units.iter().filter(|unit| !unit.boss).all(|unit| unit.kind != UnitKind::Troll), "a Troll that isn't the boss");
+    assert!(DEFAULT_MAP.raids.iter().all(|raid| !raid.boss), "a raid brings the Troll");
+    assert_eq!(DEFAULT_MAP.objective, Objective::ClearAll);
 }
 
 #[test]
@@ -2691,8 +2746,10 @@ fn the_checksum_covers_fighting() {
     let mut world = world_with(&OPEN_GROUND, &[(0, UnitKind::Warrior, vec2(1400.0, 1200.0)), (MONSTERS, UnitKind::Bear, vec2(1600.0, 1200.0))]);
     with_tower(&mut world);
     let base = checksum_of(&world);
-    let changes: [(&str, fn(&mut World)); 24] = [
+    let changes: [(&str, fn(&mut World)); 26] = [
         ("wounds", |world| world.units[0].wounds = 5),
+        ("winding", |world| world.units[1].winding = 5),
+        ("boss", |world| world.units[1].boss = true),
         ("foe", |world| world.units[0].foe = Some(1)),
         ("cooldown", |world| world.units[0].cooldown = 3),
         ("striking", |world| world.units[0].striking = true),
@@ -2806,11 +2863,19 @@ fn a_new_game_has_nothing_in_flight() {
     let mut world = new_world(3);
     world.projectiles.push(ARROW);
     world.ruins.push(Ruin { owner: 0, pos: vec2(1.0, 1.0), hitbox: HOUSE_HITBOX, ticks: 5 });
+    world.boss_woke = Some(5);
+    world.boss_shown = true;
+    world.boss_last = Some((vec2(1.0, 1.0), false, UnitKind::Troll));
+    world.boss_fell = Some((vec2(1.0, 1.0), false, UnitKind::Troll, 5));
     let map = DEFAULT_MAP;
     let seed = 3u64;
     ` ./world-reset.sh ${v}reset_ `
     assert!(world.projectiles.is_empty(), "an arrow outlived its game");
     assert!(world.ruins.is_empty(), "a ruin outlived its game");
+    assert_eq!(world.boss_woke, None, "the boss woke last game");
+    assert!(!world.boss_shown, "the boss's bar outlived its game");
+    assert_eq!(world.boss_last, None, "the boss was seen last game");
+    assert_eq!(world.boss_fell, None, "the boss's body outlived its game");
 }
 
 // the map's final objective: once the last monster is killed, the forest is

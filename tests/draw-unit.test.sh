@@ -3,7 +3,8 @@
 # Prints the draw-unit tests as one Rust file (test.sh writes it to
 # tests/draw_unit.rs). It plays main.sh's per-unit animation step
 # (unit-sheet.sh, orc's animate-sprite, then update-unit-frame.sh) and draws
-# with draw-world.sh (and draw-projectiles.sh and draw-damage.sh after it).
+# with draw-world.sh (and draw-projectiles.sh and draw-damage.sh after it,
+# and the boss's body under it, draw-boss-death.sh).
 #
 # draw_texture_ex is stubbed here: a local fn shadows macroquad's glob
 # import, so the snippet calls the stub, which records the draw instead of
@@ -38,6 +39,10 @@ export ${v}world_BarTextures='bar_textures()'
 export ${v}world_Lairs='NO_LAIRS'
 export ${v}world_LairTextures='lair_names()'
 export ${v}shots_Projectiles=projectiles
+export ${v}bossdeath_BossFell=fell
+export ${v}bossdeath_Ticks=ticks
+export ${v}bossdeath_View=view
+export ${v}bossdeath_DeathTextures=deaths
 export ${v}shots_View=view
 export ${v}shots_ProjectileTextures='projectile_names()'
 export ${v}shots_Light=light
@@ -452,6 +457,96 @@ fn fighters_draw_their_attack_sheets() {
         ` ./unit-sheet.sh ${v}sheet_ `
         let name = MONSTER_SHEETS[units[0].sheet].0;
         assert!(name.ends_with("_Run") || name.ends_with("_Walk"), "{kind:?} runs with {name}");
+    }
+}
+
+// the Troll's big hit: winding up (and the tick it's ready to), the blow
+// for BIG_HIT_BLOW_TICKS of its cooldown, then recovering; standing and
+// walking as any monster
+#[test]
+fn the_troll_winds_up_strikes_and_recovers() {
+    let info = &UNIT_INFO[UnitKind::Troll as usize];
+    for (running, striking, winding, cooldown, sheet) in [
+        (false, false, 0, 0, "Troll/Troll_Idle"),
+        (true, false, 0, 0, "Troll/Troll_Walk"),
+        (false, true, 0, 0, "Troll/Troll_Windup"),
+        (false, true, 1, 0, "Troll/Troll_Windup"),
+        (false, true, info.windup, 0, "Troll/Troll_Windup"),
+        (false, true, 0, info.cooldown, "Troll/Troll_Attack"),
+        (false, true, 0, info.cooldown - BIG_HIT_BLOW_TICKS + 1, "Troll/Troll_Attack"),
+        (false, true, 0, info.cooldown - BIG_HIT_BLOW_TICKS, "Troll/Troll_Recovery"),
+        (false, true, 0, 1, "Troll/Troll_Recovery"),
+        // its foe gone off out of reach mid-recovery: it walks after it
+        (true, false, 0, 20, "Troll/Troll_Walk"),
+    ] {
+        let mut units = vec![new_unit(MONSTERS, vec2(300.0, 200.0), running, false)];
+        units[0].kind = UnitKind::Troll;
+        units[0].striking = striking;
+        units[0].winding = winding;
+        units[0].cooldown = cooldown;
+        ` ./unit-sheet.sh ${v}sheet_ `
+        assert_eq!(MONSTER_SHEETS[units[0].sheet].0, sheet, "running {running} striking {striking} winding {winding} cooldown {cooldown}");
+        assert_eq!(MONSTER_SHEETS[units[0].sheet].2, 384.0);
+    }
+    // the others strike with their one attack sheet, cooldown or not
+    let mut units = vec![new_unit(MONSTERS, vec2(300.0, 200.0), false, false)];
+    units[0].kind = UnitKind::Bear;
+    units[0].striking = true;
+    units[0].cooldown = 70;
+    ` ./unit-sheet.sh ${v}sheet_ `
+    assert_eq!(MONSTER_SHEETS[units[0].sheet].0, "Bear/Bear_Attack");
+}
+
+// a test name for each monster kind's death sheets (MONSTER_DEATHS)
+fn death_names() -> Vec<Vec<String>> {
+    MONSTER_DEATHS.iter().map(|sheets| sheets.iter().map(|sheet| sheet.to_string()).collect()).collect()
+}
+
+fn boss_death(fell: Option<(Vec2, bool, UnitKind, u32)>, ticks: u32) -> Vec<Drawn> {
+    let view = vec2(100.0, 50.0);
+    let deaths = death_names();
+    ` ./draw-boss-death.sh ${v}bossdeath_ `
+    drawn()
+}
+
+// the Troll's body where it fell: its death and its club's pieces, playing
+// once at 10 frames a second, then lying there until BOSS_CORPSE_TICKS
+#[test]
+fn the_troll_falls_where_it_died() {
+    let at = vec2(1000.0, 800.0);
+    let fell = Some((at, true, UnitKind::Troll, 300));
+    let first = boss_death(fell, 300);
+    let names: Vec<&str> = first.iter().map(|drawn| drawn.texture.as_str()).collect();
+    assert_eq!(names, vec!["Extra/Troll Dead/Troll_Dead", "Extra/Troll Dead/Troll_ClubPart1", "Extra/Troll Dead/Troll_ClubPart2"]);
+    for drawn in first.iter() {
+        assert_eq!(drawn.x, at.x - 192.0 - 100.0);
+        assert_eq!(drawn.y, at.y - 256.0 - 50.0);
+        assert_eq!(drawn.source, Some(Rect::new(0.0, 0.0, 384.0, 384.0)));
+        assert!(drawn.flip_x);
+    }
+    for (age, frame) in [(5, 0.0), (6, 1.0), (59, 9.0), (60, 9.0), (BOSS_CORPSE_TICKS - 1, 9.0)] {
+        let drawn = boss_death(fell, 300 + age);
+        assert_eq!(drawn.len(), 3, "at {age}");
+        assert_eq!(drawn[0].source.unwrap().x, frame * 384.0, "frame at {age}");
+    }
+    assert!(boss_death(fell, 300 + BOSS_CORPSE_TICKS).is_empty(), "the body lies there forever");
+    assert!(boss_death(None, 300).is_empty());
+    // a kind with no death sheets just vanishes
+    assert!(boss_death(Some((at, false, UnitKind::Bear, 300)), 300).is_empty());
+}
+
+// each monster kind's first sheet is its idle one
+#[test]
+fn each_monster_kind_starts_at_its_own_sheets() {
+    let kinds = [UnitKind::TorchGoblin, UnitKind::SpearGoblin, UnitKind::Gnoll, UnitKind::Bear, UnitKind::Troll];
+    assert_eq!(MONSTER_SHEET_FIRST.len(), kinds.len());
+    for kind in kinds {
+        let first = MONSTER_SHEETS[MONSTER_SHEET_FIRST[kind as usize - UnitKind::TorchGoblin as usize]].0;
+        assert!(first.ends_with("_Idle"), "{kind:?} starts at {first}");
+        let mut units = vec![new_unit(MONSTERS, vec2(300.0, 200.0), false, false)];
+        units[0].kind = kind;
+        ` ./unit-sheet.sh ${v}sheet_ `
+        assert_eq!(MONSTER_SHEETS[units[0].sheet].0, first, "{kind:?} standing");
     }
 }
 

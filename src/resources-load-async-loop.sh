@@ -25,6 +25,17 @@ cat << EOF
             .map(|info| format!("Enemy Pack/Extra/{}.png", info.picture))
             .map(|path| start_coroutine(async move { load_texture(&path).await }))
             .collect(),
+        // by monster kind, from TorchGoblin
+        death_cos: MONSTER_DEATHS
+            .iter()
+            .map(|sheets| {
+                sheets
+                    .iter()
+                    .map(|sheet| format!("Enemy Pack/{sheet}.png"))
+                    .map(|path| start_coroutine(async move { load_texture(&path).await }))
+                    .collect()
+            })
+            .collect(),
         // by ProjectileKind
         projectile_cos: PROJECTILE_INFO
             .iter()
@@ -81,6 +92,7 @@ cat << EOF
             && ${v}ResCo.building_cos.iter().flatten().all(|co| co.is_done())
             && ${v}ResCo.prop_cos.iter().all(|co| co.is_done())
             && ${v}ResCo.lair_cos.iter().all(|co| co.is_done())
+            && ${v}ResCo.death_cos.iter().flatten().all(|co| co.is_done())
             && ${v}ResCo.projectile_cos.iter().all(|co| co.is_done())
             && ${v}ResCo.bar_cos.iter().all(|co| co.is_done())
             && ${v}ResCo.fx_cos.iter().all(|co| co.is_done())
@@ -147,6 +159,12 @@ cat << EOF
         prop_textures: ${v}ResCo.prop_cos.iter().map(|co| co.retrieve().unwrap()).collect::<Result<Vec<_>, _>>()?,
         // by LairPropKind
         lair_textures: ${v}ResCo.lair_cos.iter().map(|co| co.retrieve().unwrap()).collect::<Result<Vec<_>, _>>()?,
+        // by monster kind, from TorchGoblin (MONSTER_DEATHS)
+        death_textures: ${v}ResCo
+            .death_cos
+            .iter()
+            .map(|cos| cos.iter().map(|co| co.retrieve().unwrap()).collect::<Result<Vec<_>, _>>())
+            .collect::<Result<Vec<_>, _>>()?,
         // by ProjectileKind
         projectile_textures: ${v}ResCo.projectile_cos.iter().map(|co| co.retrieve().unwrap()).collect::<Result<Vec<_>, _>>()?,
         // the progress bar's [base, fill]
@@ -185,7 +203,7 @@ cat << EOF
     for ${v}texture in ${!resources}.pawn_textures.iter().flatten() {
         ${v}texture.set_filter(FilterMode::Nearest);
     }
-    for ${v}texture in ${!resources}.building_textures.iter().flatten().chain(${!resources}.prop_textures.iter()).chain(${!resources}.lair_textures.iter()).chain(${!resources}.projectile_textures.iter()) {
+    for ${v}texture in ${!resources}.building_textures.iter().flatten().chain(${!resources}.prop_textures.iter()).chain(${!resources}.lair_textures.iter()).chain(${!resources}.death_textures.iter().flatten()).chain(${!resources}.projectile_textures.iter()) {
         ${v}texture.set_filter(FilterMode::Nearest);
     }
     ${!resources}.grass_texture.set_filter(FilterMode::Nearest);

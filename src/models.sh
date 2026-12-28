@@ -43,6 +43,34 @@ cat << 'EOF'
         rival_script: &'static [RivalStep],
         // its raids, each in one of the standard NIGHTS (update-raids.sh)
         raids: &'static [Raid],
+        // its boss, if it has one (world-reset.sh places it in its lair)
+        boss: Option<Boss>,
+        // how its final objective (final_objective, OBJ_MAP_FINAL) is done
+        // (update-objectives.sh)
+        objective: Objective,
+    }
+
+    // a map's boss: a monster of its own, beside its lair's (Lair::monsters,
+    // which a raid's monsters are drawn from, so a raid never brings another),
+    // at its lair's pos plus offset, and its name for the HUD
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    struct Boss {
+        lair: usize,
+        kind: UnitKind,
+        offset: Vec2,
+        name: &'static str,
+    }
+
+    // how a map's final objective is done, for both players: every monster
+    // dead, every monster of one lair dead (its raiders too), or each player
+    // still in (not out) once the last of NIGHTS is over. (Winter's Edge
+    // clears all; the others are for maps to come, and the tests'.)
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[allow(dead_code)]
+    enum Objective {
+        ClearAll,
+        ClearLair(usize),
+        Survive,
     }
 
     // a raid: new monsters from a lair, after the greedier player, if one
@@ -54,6 +82,7 @@ cat << 'EOF'
         night: usize,
         lair: usize,
         count: u32,
+        boss: bool, // the lair's boss comes along too (Map::boss)
     }
 
     // a night, when raids can come: its first tick and the tick it ends
@@ -85,6 +114,12 @@ cat << 'EOF'
     // how long the banner says the other village has fallen
     // (draw-fallen.sh)
     const FALLEN_BANNER_TICKS: u32 = 6 * 60;
+    // the boss (draw-boss.sh): its banner on waking shows this long, its big
+    // bar is this wide at most (and its name over it), and its body lies
+    // where it fell this long
+    const BOSS_BANNER_TICKS: u32 = 4 * 60;
+    const BOSS_BAR_W: f32 = 480.0;
+    const BOSS_CORPSE_TICKS: u32 = 30 * 60;
     // the view darkens over this long before a night, and lightens over
     // this long after it (night-state.sh, draw-night.sh), to NIGHT_TINT
     // over the map area at its darkest
@@ -386,6 +421,7 @@ cat << 'EOF'
         SpearGoblin,
         Gnoll,
         Bear,
+        Troll, // Winter's Edge's boss (Map::boss)
     }
 
     // how each kind of unit fights: one entry per UnitKind, in its order
@@ -399,16 +435,24 @@ cat << 'EOF'
         // what it throws or shoots at its foe, for a ranged kind: its
         // strike flies (fly.sh) and hits when it lands. None strikes by hand.
         missile: Option<ProjectileKind>,
+        // a big hit (strike.sh): the ticks from starting a blow to it
+        // landing (0 strikes at once), and how far around where it lands
+        // it hits the players' pawns and warriors too (0 for none)
+        windup: u32,
+        splash: f32,
     }
 
-    const UNIT_INFO: [UnitInfo; 7] = [
-        UnitInfo { max_hp: 60, damage: 0, reach: 0.0, cooldown: 0, missile: None },     // Pawn
-        UnitInfo { max_hp: 60, damage: 0, reach: 0.0, cooldown: 0, missile: None },     // Villager
-        UnitInfo { max_hp: 200, damage: 20, reach: 60.0, cooldown: 40, missile: None }, // Warrior
-        UnitInfo { max_hp: 50, damage: 6, reach: 60.0, cooldown: 60, missile: None },   // TorchGoblin
-        UnitInfo { max_hp: 60, damage: 8, reach: 70.0, cooldown: 60, missile: None },   // SpearGoblin
-        UnitInfo { max_hp: 40, damage: 6, reach: 240.0, cooldown: 75, missile: Some(ProjectileKind::Bone) }, // Gnoll
-        UnitInfo { max_hp: 300, damage: 25, reach: 64.0, cooldown: 75, missile: None }, // Bear
+    const UNIT_INFO: [UnitInfo; 8] = [
+        UnitInfo { max_hp: 60, damage: 0, reach: 0.0, cooldown: 0, missile: None, windup: 0, splash: 0.0 },     // Pawn
+        UnitInfo { max_hp: 60, damage: 0, reach: 0.0, cooldown: 0, missile: None, windup: 0, splash: 0.0 },     // Villager
+        UnitInfo { max_hp: 200, damage: 20, reach: 60.0, cooldown: 40, missile: None, windup: 0, splash: 0.0 }, // Warrior
+        UnitInfo { max_hp: 50, damage: 6, reach: 60.0, cooldown: 60, missile: None, windup: 0, splash: 0.0 },   // TorchGoblin
+        UnitInfo { max_hp: 60, damage: 8, reach: 70.0, cooldown: 60, missile: None, windup: 0, splash: 0.0 },   // SpearGoblin
+        UnitInfo { max_hp: 40, damage: 6, reach: 240.0, cooldown: 75, missile: Some(ProjectileKind::Bone), windup: 0, splash: 0.0 }, // Gnoll
+        UnitInfo { max_hp: 300, damage: 25, reach: 64.0, cooldown: 75, missile: None, windup: 0, splash: 0.0 }, // Bear
+        // the boss: a big hit, wound up for a second (dodged by getting out
+        // of reach), splashing, then a long recovery (its cooldown)
+        UnitInfo { max_hp: 1500, damage: 80, reach: 90.0, cooldown: 90, missile: None, windup: 60, splash: 64.0 }, // Troll
     ];
 
     // what flies: an archer's arrow, a gnoll's bone. In
@@ -765,23 +809,49 @@ cat << 'EOF'
     const ARCHER_SHOOT_SHEET: usize = 24;
 
     // the monsters' sprite sheets (Enemy Pack/<name>.png), with their frame
-    // counts and the size of a (square) frame: three for each monster, in
-    // UnitKind's order from TorchGoblin, standing, running and striking. A
+    // counts, the size of a (square) frame and frames a second (a windup
+    // plays once through its UNIT_INFO windup), for each monster in
+    // UnitKind's order from TorchGoblin (MONSTER_SHEET_FIRST): standing,
+    // running and striking, and for a kind with a big hit (its UNIT_INFO
+    // windup), standing, running, winding up, the blow and recovering. A
     // monster's Unit::sheet is an index into this.
-    const MONSTER_SHEETS: [(&str, u32, f32); 12] = [
-        ("Torch Goblin/Torch Goblin_Idle", 8, 192.0),
-        ("Torch Goblin/Torch Goblin_Run", 6, 192.0),
-        ("Torch Goblin/Torch Goblin_Attack", 8, 192.0),
-        ("Spear Goblin/Spear Goblin_Idle", 8, 256.0),
-        ("Spear Goblin/Spear Goblin_Run", 6, 256.0),
-        ("Spear Goblin/Spear Goblin_Attack Fast", 7, 256.0),
-        ("Gnoll/Gnoll_Idle", 6, 192.0),
-        ("Gnoll/Gnoll_Walk", 8, 192.0),
-        ("Gnoll/Gnoll_Throw", 8, 192.0),
-        ("Bear/Bear_Idle", 8, 256.0),
-        ("Bear/Bear_Run", 5, 256.0),
-        ("Bear/Bear_Attack", 9, 256.0),
+    const MONSTER_SHEETS: [(&str, u32, f32, f32); 17] = [
+        ("Torch Goblin/Torch Goblin_Idle", 8, 192.0, 10.0),
+        ("Torch Goblin/Torch Goblin_Run", 6, 192.0, 10.0),
+        ("Torch Goblin/Torch Goblin_Attack", 8, 192.0, 10.0),
+        ("Spear Goblin/Spear Goblin_Idle", 8, 256.0, 10.0),
+        ("Spear Goblin/Spear Goblin_Run", 6, 256.0, 10.0),
+        ("Spear Goblin/Spear Goblin_Attack Fast", 7, 256.0, 10.0),
+        ("Gnoll/Gnoll_Idle", 6, 192.0, 10.0),
+        ("Gnoll/Gnoll_Walk", 8, 192.0, 10.0),
+        ("Gnoll/Gnoll_Throw", 8, 192.0, 10.0),
+        ("Bear/Bear_Idle", 8, 256.0, 10.0),
+        ("Bear/Bear_Run", 5, 256.0, 10.0),
+        ("Bear/Bear_Attack", 9, 256.0, 10.0),
+        ("Troll/Troll_Idle", 12, 384.0, 10.0),
+        ("Troll/Troll_Walk", 10, 384.0, 10.0),
+        ("Troll/Troll_Windup", 5, 384.0, 5.0),
+        ("Troll/Troll_Attack", 6, 384.0, 10.0),
+        ("Troll/Troll_Recovery", 10, 384.0, 10.0),
     ];
+    // each monster kind's first sheet in MONSTER_SHEETS, from TorchGoblin
+    const MONSTER_SHEET_FIRST: [usize; 5] = [0, 3, 6, 9, 12];
+    // a big hit's blow is drawn this long after it lands (its sheet's 6
+    // frames at 10 a second), then its recovery
+    const BIG_HIT_BLOW_TICKS: u32 = 36;
+    // a monster kind's death, drawn where it fell (draw-boss.sh): sheets
+    // drawn over each other (Enemy Pack/<name>.png), from TorchGoblin; none
+    // for most, which just vanish
+    const MONSTER_DEATHS: [&[&str]; 5] = [
+        &[],
+        &[],
+        &[],
+        &[],
+        &["Extra/Troll Dead/Troll_Dead", "Extra/Troll Dead/Troll_ClubPart1", "Extra/Troll Dead/Troll_ClubPart2"],
+    ];
+    // a death's sheets: their frames (all the same), and a frame's size
+    const DEATH_FRAMES: u32 = 10;
+    const DEATH_FRAME: f32 = 384.0;
 
     // what a HUD button does when clicked
     #[derive(Clone, Copy, Debug, PartialEq)]
@@ -868,6 +938,11 @@ cat << 'EOF'
         foe: Option<u32>,
         cooldown: u32,
         striking: bool,
+        // the ticks left winding up a big hit (its UNIT_INFO windup), 0 when
+        // not: it lands when this reaches 0 (strike.sh)
+        winding: u32,
+        // a map's boss (Map::boss), placed by world-reset.sh
+        boss: bool,
         // where its foe was when it last set out after it (a new path only
         // once the foe has moved on from there)
         chase_at: Vec2,
@@ -929,6 +1004,8 @@ cat << 'EOF'
         returning: false,
         heading: None,
         raiding: None,
+        winding: 0,
+        boss: false,
     };
 
     struct Building {
@@ -1035,6 +1112,14 @@ cat << 'EOF'
         stats_open: bool,         // local: the stats panel is showing
         outcome_seen: bool,       // local: the end screen has shown (Continue plays on without it)
         following: bool,          // local: the view is centering the selected units walking (update-scroll.sh)
+        // local, the map's boss as this player has seen it (boss-watch.sh):
+        // the tick it was first seen awake (for its banner), whether its big
+        // bar shows (awake and in sight), where it stood (and its facing and
+        // kind) while in sight, and where it fell in sight, and when
+        boss_woke: Option<u32>,
+        boss_shown: bool,
+        boss_last: Option<(Vec2, bool, UnitKind)>,
+        boss_fell: Option<(Vec2, bool, UnitKind, u32)>,
         // local, for keeping the view on its spot when the window is resized
         // (update-scroll.sh): the map area's size the view was set for, where
         // the view would be without the world's edges, and the view as
@@ -1076,6 +1161,10 @@ cat << 'EOF'
         stats_open: false,
         outcome_seen: false,
         following: false,
+        boss_woke: None,
+        boss_shown: false,
+        boss_last: None,
+        boss_fell: None,
         view_size: Vec2::ZERO,
         view_aim: Vec2::ZERO,
         view_shown: Vec2::ZERO,

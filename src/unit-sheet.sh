@@ -7,8 +7,9 @@ v=$1
 cat << EOF
 
     // the sheet the Unit draws (Unit::sheet, an index into UNIT_SHEETS, or
-    // into MONSTER_SHEETS for a monster: its three, standing, running and
-    // striking). A warrior strikes, runs or stands. A pawn or villager working uses its tool (a
+    // into MONSTER_SHEETS for a monster, from its MONSTER_SHEET_FIRST: its
+    // three, standing, running and striking, or for a big hit's kind its
+    // five, standing, running, winding up, the blow and recovering). A warrior strikes, runs or stands. A pawn or villager working uses its tool (a
     // builder hammers); carrying, it holds its load; otherwise it runs or
     // stands, holding its tool if it has one
     let ${v}tool = ${!unit}.tool as usize; // 0 none, then axe, hammer, knife, pickaxe
@@ -18,8 +19,22 @@ cat << EOF
         _ => 2,             // meat
     };
     ${!unit}.sheet = if ${!unit}.owner == MONSTERS {
-        let ${v}doing = if ${!unit}.striking { 2 } else { ${!unit}.running as usize };
-        (${!unit}.kind as usize - UnitKind::TorchGoblin as usize) * 3 + ${v}doing
+        // a big hit (its UNIT_INFO windup): winding up (or about to, its
+        // cooldown over), the blow for BIG_HIT_BLOW_TICKS after it lands
+        // (its cooldown restarting), then recovering
+        let ${v}info = &UNIT_INFO[${!unit}.kind as usize];
+        let ${v}doing = if ${v}info.windup > 0 && ${!unit}.striking && ${!unit}.cooldown == 0 {
+            2
+        } else if ${v}info.windup > 0 && ${!unit}.striking && ${!unit}.cooldown + BIG_HIT_BLOW_TICKS > ${v}info.cooldown {
+            3
+        } else if ${v}info.windup > 0 && ${!unit}.striking {
+            4
+        } else if ${!unit}.striking {
+            2
+        } else {
+            ${!unit}.running as usize
+        };
+        MONSTER_SHEET_FIRST[${!unit}.kind as usize - UnitKind::TorchGoblin as usize] + ${v}doing
     } else if ${!unit}.kind == UnitKind::Warrior && ${!unit}.striking {
         WARRIOR_ATTACK_SHEET
     } else if ${!unit}.kind == UnitKind::Warrior {

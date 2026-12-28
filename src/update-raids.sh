@@ -20,7 +20,9 @@ cat << EOF
     //   its target is over the lure (rounded down).
     // - Its raiders are new monsters (NextId), raiding their target, the
     //   kinds of its lair's own monsters in turn, on the open cells nearest
-    //   the lair's middle (by distance, then index), one each.
+    //   the lair's middle (by distance, then index), one each. A raid
+    //   whose row brings the boss (Raid::boss) sets its lair's boss (the
+    //   map's, Unit::boss) raiding the same target too, if it's still there.
     // Raided records each raid's tick and target (and sizes itself to the
     // script).
     ${!ticks} += 1;
@@ -85,6 +87,13 @@ cat << EOF
                         ..NEW_PAWN
                     });
                     ${!next_id} += 1;
+                }
+                if ${v}raid.boss {
+                    for ${v}unit in ${!units}.iter_mut() {
+                        if ${v}unit.boss && ${v}unit.lair == ${v}raid.lair {
+                            ${v}unit.raiding = Some(${v}target);
+                        }
+                    }
                 }
                 ${!raided}[${v}i] = Some((${!ticks}, ${v}target));
             }

@@ -43,7 +43,7 @@ Free-pack pieces:
 - **New `Map` fields:**
   - `lairs`: the monster camps inside the forest. Each is a position, a list of monsters, and props such as a goblin hut, a cave, skulls and dead trees.
   - `entrances`: the gaps' positions, for raid routes and the minimap.
-- **The lairs so far:** the goblins' camp (west), the bears' cave (east), and gnolls and goblins around a dead tree in the middle, where the Troll goes in PR 5.
+- **The lairs so far:** the goblins' camp (west), the bears' cave (east), and gnolls and goblins around a dead tree in the middle, where the Troll waits (PR 5a).
 - **A third side:** monsters are units owned by `MONSTERS` (2), next to players 0 and 1. They run in the same lockstep sim, so every machine agrees on them. Gold and objectives stay per player.
 - **Fog:** monsters show only in sight, like rival units, and lairs stay drawn once seen.
 
@@ -140,16 +140,17 @@ Villagers are a player's only income, and nothing else caps how many a player ca
 - **The Troll's big hit** comes in three parts, from its sheets: `_Windup` (the player sees it coming), `_Attack`, then `_Recovery` (it's open to a counter). `Extra/`'s `Troll Dead` sheet is its death.
 - **Whether the boss raids is a map setting.** On one map it stays and guards its lair; on another it comes with the final raid. On Winter's Edge it stays in its lair.
 - **Each map has its own objective kind,** not only its own wording: clear the forest (every monster dead, as `update-objectives.sh` checks today), clear one lair (its monsters, the boss among them), or survive (still standing after the last night). Today `Map.final_objective` is only the wording, and the rule is hard-coded. Winter's Edge stays "Clear the king's forest".
-- **As map data** (a sketch, confirmed when PR 5 is planned):
-  - the boss: `Map.boss`, its lair and kind (the lair's monster list as now)
+- **As map data** (PR 5a):
+  - the boss: `Map.boss`, a `Boss` (its lair, kind, place in the lair and name), a monster of its own beside the lair's monster list, so a raid (whose monsters are the list's kinds) never makes another
   - its raiding: a flag on a `Raid` row (`boss: bool`, "this raid brings its lair's boss"), so a map wanting it on the final raid sets it on that row; a raiding boss is a raider like the rest, with its big hit
-  - the objective: an enum (`ClearAll`, `ClearLair(lair)`, `Survive`) read by `update-objectives.sh`, with `final_objective` its wording
-- **Still to decide in PR 5:**
-  - the Troll's numbers: hp, damage, reach, and how long its windup, attack and recovery last
-  - whether the big hit is one target or a splash (buildings too), and whether stepping out of reach during the windup dodges it
-  - whether a boss that doesn't raid wakes like any lair monster (ALERT_RADIUS and the leash) or never leaves its lair
-  - showing it's the boss: a bigger health bar, its name, or a banner when it wakes or joins a raid
-  - the split: probably 5a for the boss and the map settings (boss, its raiding, the objective kind), then the Shaman and the Gnome, the tuning, and the second map
+  - the objective: an enum (`ClearAll`, `ClearLair(lair)`, `Survive`), `Map.objective`, read by `update-objectives.sh`, with `final_objective` its wording
+- **Decided in PR 5a:**
+  - the Troll's numbers, placeholders for the tuning: 1500 hp, 80 damage, 90 px reach, a 1 s windup and a 1.5 s recovery
+  - the big hit splashes: its foe takes it, and every pawn and warrior within 64 px of where it lands (a building it's striking takes it too, but the splash spreads only to units)
+  - stepping out of reach during the windup dodges it: the blow lands only on a foe still in reach, and splashes at its reach toward it. Winding up, the Troll stands its ground.
+  - a boss that doesn't raid wakes like any lair monster (ALERT_RADIUS and the leash)
+  - showing it's the boss: a big bar with its name across the top while it's awake and in sight, a banner when it first wakes ("The Troll is coming..." for a raid that brings it), and its death sheet where it falls in sight
+  - the split: 5a the boss and the map settings, then the Shaman and the Gnome, the tuning, and the second map
 
 ## Map files
 
@@ -179,7 +180,8 @@ Check a row off when its PR merges. Each PR comes with its tests (fast unit test
 | [x] | 3c. Nights | <ul><li>The view darkens at night and lightens at dawn (`night-state.sh`, `draw-night.sh`), the map area only.</li><li>The HUD shows each player Lean or Gluttonous, with a countdown to dusk or dawn: by day against the coming night's lure, at night from the night's greed. After the third night there are no more nights for now (repeating ones can come with PR 5's tuning).</li><li>The night music, crossfaded in at dusk and out at dawn, with its license file and README steps.</li><li>All drawing only: local, never in commands or the checksum.</li></ul> |
 | [x] | 4a. Victory | <ul><li>Objective 8 completes for both players when every monster is dead (and at least one was killed, so a map without monsters is never won).</li><li>The end screen: Victory, with both players' stats and monsters killed, and Continue (play on) or Main menu.</li><li>Defeat when a player has nothing left (no units, no buildings): the end screen with Main menu only.</li></ul> |
 | [x] | 4b. Defeat | <ul><li>A player whose halls are all destroyed is out (`update-defeat.sh`, in the checksum): once they've had a finished hall, their last one gone, destroyed or sold; before that, nothing left. Their village falls: every building to a ruin, their units gone. The game is lost when no player is left.</li><li>Online, the survivor plays on alone: its game stops sending turns, takes back those it sent, and leaves the match for an offline game (`solo-switch.sh`), with a banner (`draw-fallen.sh`).</li><li>The offline rival defends itself: its warriors set on a monster within `RIVAL_GUARD_RADIUS` of its buildings, then go back to where it started (`rival-orders.sh`).</li><li>Helping a partner isn't free: a raider fights back at any building that shoots it, whoever's, and one walled off from its target (as near as it can get, still out of reach) breaks through the nearest building in its way (`update-fights.sh`).</li></ul> |
-| [ ] | 5. The boss and more monsters | <ul><li>The Troll boss (windup, attack, recovery) in the forest's heart.</li><li>The map settings for it (see "Bosses and map objectives"): each map's boss, whether it raids, and its objective kind (clear all, clear a lair, survive).</li><li>The Hex Shaman (spell projectile and explosion) and the Slingshot Gnome (its acorns).</li><li>Tuning: hp, damage and raid sizes.</li><li>A second map with a different final objective and layout (for example "Fend off the monsters who have breached the outer gates": lairs outside a walled town, raids through its gates) to check the map fields hold up.</li><li>The second map in a source file of its own in `src/maps/`, beside Winter's Edge's (PR 3a).</li></ul> |
+| [ ] | 5a. The boss | <ul><li>The Troll boss (windup, attack, recovery) in the forest's heart: its big hit dodged out of reach and splashing, its big bar, its banner, and its body where it falls.</li><li>The map settings for it (see "Bosses and map objectives"): each map's boss, whether it raids, and its objective kind (clear all, clear a lair, survive), each tested on small test maps.</li></ul> |
+| [ ] | 5b. More monsters and a second map | <ul><li>The Hex Shaman (spell projectile and explosion) and the Slingshot Gnome (its acorns).</li><li>Tuning: hp, damage and raid sizes.</li><li>A second map with a different final objective and layout (for example "Fend off the monsters who have breached the outer gates": lairs outside a walled town, raids through its gates) to check the map fields hold up.</li><li>The second map in a source file of its own in `src/maps/`, beside Winter's Edge's (PR 3a).</li></ul> |
 | [ ] | 6. Map files | <ul><li>Maps loaded from data files while the game runs (step 2 of Map files), so a new map needs no new build.</li><li>A map picker before a game, and `main.sh` using the picked map instead of `DEFAULT_MAP`.</li><li>A map file is checked when it's loaded: a bad one is refused with a message, never a crash.</li><li>Online, both players agree on the map, and the match is refused if their copies differ.</li></ul> |
 
 ## Decisions

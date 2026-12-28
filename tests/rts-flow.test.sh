@@ -245,6 +245,7 @@ export ${v}fly_Projectiles=world.projectiles
 export ${v}fly_Units=world.units
 export ${v}fly_Buildings=world.buildings
 export ${v}fly_MonstersKilled=world.monsters_killed
+export ${v}fly_Blasts=world.blasts
 export ${v}scroll_Units=world.units
 export ${v}scroll_View=world.view
 export ${v}scroll_Me=world.me

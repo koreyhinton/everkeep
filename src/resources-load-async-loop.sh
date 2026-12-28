@@ -41,6 +41,11 @@ cat << EOF
             .iter()
             .map(|info| start_coroutine(load_texture(info.picture)))
             .collect(),
+        // by ProjectileKind: its blast's sheet, for one that explodes
+        blast_cos: PROJECTILE_INFO
+            .iter()
+            .map(|info| info.blast.map(|(sheet, ..)| start_coroutine(load_texture(sheet))))
+            .collect(),
         // per owner, then [Castle, House1, House2, House3, Archery, Barracks, Tower]
         building_cos: ["Blue", "Red"]
             .iter()
@@ -94,6 +99,7 @@ cat << EOF
             && ${v}ResCo.lair_cos.iter().all(|co| co.is_done())
             && ${v}ResCo.death_cos.iter().flatten().all(|co| co.is_done())
             && ${v}ResCo.projectile_cos.iter().all(|co| co.is_done())
+            && ${v}ResCo.blast_cos.iter().flatten().all(|co| co.is_done())
             && ${v}ResCo.bar_cos.iter().all(|co| co.is_done())
             && ${v}ResCo.fx_cos.iter().all(|co| co.is_done())
             && ${v}ResCo.paper_co.is_done()
@@ -167,6 +173,12 @@ cat << EOF
             .collect::<Result<Vec<_>, _>>()?,
         // by ProjectileKind
         projectile_textures: ${v}ResCo.projectile_cos.iter().map(|co| co.retrieve().unwrap()).collect::<Result<Vec<_>, _>>()?,
+        // by ProjectileKind, for one that explodes (PROJECTILE_INFO blast)
+        blast_textures: ${v}ResCo
+            .blast_cos
+            .iter()
+            .map(|co| co.as_ref().map(|co| co.retrieve().unwrap()).transpose())
+            .collect::<Result<Vec<_>, _>>()?,
         // the progress bar's [base, fill]
         bar_textures: [
             ${v}ResCo.bar_cos[0].retrieve().unwrap()?,
@@ -203,7 +215,7 @@ cat << EOF
     for ${v}texture in ${!resources}.pawn_textures.iter().flatten() {
         ${v}texture.set_filter(FilterMode::Nearest);
     }
-    for ${v}texture in ${!resources}.building_textures.iter().flatten().chain(${!resources}.prop_textures.iter()).chain(${!resources}.lair_textures.iter()).chain(${!resources}.death_textures.iter().flatten()).chain(${!resources}.projectile_textures.iter()) {
+    for ${v}texture in ${!resources}.building_textures.iter().flatten().chain(${!resources}.prop_textures.iter()).chain(${!resources}.lair_textures.iter()).chain(${!resources}.death_textures.iter().flatten()).chain(${!resources}.projectile_textures.iter()).chain(${!resources}.blast_textures.iter().flatten()) {
         ${v}texture.set_filter(FilterMode::Nearest);
     }
     ${!resources}.grass_texture.set_filter(FilterMode::Nearest);

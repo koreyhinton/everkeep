@@ -58,6 +58,7 @@ cat << EOF
                         pos: ${!units}[${v}i].pos - vec2(0.0, THROW_HEIGHT),
                         to: ${!units}[${v}j].pos - vec2(0.0, BODY_HEIGHT),
                         damage: ${v}info.damage,
+                        splash: ${v}info.splash,
                     });
                 } else {
                     ${!units}[${v}j].wounds = (${!units}[${v}j].wounds + ${v}info.damage).min(${v}max_hp);
@@ -93,6 +94,7 @@ cat << EOF
                         pos: ${v}pos - vec2(0.0, THROW_HEIGHT),
                         to: ${v}building.pos + vec2(0.0, ${v}hitbox.y / 2.0),
                         damage: ${v}info.damage,
+                        splash: ${v}info.splash,
                     });
                 } else {
                     ${v}building.wounds = (${v}building.wounds + ${v}info.damage).min(${v}max_hp);

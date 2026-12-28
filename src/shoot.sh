@@ -38,6 +38,7 @@ cat << EOF
                     pos: ${v}building.pos + ${v}archer.archer - vec2(0.0, THROW_HEIGHT),
                     to: ${v}at - vec2(0.0, BODY_HEIGHT),
                     damage: ARCHER_DAMAGE,
+                    splash: 0.0,
                 });
                 ${v}building.reload = ARCHER_COOLDOWN;
                 ${v}building.aim = Some(${v}target);

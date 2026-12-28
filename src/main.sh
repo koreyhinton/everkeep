@@ -129,6 +129,7 @@ export ${v}fly_Projectiles=world.projectiles
 export ${v}fly_Units=world.units
 export ${v}fly_Buildings=world.buildings
 export ${v}fly_MonstersKilled=world.monsters_killed
+export ${v}fly_Blasts=world.blasts
 export ${v}sep_Grid=world.grid
 export ${v}defeat_Units=world.units
 export ${v}defeat_Buildings=world.buildings
@@ -269,6 +270,8 @@ export ${v}world_LairTextures=resources.lair_textures
 export ${v}shots_Projectiles=world.projectiles
 export ${v}shots_View=world.view
 export ${v}shots_ProjectileTextures=resources.projectile_textures
+export ${v}shots_Blasts=world.blasts
+export ${v}shots_BlastTextures=resources.blast_textures
 export ${v}shots_Light=light
 export ${v}damage_Buildings=world.buildings
 export ${v}damage_Ruins=world.ruins
@@ -430,6 +433,7 @@ cat << EOF
         lair_textures: Vec<Texture2D>,          // by LairPropKind
         death_textures: Vec<Vec<Texture2D>>,    // by monster kind, from TorchGoblin (MONSTER_DEATHS)
         projectile_textures: Vec<Texture2D>,    // by ProjectileKind (PROJECTILE_INFO)
+        blast_textures: Vec<Option<Texture2D>>, // by ProjectileKind, for one that explodes
         bar_textures: [Texture2D; 2],
         fx_textures: [Texture2D; 2], // Particle FX: [Fire_01, Explosion_01]
         paper_texture: Texture2D,
@@ -446,6 +450,7 @@ cat << EOF
         lair_cos: Vec<Coroutine<Result<Texture2D, Error>>>,
         death_cos: Vec<Vec<Coroutine<Result<Texture2D, Error>>>>,
         projectile_cos: Vec<Coroutine<Result<Texture2D, Error>>>,
+        blast_cos: Vec<Option<Coroutine<Result<Texture2D, Error>>>>,
         bar_cos: [Coroutine<Result<Texture2D, Error>>; 2],
         fx_cos: [Coroutine<Result<Texture2D, Error>>; 2],
         paper_co: Coroutine<Result<Texture2D, Error>>,

@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Script Turn Player Start Units Buildings Orders
+. ${NSMAP}/bind ${v} Script Turn Player Start Units Buildings Out Orders
 
 cat << EOF
 
@@ -17,6 +17,8 @@ cat << EOF
     // sim's own rules (gold, what's needed built, room) decide when it is.
     // It only waits here for what the sim wouldn't: a building waits for a
     // pawn that isn't building something else.
+    // An out Player (update-defeat.sh) gives no orders.
+    let ${v}playing = ${!out}[${!player}].is_none();
     let mut ${v}step: Option<&RivalStep> = None;
     for (${v}i, ${v}candidate) in ${!script}.iter().enumerate() {
         // what this step is a count of: steps up to it that ask for the same
@@ -59,7 +61,7 @@ cat << EOF
         }
     }
 
-    if let Some(${v}step) = ${v}step.filter(|step| ${!turn} >= step.turn) {
+    if let Some(${v}step) = ${v}step.filter(|step| ${v}playing && ${!turn} >= step.turn) {
         match ${v}step.order {
             RivalOrder::Build(${v}kind, ${v}offset) => {
                 // toward the middle of the world from where the rival started
@@ -111,6 +113,51 @@ cat << EOF
                 if let Some(${v}at) = ${v}at {
                     ${!orders}.push(Command::Upgrade { building: ${v}at.id });
                 }
+            }
+        }
+    }
+
+    // Defending: the rival's warriors without a foe set on the monster
+    // nearest its buildings, if one is within RIVAL_GUARD_RADIUS of one
+    // (its footprint's nearest point); with none, those not already headed
+    // within RIVAL_GUARD_SLACK of where the rival started go back there.
+    // With no buildings, there's nothing to defend.
+    if ${v}playing && ${!buildings}.iter().any(|building| building.owner == ${!player}) {
+        let ${v}footprints: Vec<Rect> = ${!buildings}
+            .iter()
+            .filter(|building| building.owner == ${!player})
+            .map(|building| Rect::new(building.pos.x + building.hitbox.x, building.pos.y + building.hitbox.y, building.hitbox.w, building.hitbox.h))
+            .collect();
+        let ${v}threat = ${!units}
+            .iter()
+            .filter(|unit| unit.owner == MONSTERS)
+            .map(|monster| {
+                let ${v}dist = ${v}footprints
+                    .iter()
+                    .map(|rect| (monster.pos - vec2(monster.pos.x.clamp(rect.x, rect.right()), monster.pos.y.clamp(rect.y, rect.bottom()))).length())
+                    .fold(f32::MAX, f32::min);
+                (monster.id, ${v}dist)
+            })
+            .filter(|(_, dist)| *dist <= RIVAL_GUARD_RADIUS)
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        let ${v}free: Vec<&Unit> = ${!units}
+            .iter()
+            .filter(|unit| unit.owner == ${!player} && unit.kind == UnitKind::Warrior && unit.foe.is_none())
+            .collect();
+        if let Some((${v}target, _)) = ${v}threat {
+            let ${v}ids: Vec<u32> = ${v}free.iter().map(|unit| unit.id).collect();
+            if !${v}ids.is_empty() {
+                ${!orders}.push(Command::Attack { units: ${v}ids, target: ${v}target });
+            }
+        } else {
+            let ${v}home: Vec2 = ${!start};
+            let ${v}ids: Vec<u32> = ${v}free
+                .iter()
+                .filter(|unit| (unit.target - ${v}home).length() > RIVAL_GUARD_SLACK)
+                .map(|unit| unit.id)
+                .collect();
+            if !${v}ids.is_empty() {
+                ${!orders}.push(Command::Move { units: ${v}ids, x: ${v}home.x as i32, y: ${v}home.y as i32 });
             }
         }
     }

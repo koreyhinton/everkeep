@@ -27,6 +27,10 @@ cat << EOF
         ${!world}.ticks,
         ${!world}.greed[0],
         ${!world}.greed[1],
+        ${!world}.out[0].unwrap_or(u32::MAX),
+        ${!world}.out[1].unwrap_or(u32::MAX),
+        ${!world}.had_hall[0] as u32,
+        ${!world}.had_hall[1] as u32,
     ];
     for ${v}raid in ${!world}.raided.iter() {
         ${v}words.extend([${v}raid.map_or(u32::MAX, |raid| raid.0), ${v}raid.map_or(u32::MAX, |raid| raid.1 as u32)]);

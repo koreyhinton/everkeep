@@ -92,6 +92,7 @@ export ${v}rival_Player=rival
 export ${v}rival_Start=world.start[rival]
 export ${v}rival_Units=world.units
 export ${v}rival_Buildings=world.buildings
+export ${v}rival_Out=world.out
 export ${v}rival_Orders=rival_cmds
 export ${v}vill_Units=world.units
 export ${v}vill_Buildings=world.buildings
@@ -129,6 +130,11 @@ export ${v}fly_Units=world.units
 export ${v}fly_Buildings=world.buildings
 export ${v}fly_MonstersKilled=world.monsters_killed
 export ${v}sep_Grid=world.grid
+export ${v}defeat_Units=world.units
+export ${v}defeat_Buildings=world.buildings
+export ${v}defeat_Out=world.out
+export ${v}defeat_HadHall=world.had_hall
+export ${v}defeat_Ticks=world.ticks
 export ${v}raids_Units=world.units
 export ${v}raids_Raids=DEFAULT_MAP.raids
 export ${v}raids_Lairs=DEFAULT_MAP.lairs
@@ -150,9 +156,8 @@ export ${v}obj_Units=world.units
 export ${v}obj_Buildings=world.buildings
 export ${v}obj_Objectives=world.objectives
 export ${v}obj_MonstersKilled=world.monsters_killed
-export ${v}outcome_Units=world.units
-export ${v}outcome_Buildings=world.buildings
 export ${v}outcome_Objectives=world.objectives
+export ${v}outcome_Out=world.out
 export ${v}outcome_Me=world.me
 export ${v}outcome_OutcomeSeen=world.outcome_seen
 export ${v}endbtn_Outcome=reached
@@ -191,6 +196,24 @@ export ${v}reply_JoinBy=join_by
 export ${v}cancel_Ws=ws
 export ${v}leave_Ws=ws
 export ${v}endleave_Ws=ws
+export ${v}solo_Online=online
+export ${v}solo_Out=world.out
+export ${v}solo_Me=world.me
+export ${v}solo_Turn=turn_now
+export ${v}solo_NextSend=next_send
+export ${v}solo_Closed=false
+export ${v}sololeave_Ws=ws
+export ${v}soloend_Online=online
+export ${v}soloend_Out=world.out
+export ${v}soloend_Me=world.me
+export ${v}soloend_Turn=turn
+export ${v}soloend_NextSend=next_send
+export ${v}soloend_Closed=net_closed
+export ${v}soloendleave_Ws=ws
+# what each call doesn't read
+export ${v}solo_KeepOn=_
+export ${v}soloend_Sending=_
+export ${v}soloend_GoSolo=_
 export ${v}mpbtn_MenuButtons=menu_buttons
 export ${v}codebtn_Code=join_code
 export ${v}codebtn_MenuButtons=menu_buttons
@@ -281,6 +304,9 @@ export ${v}minimap_Ticks=world.ticks
 export ${v}raidwarn_Raided=world.raided
 export ${v}raidwarn_Ticks=world.ticks
 export ${v}raidwarn_Me=world.me
+export ${v}fallen_Out=world.out
+export ${v}fallen_Ticks=world.ticks
+export ${v}fallen_Me=world.me
 export ${v}drawhud_Units=world.units
 export ${v}drawhud_Buildings=world.buildings
 export ${v}drawhud_Gold=world.gold[world.me]
@@ -718,7 +744,17 @@ cat << EOF
                     }
                     game_state = GameState::Playing;
                 }
-                if let Some(reason) = end_reason {
+                // the match closing once a player is out isn't its end: the
+                // survivor plays on alone, and the out player stays on Defeat
+                let net_closed = end_reason.is_some() || ws.state == 2;
+                ` ./solo-switch.sh ${v}soloend_ `
+                if ${v}soloend_KeepOn {
+                    info!("the match closed with a player out: playing on offline");
+                    if ws.state != 2 {
+                        ` ./ws-close.sh ${v}soloendleave_ `
+                    }
+                    online = false;
+                } else if let Some(reason) = end_reason {
                     ended_reason = format!("The match ended: {reason}");
                     online = false;
                     game_state = GameState::Ended;
@@ -741,15 +777,28 @@ cat << EOF
                 while ticking {
                     let at_turn = tick % TICKS_PER_TURN == 0;
                     let turn_now = tick / TICKS_PER_TURN;
-                    if at_turn && online && next_send == turn_now + INPUT_DELAY {
-                        // this player's orders, to run INPUT_DELAY turns from now
-                        ` ./net-turn-msg.sh ${v}msg_ `
-                        world.outbox.clear();
-                        ` ${ORC_WS}/snippets/send.sh ${v}send_ `
+                    if at_turn && online {
+                        // once the other player is out, this one plays on
+                        // alone: no more turns sent, and once those sent are
+                        // back, it leaves the match and goes on offline
+                        ` ./solo-switch.sh ${v}solo_ `
+                        if ${v}solo_GoSolo {
+                            info!("the other player is out: playing on alone from turn {}", turn_now);
+                            ` ./ws-close.sh ${v}sololeave_ `
+                            online = false;
+                        }
+                        if ${v}solo_Sending && next_send == turn_now + INPUT_DELAY {
+                            // this player's orders, to run INPUT_DELAY turns from now
+                            ` ./net-turn-msg.sh ${v}msg_ `
+                            world.outbox.clear();
+                            ` ${ORC_WS}/snippets/send.sh ${v}send_ `
+                        }
                     }
-                    if at_turn && !online {
+                    if at_turn && !online && !confirmed.contains_key(&turn_now) {
                         // offline loopback: this player's orders are confirmed at
                         // once, along with the rival's, from the map's script
+                        // (nothing for an out player). A turn already back from
+                        // a match left to play on alone stands as it came.
                         let rival = 1 - world.me;
                         let mut rival_cmds: Vec<Command> = vec![];
                         ` ./rival-orders.sh ${v}rival_ `
@@ -808,6 +857,7 @@ cat << EOF
                         ` ./fly.sh ${v}fly_ `
                         ` ./strike.sh ${v}strike_ `
                         ` ./update-buildings.sh ${v}bld_ `
+                        ` ./update-defeat.sh ${v}defeat_ `
                         ` ./update-raids.sh ${v}raids_ `
                         ` ./update-objectives.sh ${v}obj_ `
                         tick += 1;
@@ -989,6 +1039,7 @@ cat << EOF
                     ` ./draw-hud.sh ${v}drawhud_ `
                     ` ./draw-minimap.sh ${v}minimap_ `
                     ` ./draw-raid-warning.sh ${v}raidwarn_ `
+                    ` ./draw-fallen.sh ${v}fallen_ `
                     ` ./draw-objectives.sh ${v}quests_ `
                     ` ./draw-stats.sh ${v}statsdraw_ `
                     if online {

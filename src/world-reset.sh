@@ -32,6 +32,9 @@ cat << EOF
     ${!world}.ticks = 0;
     ${!world}.greed = [0; 2];
     ${!world}.raided.clear();
+    // everyone plays, and no one has had a hall
+    ${!world}.out = [None; 2];
+    ${!world}.had_hall = [false; 2];
     ${!world}.moving = false;
     ${!world}.attacking = false;
     ${!world}.following = false;

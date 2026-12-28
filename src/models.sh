@@ -82,6 +82,9 @@ cat << 'EOF'
     const RAID_GREED: u32 = 3;
     // how long a raid's warning shows (draw-raid-warning.sh, draw-minimap.sh)
     const RAID_WARNING_TICKS: u32 = 5 * 60;
+    // how long the banner says the other village has fallen
+    // (draw-fallen.sh)
+    const FALLEN_BANNER_TICKS: u32 = 6 * 60;
     // the view darkens over this long before a night, and lightens over
     // this long after it (night-state.sh, draw-night.sh), to NIGHT_TINT
     // over the map area at its darkest
@@ -187,6 +190,11 @@ cat << 'EOF'
     const UNIT_SPEED: f32 = 200.0;
     // spacing between units in a group move
     const MOVE_SPACING: f32 = 48.0;
+    // the offline rival's warriors set on a monster this close to one of
+    // its buildings (rival-orders.sh), and with none, go back to where it
+    // started, unless they're headed within RIVAL_GUARD_SLACK of it already
+    const RIVAL_GUARD_RADIUS: f32 = 400.0;
+    const RIVAL_GUARD_SLACK: f32 = 4.0 * MOVE_SPACING;
     // a unit's body, for keeping units apart (separate-units.sh): two units
     // closer than twice this overlap. Under half MOVE_SPACING, so a group's
     // spots don't overlap.
@@ -985,7 +993,8 @@ cat << 'EOF'
     const RUIN_TICKS: u32 = 4 * 60;
 
     // Everything the sim changes (units, buildings, props, gold, next_id,
-    // objectives, grid, rng, start, monsters_killed, projectiles, ruins) changes only in the sim
+    // objectives, grid, rng, start, monsters_killed, projectiles, ruins, the
+    // raids' and defeat's state) changes only in the sim
     // snippets, the same way on every player's machine. The rest is this
     // player's own: selection, placing, moving, attacking, the drag, the view, the fog
     // (explored, and each building's seen), and whether the quest bubble and
@@ -1017,6 +1026,10 @@ cat << 'EOF'
         ticks: u32,
         greed: [u32; 2],
         raided: Vec<Option<(u32, usize)>>,
+        // defeat (update-defeat.sh): per player, the tick they went out
+        // (None while they play on), and whether they've had a finished hall
+        out: [Option<u32>; 2],
+        had_hall: [bool; 2],
         moving: bool,             // local: Move was pressed, so the next left click orders a move
         attacking: bool,          // local: Attack was pressed, so the next left click on a monster orders an attack
         stats_open: bool,         // local: the stats panel is showing
@@ -1056,6 +1069,8 @@ cat << 'EOF'
         ticks: 0,
         greed: [0; 2],
         raided: Vec::new(),
+        out: [None; 2],
+        had_hall: [false; 2],
         moving: false,
         attacking: false,
         stats_open: false,

@@ -929,19 +929,98 @@ fn a_raider_has_no_leash_and_needs_no_waking() {
     assert_eq!(units[0].foe, None);
 }
 
-// the other player's buildings are never a raider's foe, even one that
-// shot it or stands nearer than its target's
+// a raider never seeks out the other player's buildings, even one nearer
+// than its target's, but it fights back at one that shot it (a helper's
+// manned tower) while it's in sight
 #[test]
-fn a_raider_fights_only_its_targets_buildings() {
+fn a_raider_fights_back_at_any_tower_but_seeks_only_its_targets_buildings() {
     let at = vec2(1000.0, 1000.0);
-    let mut units = vec![raider(1, at)];
-    units[0].hit_by = Some(8);
     let buildings = vec![
         owned(building(8, BuildingKind::Tower, at + vec2(0.0, 150.0), 1), 1),
         owned(building(7, BuildingKind::House, at + vec2(150.0, 0.0), 0), 1),
         building(9, BuildingKind::House, at + vec2(0.0, -350.0), 0),
     ];
+    let mut units = vec![raider(1, at)];
     choose_among(&mut units, &buildings);
-    assert_eq!(units[0].foe, Some(9), "the raider fought the other player's building");
+    assert_eq!(units[0].foe, Some(9), "the raider sought out the other player's building");
+    let mut units = vec![raider(1, at)];
+    units[0].hit_by = Some(8);
+    choose_among(&mut units, &buildings);
+    assert_eq!(units[0].foe, Some(8), "the raider let the other player's tower shoot it");
+    // a tower out of its sight it can't fight back at
+    let far = vec![owned(building(8, BuildingKind::Tower, at + vec2(0.0, MONSTER_SIGHT + 200.0), 1), 1), twin(&buildings[2])];
+    let mut units = vec![raider(1, at)];
+    units[0].hit_by = Some(8);
+    choose_among(&mut units, &far);
+    assert_eq!(units[0].foe, Some(9), "the raider went after a tower out of its sight");
+}
+
+// a copy of a building, for a second list (Building isn't Clone)
+fn twin(building: &Building) -> Building {
+    Building { id: building.id, owner: building.owner, kind: building.kind, pos: building.pos, hitbox: building.hitbox, built: building.built, level: building.level, ..NEW_BUILDING }
+}
+
+// a raider walled off from its target's hall by the other player's
+// buildings: it's walked as near as it can (to the nearest open cell, as
+// apply-path.sh sends it), so it's at its target with no path left, and
+// the hall is out of its reach
+fn walled_raider(kind: UnitKind, at: Vec2, hall: &Building) -> Unit {
+    let mut walled = Unit { kind, ..raider(1, at) };
+    let footprint = Rect::new(hall.pos.x + hall.hitbox.x, hall.pos.y + hall.hitbox.y, hall.hitbox.w, hall.hitbox.h);
+    walled.foe = Some(hall.id);
+    walled.chase_at = at.clamp(vec2(footprint.x, footprint.y), vec2(footprint.right(), footprint.bottom()));
+    walled
+}
+
+// it breaks through the nearest building in its way, whoever's, and once
+// that's down it goes on to the hall
+#[test]
+fn a_walled_off_raider_breaks_through_the_nearest_building() {
+    let at = vec2(1000.0, 1000.0);
+    // the hall's bottom edge is 250 px above it, a tower of the other
+    // player's between them, and another farther along the wall
+    let hall = building(7, BuildingKind::MainHall, at + vec2(0.0, -250.0), 0);
+    let wall = owned(building(8, BuildingKind::Tower, at + vec2(0.0, -60.0), 0), 1);
+    let farther = owned(building(6, BuildingKind::Tower, at + vec2(150.0, -60.0), 0), 1);
+    let buildings = vec![twin(&farther), twin(&hall), twin(&wall)];
+    let mut units = vec![walled_raider(UnitKind::TorchGoblin, at, &hall)];
+    choose_among(&mut units, &buildings);
+    assert_eq!(units[0].foe, Some(8), "the walled-off raider didn't break through the nearest building");
+    // still walking there (not as near as it can get yet): it keeps on
+    let mut units = vec![walled_raider(UnitKind::TorchGoblin, at, &hall)];
+    units[0].target = at + vec2(-300.0, 0.0);
+    choose_among(&mut units, &buildings);
+    assert_eq!(units[0].foe, Some(7), "a raider still on its way broke through");
+    // a lair's monster doesn't: only raiders lay siege
+    let mut units = vec![Unit { raiding: None, ..walled_raider(UnitKind::TorchGoblin, at, &hall) }];
+    choose_among(&mut units, &buildings);
+    assert_ne!(units[0].foe, Some(8), "a lair's monster broke through a wall");
+    // the wall piece down: on to the hall
+    let mut units = vec![walled_raider(UnitKind::TorchGoblin, at, &hall)];
+    units[0].foe = Some(8);
+    let gap = vec![twin(&farther), twin(&hall)];
+    choose_among(&mut units, &gap);
+    assert_eq!(units[0].foe, Some(7), "the raider didn't go on to the hall through the gap");
+}
+
+// a raider with its foe in reach strikes it: no break-through, whether it's
+// beside the hall or a gnoll throwing over a wall
+#[test]
+fn a_raider_in_reach_doesnt_break_through() {
+    let at = vec2(1000.0, 1000.0);
+    // a goblin right under the hall, a tower of the other player's nearer
+    let hall = building(7, BuildingKind::MainHall, at + vec2(0.0, -20.0), 0);
+    let beside = owned(building(8, BuildingKind::Tower, at + vec2(0.0, 30.0), 0), 1);
+    let mut units = vec![walled_raider(UnitKind::TorchGoblin, at, &hall)];
+    choose_among(&mut units, &vec![twin(&hall), twin(&beside)]);
+    assert_eq!(units[0].foe, Some(7), "a raider beside the hall broke through");
+    assert!(units[0].striking);
+    // a gnoll 200 px from the hall, over a wall: in its throw
+    let hall = building(7, BuildingKind::MainHall, at + vec2(0.0, -200.0), 0);
+    let wall = owned(building(8, BuildingKind::Tower, at + vec2(0.0, -60.0), 0), 1);
+    let mut units = vec![walled_raider(UnitKind::Gnoll, at, &hall)];
+    choose_among(&mut units, &vec![twin(&hall), twin(&wall)]);
+    assert_eq!(units[0].foe, Some(7), "a gnoll in throwing reach broke through");
+    assert!(units[0].striking);
 }
 EOF

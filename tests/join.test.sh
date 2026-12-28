@@ -46,9 +46,8 @@ export ${v}codedraw_MenuButtons=menu_buttons
 export ${v}note_Text=text
 export ${v}note_Code=code
 export ${v}note_Bottom=bottom
-export ${v}outcome_Units=units
-export ${v}outcome_Buildings=buildings
 export ${v}outcome_Objectives=objectives
+export ${v}outcome_Out=out
 export ${v}outcome_Me=me
 export ${v}outcome_OutcomeSeen=*seen
 export ${v}outcome_Outcome=outcome
@@ -217,7 +216,7 @@ fn draw_notice(text: &str, code: &str, bottom: f32) -> Vec<Draw> {
 }
 
 // how the game ended for player me, if it just did
-fn ended(units: &[Unit], buildings: &[Building], objectives: [u32; 2], me: usize, seen: &mut bool) -> Option<Outcome> {
+fn ended(out: [Option<u32>; 2], objectives: [u32; 2], me: usize, seen: &mut bool) -> Option<Outcome> {
     ` ./outcome.sh ${v}outcome_ `
     outcome
 }
@@ -513,25 +512,24 @@ fn the_screens_fit_a_phone() {
 }
 
 // the end screen shows once: won when the forest is clear (the map's final
-// objective), lost when the player has nothing left, else not yet
+// objective), lost once the player is out (update-defeat.sh), else not yet
 #[test]
-fn the_game_ends_once_won_or_with_nothing_left() {
-    let pawn = |owner| Unit { owner, ..NEW_PAWN };
-    let hall = |owner| Building { owner, ..NEW_BUILDING };
+fn the_game_ends_once_won_or_out() {
     let mut seen = false;
-    assert_eq!(ended(&[pawn(0), pawn(1)], &[], [0, 0], 0, &mut seen), None, "the game ended while it goes on");
-    assert_eq!(ended(&[pawn(1)], &[hall(0)], [0, 0], 0, &mut seen), None, "a player with a hall left lost");
-    assert_eq!(ended(&[pawn(1)], &[hall(1)], [0, 0], 1, &mut seen), None, "player 1 lost with a pawn and a hall left");
+    assert_eq!(ended([None, None], [0, 0], 0, &mut seen), None, "the game ended while it goes on");
+    assert_eq!(ended([None, Some(5)], [0, 0], 0, &mut seen), None, "player 0 lost when player 1 went out");
     assert!(!seen);
-    assert_eq!(ended(&[pawn(1)], &[hall(1)], [0, 0], 0, &mut seen), Some(Outcome::Lost), "player 0 with nothing left didn't lose");
+    assert_eq!(ended([Some(5), None], [0, 0], 0, &mut seen), Some(Outcome::Lost), "player 0 out didn't lose");
     assert!(seen, "the end screen isn't marked shown");
-    assert_eq!(ended(&[pawn(1)], &[hall(1)], [0, 0], 0, &mut seen), None, "the end screen showed again");
+    assert_eq!(ended([Some(5), None], [0, 0], 0, &mut seen), None, "the end screen showed again");
     let mut seen = false;
-    assert_eq!(ended(&[pawn(0)], &[], [OBJ_MAP_FINAL, OBJ_MAP_FINAL], 0, &mut seen), Some(Outcome::Won));
+    assert_eq!(ended([None, Some(5)], [0, 0], 1, &mut seen), Some(Outcome::Lost), "player 1 out didn't lose");
     let mut seen = false;
-    assert_eq!(ended(&[pawn(0)], &[], [0, OBJ_MAP_FINAL], 1, &mut seen), Some(Outcome::Won), "player 1 didn't win with the objective");
+    assert_eq!(ended([None, None], [OBJ_MAP_FINAL, OBJ_MAP_FINAL], 0, &mut seen), Some(Outcome::Won));
     let mut seen = false;
-    assert_eq!(ended(&[], &[], [OBJ_MAP_FINAL, OBJ_MAP_FINAL], 0, &mut seen), Some(Outcome::Won), "the forest clear but nothing left isn't a win");
+    assert_eq!(ended([None, None], [0, OBJ_MAP_FINAL], 1, &mut seen), Some(Outcome::Won), "player 1 didn't win with the objective");
+    let mut seen = false;
+    assert_eq!(ended([Some(5), None], [OBJ_MAP_FINAL, OBJ_MAP_FINAL], 0, &mut seen), Some(Outcome::Won), "the forest clear isn't a win");
 }
 
 // Continue only after a win; Main menu always

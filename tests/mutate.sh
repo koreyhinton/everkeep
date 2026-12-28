@@ -114,7 +114,9 @@ tests_for() {
         src/apply-command.sh | src/update-buildings.sh | src/world-reset.sh | \
             src/world-checksum.sh | src/apply-path.sh | src/leave-blocked.sh | src/update-objectives.sh | src/net-recv.sh | \
             src/net-turn-msg.sh | src/update-villagers.sh) echo lockstep ;;
-        src/can-place.sh | src/rival-orders.sh) echo lockstep ;;
+        src/can-place.sh) echo lockstep ;;
+        src/rival-orders.sh | src/update-defeat.sh) echo lockstep defeat ;;
+        src/solo-switch.sh | src/draw-fallen.sh) echo defeat ;;
         src/separate-units.sh | src/block-enemies.sh) echo units ;;
         src/update-raids.sh) echo raids ;;
         src/night-state.sh | src/draw-night.sh | src/music-mix.sh) echo nights ;;
@@ -149,12 +151,94 @@ for snippet in hud-layout update-hud update-placement update-select update-order
     block-enemies mp-menu-buttons code-buttons notice-buttons press-button update-code match-url \
     join-reply draw-menu-buttons draw-code draw-notice update-fights strike outcome end-buttons \
     draw-outcome placing-scroll shoot fly draw-projectiles draw-damage leave-blocked update-raids draw-raid-warning \
-    night-state draw-night music-mix; do
+    night-state draw-night music-mix update-defeat solo-switch draw-fallen; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
 mutant missing "winters-edge.sh not written" src/maps/winters-edge.sh \
     "/^cat << 'EOF'\$/,/^EOF\$/d" preamble
 mutant missing "orc websockets not wired in" "orc-env.sh build-web.sh src/main.sh" '/ORC_WS/d'
+
+# ---- defeat (update-defeat.sh, the rival's guard, playing on alone) ----
+mutant bug "a finished hall isn't counted as had" src/update-defeat.sh \
+    's/\${!had_hall}\[\${v}player\] = true;/${!had_hall}[${v}player] = false;/'
+mutant bug "a hall going up counts as had" src/update-defeat.sh \
+    '/&& building.built >= BUILDING_INFO\[building.kind as usize\].build_ticks$/d'
+mutant bug "a hall going up doesn't keep you in" src/update-defeat.sh \
+    's/building.owner == \${v}player && building.kind == BuildingKind::MainHall);/building.owner == ${v}player \&\& building.kind == BuildingKind::MainHall \&\& building.built > 0);/'
+mutant bug "losing the last hall isn't defeat" src/update-defeat.sh \
+    's/(\${!had_hall}\[\${v}player\] && !\${v}hall) || //'
+mutant bug "nothing left isn't defeat" src/update-defeat.sh \
+    's/ || !\${v}anything)/)/'
+mutant bug "units left don't keep you in" src/update-defeat.sh \
+    's/let \${v}anything = \${!units}.iter().any(|unit| unit.owner == \${v}player)$/let ${v}anything = false/'
+mutant bug "buildings left don't keep you in" src/update-defeat.sh \
+    's/^            || \${!buildings}.iter().any(|building| building.owner == \${v}player);/            ;/'
+mutant bug "a player goes out again every tick" src/update-defeat.sh \
+    's/let \${v}falls = \${!out}\[\${v}player\].is_none() && /let ${v}falls = /'
+mutant bug "going out forgets when" src/update-defeat.sh \
+    's/Some(\${!ticks})/Some(0)/'
+mutant bug "an out player's buildings don't fall" src/update-defeat.sh \
+    's/\${v}building.wounds = BUILDING_INFO\[\${v}building.kind as usize\].max_hp;/${v}building.wounds = 0;/'
+mutant bug "every player's buildings fall" src/update-defeat.sh \
+    's/.iter_mut().filter(|building| building.owner == \${v}player)/.iter_mut()/'
+mutant bug "an out player's warriors stay" src/update-defeat.sh \
+    's/unit.owner != \${v}player || (unit.kind == UnitKind::Villager && unit.home.is_some())/unit.owner != ${v}player || unit.kind != UnitKind::Pawn/'
+mutant bug "the fall takes the other player's units" src/update-defeat.sh \
+    's/unit.owner != \${v}player || (/unit.owner == MONSTERS || (/'
+mutant bug "a homeless villager outlives the fall" src/update-defeat.sh \
+    's/ && unit.home.is_some()))/))/'
+mutant bug "an out rival keeps playing its script" src/rival-orders.sh \
+    's/\${v}step.filter(|step| \${v}playing && /${v}step.filter(|step| /'
+mutant bug "an out rival still guards" src/rival-orders.sh \
+    's/    if \${v}playing && \${!buildings}/    if ${!buildings}/'
+mutant bug "the rival guards with no buildings" src/rival-orders.sh \
+    's/if \${v}playing && \${!buildings}.iter().any(|building| building.owner == \${!player}) {/if ${v}playing {/'
+mutant bug "the rival sets on monsters anywhere" src/rival-orders.sh \
+    's/.filter(|(_, dist)| \*dist <= RIVAL_GUARD_RADIUS)//'
+mutant bug "the rival sets on the farthest monster" src/rival-orders.sh \
+    's/.min_by(|a, b| a.1.total_cmp(&b.1))/.max_by(|a, b| a.1.total_cmp(\&b.1))/'
+mutant bug "the rival's guard reaches from its buildings' middles" src/rival-orders.sh \
+    's/monster.pos.x.clamp(rect.x, rect.right()), monster.pos.y.clamp(rect.y, rect.bottom())/rect.center().x, rect.center().y/'
+mutant bug "the rival orders a fighting warrior again" src/rival-orders.sh \
+    's/unit.kind == UnitKind::Warrior && unit.foe.is_none()/unit.kind == UnitKind::Warrior/'
+mutant bug "the rival sends its pawns to fight" src/rival-orders.sh \
+    's/unit.owner == \${!player} && unit.kind == UnitKind::Warrior && unit.foe/unit.owner == ${!player} \&\& unit.kind != UnitKind::Villager \&\& unit.foe/'
+mutant bug "the rival's warriors never go back" src/rival-orders.sh \
+    '/\${!orders}.push(Command::Move { units: \${v}ids, x: \${v}home.x as i32, y: \${v}home.y as i32 });/d'
+mutant bug "the rival orders a warrior going back again" src/rival-orders.sh \
+    's/(unit.target - \${v}home).length() > RIVAL_GUARD_SLACK/true/'
+mutant bug "the survivor keeps sending turns" src/solo-switch.sh \
+    's/let \${!sending} = \${!online} && !\${v}alone;/let ${!sending} = ${!online};/'
+mutant bug "the survivor leaves before its turns are back" src/solo-switch.sh \
+    's/(\${!turn} >= \${!next_send} || \${!closed})/true/'
+mutant bug "the survivor waits for the match to close" src/solo-switch.sh \
+    's/\${!turn} >= \${!next_send} || //'
+mutant bug "an out player plays on alone too" src/solo-switch.sh \
+    's/ && !\${v}me_out;/;/'
+mutant bug "a close ends an out player's Defeat screen" src/solo-switch.sh \
+    's/let \${!keep_on} = \${!closed} && (\${v}alone || \${v}me_out);/let ${!keep_on} = ${!closed} \&\& ${v}alone;/'
+mutant bug "every close keeps the game on" src/solo-switch.sh \
+    's/let \${!keep_on} = \${!closed} && /let ${!keep_on} = /'
+mutant bug "an offline game goes solo" src/solo-switch.sh \
+    's/let \${v}alone = \${!online} && /let ${v}alone = /'
+mutant bug "the fallen banner never goes" src/draw-fallen.sh \
+    's/\${!ticks}.saturating_sub(tick) < FALLEN_BANNER_TICKS/true/'
+mutant bug "the fallen banner shows with both out" src/draw-fallen.sh \
+    's/if \${v}fresh && \${!out}\[\${!me}\].is_none() {/if ${v}fresh {/'
+mutant bug "the fallen banner is for your own fall" src/draw-fallen.sh \
+    's/let \${v}fell = \${!out}\[1 - \${!me}\];/let ${v}fell = ${!out}[${!me}];/'
+mutant bug "player 0 out isn't in the checksum" src/world-checksum.sh \
+    '/\${!world}.out\[0\].unwrap_or(u32::MAX),/d'
+mutant bug "player 1 out isn't in the checksum" src/world-checksum.sh \
+    '/\${!world}.out\[1\].unwrap_or(u32::MAX),/d'
+mutant bug "player 0's had hall isn't in the checksum" src/world-checksum.sh \
+    '/\${!world}.had_hall\[0\] as u32,/d'
+mutant bug "player 1's had hall isn't in the checksum" src/world-checksum.sh \
+    '/\${!world}.had_hall\[1\] as u32,/d'
+mutant bug "a new game keeps who's out" src/world-reset.sh \
+    '/\${!world}.out = \[None; 2\];/d'
+mutant bug "a new game keeps who's had a hall" src/world-reset.sh \
+    '/\${!world}.had_hall = \[false; 2\];/d'
 
 # ---- nights (night-state.sh, draw-night.sh, music-mix.sh, the HUD's line) ----
 mutant bug "night isn't fully dark" src/night-state.sh \
@@ -247,8 +331,16 @@ mutant bug "a raider waits to be bothered" src/update-fights.sh \
     's/(\${v}raider || \${v}bothered\[\${v}unit\.lair\])/${v}bothered[${v}unit.lair]/'
 mutant bug "a raider fights the other player's buildings" src/update-fights.sh \
     's/\${v}raided\.is_none_or(|target| owner == target)/true/'
-mutant bug "a raider fights back at the other player's tower" src/update-fights.sh \
-    's/ \&\& \${v}fair(site\.1)//'
+mutant bug "a raider lets the other player's tower shoot it" src/update-fights.sh \
+    's/site.0 == \*id \&\& site.1 != MONSTERS \&\& /site.0 == *id \&\& ${v}fair(site.1) \&\& /'
+mutant bug "a walled-off raider never breaks through" src/update-fights.sh \
+    's/if \${v}wall.is_some() \&\& \${v}wall != \${v}unit.foe {/if false {/'
+mutant bug "every monster breaks through walls" src/update-fights.sh \
+    's/^                if \${v}raider {$/                if ${v}monster {/'
+mutant bug "a raider breaks through the farthest building" src/update-fights.sh \
+    's/let mut \${v}wall_gap = MONSTER_SIGHT;/let mut ${v}wall_gap = 0.0f32;/; s/if \${v}gap <= \${v}wall_gap {/if ${v}gap >= ${v}wall_gap \&\& ${v}gap <= MONSTER_SIGHT {/'
+mutant bug "a raider still on its way breaks through" src/update-fights.sh \
+    '232s/} else if \${v}unit.path.is_empty() \&\& (\${v}unit.target - \${v}unit.pos).length() < 1.0 {/} else if true {/'
 mutant bug "a raider marches on the keep before houses" src/update-fights.sh \
     's/let \${v}key = (!\*\${v}house,/let ${v}key = (false,/'
 mutant bug "a raider marches on the farthest building" src/update-fights.sh \
@@ -702,12 +794,10 @@ mutant bug "the end screen shows again after Continue" src/outcome.sh \
     's/if \${!outcome_seen} {/if false {/'
 mutant bug "the win is the other player's" src/outcome.sh \
     's/\${!objectives}\[\${!me}\.min(1)\]/${!objectives}[1 - ${!me}.min(1)]/'
-mutant bug "nothing left isn't a loss" src/outcome.sh \
+mutant bug "going out isn't a loss" src/outcome.sh \
     's/} else if \${v}gone {/} else if false {/'
-mutant bug "units left don't keep the game going" src/outcome.sh \
-    's/let \${v}gone = !\${!units}\.iter()\.any(|unit| unit\.owner == \${!me}) \&\& /let ${v}gone = /'
-mutant bug "buildings left don't keep the game going" src/outcome.sh \
-    's/ \&\& !\${!buildings}\.iter()\.any(|building| building\.owner == \${!me});/;/'
+mutant bug "the other player going out is your loss" src/outcome.sh \
+    's/\${!out}\[\${!me}\.min(1)\]/${!out}[1 - ${!me}.min(1)]/'
 mutant bug "a loss offers Continue" src/end-buttons.sh \
     's/if \${!outcome} == Outcome::Won {/if true {/'
 mutant bug "the end screen's buttons overlap" src/end-buttons.sh \
@@ -1251,7 +1341,7 @@ mutant bug "the end message is ignored" src/net-recv.sh \
 
 # ---- the offline rival ----
 mutant bug "the rival ignores its steps' turns" src/rival-orders.sh \
-    's/\.filter(|step| \${!turn} >= step\.turn)//'
+    's/\.filter(|step| \${v}playing \&\& \${!turn} >= step\.turn)/.filter(|_| ${v}playing)/'
 mutant bug "the rival builds away from the middle, left to right" src/rival-orders.sh \
     's/if \${v}start\.x > WORLD_W \/ 2\.0 { -1\.0 } else { 1\.0 }/1.0/'
 mutant bug "the rival builds away from the middle, top to bottom" src/rival-orders.sh \

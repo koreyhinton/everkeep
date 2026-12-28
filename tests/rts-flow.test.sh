@@ -60,6 +60,8 @@
 #                        never stepping into a blocked cell.
 #   update-buildings.sh  Units Buildings Grid NextId: builders build, halls
 #                        train, a tick (frame) at a time.
+#   update-defeat.sh     Units Buildings Out HadHall Ticks: who's out, and
+#                        their village falls.
 #   update-raids.sh      Units Raids Lairs Ticks Greed Raided Rng NextId
 #                        Grid: the night's raids, a tick (frame) at a time.
 #   update-scroll.sh     Units View Me DeltaT Following ViewSize ViewAim ViewShown: scrolls the view (the world position
@@ -203,6 +205,11 @@ export ${v}applypath_Found=path_found
 export ${v}applypath_Grid=${v}enemies_Blocked
 export ${v}unblock_Grid=${v}enemies_Blocked
 export ${v}unblock_Start=path_start
+export ${v}defeat_Units=world.units
+export ${v}defeat_Buildings=world.buildings
+export ${v}defeat_Out=world.out
+export ${v}defeat_HadHall=world.had_hall
+export ${v}defeat_Ticks=world.ticks
 export ${v}raids_Units=world.units
 export ${v}raids_Raids=DEFAULT_MAP.raids
 export ${v}raids_Lairs=DEFAULT_MAP.lairs
@@ -678,6 +685,7 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     ` ./fly.sh ${v}fly_ `
     ` ./strike.sh ${v}strike_ `
     ` ./update-buildings.sh ${v}bld_ `
+    ` ./update-defeat.sh ${v}defeat_ `
     ` ./update-raids.sh ${v}raids_ `
     ` ./update-scroll.sh ${v}scroll_ `
 

@@ -422,6 +422,11 @@ cat << 'EOF'
         Gnoll,
         Bear,
         Troll, // Winter's Edge's boss (Map::boss)
+        // the second map's (PR 5c); no map has them yet
+        #[allow(dead_code)]
+        SlingshotGnome,
+        #[allow(dead_code)]
+        HexShaman,
     }
 
     // how each kind of unit fights: one entry per UnitKind, in its order
@@ -442,7 +447,7 @@ cat << 'EOF'
         splash: f32,
     }
 
-    const UNIT_INFO: [UnitInfo; 8] = [
+    const UNIT_INFO: [UnitInfo; 10] = [
         UnitInfo { max_hp: 60, damage: 0, reach: 0.0, cooldown: 0, missile: None, windup: 0, splash: 0.0 },     // Pawn
         UnitInfo { max_hp: 60, damage: 0, reach: 0.0, cooldown: 0, missile: None, windup: 0, splash: 0.0 },     // Villager
         UnitInfo { max_hp: 200, damage: 20, reach: 60.0, cooldown: 40, missile: None, windup: 0, splash: 0.0 }, // Warrior
@@ -453,6 +458,9 @@ cat << 'EOF'
         // the boss: a big hit, wound up for a second (dodged by getting out
         // of reach), splashing, then a long recovery (its cooldown)
         UnitInfo { max_hp: 1500, damage: 80, reach: 90.0, cooldown: 90, missile: None, windup: 60, splash: 64.0 }, // Troll
+        UnitInfo { max_hp: 40, damage: 5, reach: 260.0, cooldown: 60, missile: Some(ProjectileKind::Acorn), windup: 0, splash: 0.0 }, // SlingshotGnome
+        // its hex explodes where it lands, splashing (fly.sh)
+        UnitInfo { max_hp: 70, damage: 15, reach: 280.0, cooldown: 120, missile: Some(ProjectileKind::Hex), windup: 0, splash: 56.0 }, // HexShaman
     ];
 
     // what flies: an archer's arrow, a gnoll's bone. In
@@ -461,6 +469,8 @@ cat << 'EOF'
     enum ProjectileKind {
         Arrow,
         Bone,
+        Acorn, // the Slingshot Gnome's
+        Hex,   // the Hex Shaman's spell, which explodes
     }
 
     struct ProjectileInfo {
@@ -468,16 +478,41 @@ cat << 'EOF'
         frames: u32,           // a bone spins; an arrow points where it flies
         size: f32,             // a (square) frame's
         speed: f32,            // px a second
+        // what's drawn where it lands, for one that explodes (its splash,
+        // fly.sh's Blast): a sheet under assets/, its frames and frame size
+        blast: Option<(&'static str, u32, f32)>,
     }
 
-    const PROJECTILE_INFO: [ProjectileInfo; 2] = [
-        ProjectileInfo { picture: "Units/Blue Units/Archer/Arrow.png", frames: 1, size: 64.0, speed: 700.0 },
-        ProjectileInfo { picture: "Enemy Pack/Gnoll/Gnoll_Bone.png", frames: 4, size: 64.0, speed: 420.0 },
+    const PROJECTILE_INFO: [ProjectileInfo; 4] = [
+        ProjectileInfo { picture: "Units/Blue Units/Archer/Arrow.png", frames: 1, size: 64.0, speed: 700.0, blast: None },
+        ProjectileInfo { picture: "Enemy Pack/Gnoll/Gnoll_Bone.png", frames: 4, size: 64.0, speed: 420.0, blast: None },
+        ProjectileInfo { picture: "Enemy Pack/Slingshot Gnome/Acorn_Projectile.png", frames: 4, size: 64.0, speed: 520.0, blast: None },
+        ProjectileInfo {
+            picture: "Enemy Pack/Hex Shaman/Hex Shaman_Projectile.png",
+            frames: 3,
+            size: 128.0,
+            speed: 360.0,
+            blast: Some(("Enemy Pack/Hex Shaman/Hex Shaman_Explosion.png", 9, 128.0)),
+        },
     ];
+
+    // an explosion where a splashing projectile landed (fly.sh), drawn only
+    // (draw-projectiles.sh) for BLAST_TICKS: ticks is its age. Sim state
+    // all the same, like a Ruin.
+    struct Blast {
+        kind: ProjectileKind,
+        pos: Vec2,
+        ticks: u32,
+    }
+    // a blast's 9 frames at 10 a second
+    const BLAST_TICKS: u32 = 54;
 
     // something in flight (fly.sh): it flies at its target's body each tick
     // and hits it when it gets there (damage, and hit_by its shooter). If
-    // the target's gone, it lands where the target last was and hits nothing.
+    // the target's gone, it lands where the target last was and hits nothing
+    // (but its splash). One with a splash (its thrower's UNIT_INFO splash)
+    // explodes where it lands, hitting the players' pawns and warriors
+    // within it too.
     struct Projectile {
         kind: ProjectileKind,
         owner: usize, // its shooter's side: a kill counts for a player
@@ -486,6 +521,7 @@ cat << 'EOF'
         pos: Vec2,    // world space
         to: Vec2,     // where it's headed: its target's body, as last seen
         damage: u32,
+        splash: f32,
     }
 
     // a projectile flies at a unit's body, this far above its feet, and
@@ -815,7 +851,7 @@ cat << 'EOF'
     // running and striking, and for a kind with a big hit (its UNIT_INFO
     // windup), standing, running, winding up, the blow and recovering. A
     // monster's Unit::sheet is an index into this.
-    const MONSTER_SHEETS: [(&str, u32, f32, f32); 17] = [
+    const MONSTER_SHEETS: [(&str, u32, f32, f32); 23] = [
         ("Torch Goblin/Torch Goblin_Idle", 8, 192.0, 10.0),
         ("Torch Goblin/Torch Goblin_Run", 6, 192.0, 10.0),
         ("Torch Goblin/Torch Goblin_Attack", 8, 192.0, 10.0),
@@ -833,21 +869,29 @@ cat << 'EOF'
         ("Troll/Troll_Windup", 5, 384.0, 5.0),
         ("Troll/Troll_Attack", 6, 384.0, 10.0),
         ("Troll/Troll_Recovery", 10, 384.0, 10.0),
+        ("Slingshot Gnome/Slingshot Gnome_Idle", 10, 192.0, 10.0),
+        ("Slingshot Gnome/Slingshot Gnome_Run", 6, 192.0, 10.0),
+        ("Slingshot Gnome/Slingshot Gnome_Shoot", 9, 192.0, 10.0),
+        ("Hex Shaman/Hex Shaman_Idle", 8, 192.0, 10.0),
+        ("Hex Shaman/Hex Shaman_Run", 4, 192.0, 10.0),
+        ("Hex Shaman/Hex Shaman_Attack", 10, 192.0, 10.0),
     ];
     // each monster kind's first sheet in MONSTER_SHEETS, from TorchGoblin
-    const MONSTER_SHEET_FIRST: [usize; 5] = [0, 3, 6, 9, 12];
+    const MONSTER_SHEET_FIRST: [usize; 7] = [0, 3, 6, 9, 12, 17, 20];
     // a big hit's blow is drawn this long after it lands (its sheet's 6
     // frames at 10 a second), then its recovery
     const BIG_HIT_BLOW_TICKS: u32 = 36;
     // a monster kind's death, drawn where it fell (draw-boss.sh): sheets
     // drawn over each other (Enemy Pack/<name>.png), from TorchGoblin; none
     // for most, which just vanish
-    const MONSTER_DEATHS: [&[&str]; 5] = [
+    const MONSTER_DEATHS: [&[&str]; 7] = [
         &[],
         &[],
         &[],
         &[],
         &["Extra/Troll Dead/Troll_Dead", "Extra/Troll Dead/Troll_ClubPart1", "Extra/Troll Dead/Troll_ClubPart2"],
+        &[],
+        &[],
     ];
     // a death's sheets: their frames (all the same), and a frame's size
     const DEATH_FRAMES: u32 = 10;
@@ -1082,6 +1126,7 @@ cat << 'EOF'
         props: Vec<Prop>, // the houses' yards
         projectiles: Vec<Projectile>, // in flight (fly.sh)
         ruins: Vec<Ruin>,             // destroyed buildings, still burning
+        blasts: Vec<Blast>,           // explosions where spells landed
         gold: [u32; 2], // per player
         me: usize,      // this player's index
         placing: Option<BuildingKind>,
@@ -1136,6 +1181,7 @@ cat << 'EOF'
         props: Vec::new(),
         projectiles: Vec::new(),
         ruins: Vec::new(),
+        blasts: Vec::new(),
         gold: [START_GOLD; 2],
         me: 0,
         placing: None,

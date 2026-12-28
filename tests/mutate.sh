@@ -245,6 +245,56 @@ mutant bug "a new game keeps who's out" src/world-reset.sh \
 mutant bug "a new game keeps who's had a hall" src/world-reset.sh \
     '/\${!world}.had_hall = \[false; 2\];/d'
 
+# ---- the Hex Shaman and the Slingshot Gnome (splashing missiles, blasts) ----
+mutant bug "a hex doesn't splash" src/fly.sh \
+    's/if \${v}lands \&\& \${v}shot.splash > 0.0 {/if false {/'
+mutant bug "everything thrown explodes" src/fly.sh \
+    's/if \${v}lands \&\& \${v}shot.splash > 0.0 {/if ${v}lands {/'
+mutant bug "a hex splashes all the way" src/fly.sh \
+    's/if \${v}lands \&\& \${v}shot.splash > 0.0 {/if ${v}shot.splash > 0.0 {/'
+mutant bug "a hex's splash hits villagers and monsters" src/fly.sh \
+    's/let \${v}caught = matches!(\${v}other.kind, UnitKind::Pawn | UnitKind::Warrior)/let ${v}caught = true/'
+mutant bug "a hex hits its target twice" src/fly.sh \
+    '/\&\& \${v}other.id != \${v}shot.target$/d'
+mutant bug "a hex's splash reaches twice as far" src/fly.sh \
+    's/(\${v}other.pos - \${v}ground).length() <= \${v}shot.splash;/(${v}other.pos - ${v}ground).length() <= ${v}shot.splash * 2.0;/'
+mutant bug "a hex's splash doesn't wake its units" src/fly.sh \
+    '/\${v}other.hit_by = Some(\${v}shot.shooter);/d'
+mutant bug "a hex splashes around the body, not the ground" src/fly.sh \
+    's/let \${v}ground = \${v}shot.pos + vec2(0.0, BODY_HEIGHT);/let ${v}ground = ${v}shot.pos;/'
+mutant bug "a hex leaves no blast" src/fly.sh \
+    '/\${!blasts}.push(Blast {/d'
+mutant bug "a blast starts aged" src/fly.sh \
+    's/pos: \${v}ground, ticks: 0 });/pos: ${v}ground, ticks: 5 });/'
+mutant bug "blasts never age" src/fly.sh \
+    '/\${v}blast.ticks += 1;/d'
+mutant bug "blasts never go" src/fly.sh \
+    '/\${!blasts}.retain(|blast| blast.ticks < BLAST_TICKS);/d'
+mutant bug "a throw carries no splash" src/strike.sh \
+    's/splash: \${v}info.splash,/splash: 0.0,/'
+mutant bug "arrows explode" src/shoot.sh \
+    's/splash: 0.0,/splash: 64.0,/'
+mutant bug "the checksum misses a shot's splash" src/world-checksum.sh \
+    '/\${v}shot.splash.to_bits(),/d'
+mutant bug "the checksum misses blasts" src/world-checksum.sh \
+    '/\${v}words.extend(\[\${v}blast.kind as u32/d'
+mutant bug "a new game keeps its blasts" src/world-reset.sh \
+    '/\${!world}.blasts.clear();/d'
+mutant bug "a blast doesn't play" src/draw-projectiles.sh \
+    's/let \${v}frame = (\${v}blast.ticks \/ 6).min(\${v}frames - 1);/let ${v}frame = 0;/'
+mutant bug "blasts show in the fog" src/draw-projectiles.sh \
+    's/^            if \${!light}.get(\${v}cell).copied().unwrap_or(0.0) >= 0.5 {/            if true {/'
+mutant bug "a blast is drawn at the feet" src/draw-projectiles.sh \
+    's/\${v}blast.pos.y - BODY_HEIGHT - \${v}size \/ 2.0 - \${!view}.y,/${v}blast.pos.y - ${v}size \/ 2.0 - ${!view}.y,/'
+mutant bug "the Shaman's hex doesn't splash" src/models.sh \
+    's/missile: Some(ProjectileKind::Hex), windup: 0, splash: 56.0 }/missile: Some(ProjectileKind::Hex), windup: 0, splash: 0.0 }/' combat
+mutant bug "the Gnome throws bones" src/models.sh \
+    's/missile: Some(ProjectileKind::Acorn)/missile: Some(ProjectileKind::Bone)/' combat
+mutant bug "the Shaman draws the Gnome's sheets" src/models.sh \
+    's/const MONSTER_SHEET_FIRST: \[usize; 7\] = \[0, 3, 6, 9, 12, 17, 20\];/const MONSTER_SHEET_FIRST: [usize; 7] = [0, 3, 6, 9, 12, 17, 17];/' draw_unit
+mutant bug "the hex has no blast sheet" src/models.sh \
+    's/blast: Some(("Enemy Pack\/Hex Shaman\/Hex Shaman_Explosion.png", 9, 128.0)),/blast: None,/' draw_unit
+
 # ---- the boss (the big hit, the map's boss, objectives, its bar and body) ----
 mutant bug "a big hit lands at once" src/strike.sh \
     's/let \${v}blow = (\${v}ready \&\& \${v}info.windup == 0) || \${v}lands;/let ${v}blow = ${v}ready || ${v}lands;/'
@@ -289,7 +339,7 @@ mutant bug "the Troll's blow isn't drawn" src/unit-sheet.sh \
 mutant bug "the Troll never recovers (drawn)" src/unit-sheet.sh \
     's/\${!unit}.cooldown + BIG_HIT_BLOW_TICKS > \${v}info.cooldown/true/'
 mutant bug "the Troll draws a bear's sheets" src/models.sh \
-    's/const MONSTER_SHEET_FIRST: \[usize; 5\] = \[0, 3, 6, 9, 12\];/const MONSTER_SHEET_FIRST: [usize; 5] = [0, 3, 6, 9, 9];/' draw_unit
+    's/const MONSTER_SHEET_FIRST: \[usize; 7\] = \[0, 3, 6, 9, 12, 17, 20\];/const MONSTER_SHEET_FIRST: [usize; 7] = [0, 3, 6, 9, 9, 17, 20];/' draw_unit
 mutant bug "the Troll has no windup" src/models.sh \
     's/cooldown: 90, missile: None, windup: 60, splash: 64.0 }/cooldown: 90, missile: None, windup: 0, splash: 64.0 }/' boss
 mutant bug "the Troll has no splash" src/models.sh \
@@ -1338,7 +1388,7 @@ mutant bug "the forest grows where the rival builds" src/maps/winters-edge.sh \
 mutant bug "there's another gap in the forest" src/maps/winters-edge.sh \
     's/"TTT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TTTTTTTTTTT\.\.TTTTTTTTTTT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TTT",/"TTT.................T..TTTTTTTT..TTTTTTTTTTT.................TTT",/; s/"TT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TTTTTTTTTTTT\.\.\.\.TTTTTTTTTTTT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TT",/"TT................TTT..TTTTTTT....TTTTTTTTTTTT................TT",/' lockstep
 mutant bug "monsters count for the rival's city" src/count-stats.sh \
-    's/UnitKind::Bear | UnitKind::Troll => {}/UnitKind::Bear | UnitKind::Troll => ${!stats}[${v}owner].city_value += PAWN_COST,/'
+    's/UnitKind::Bear | UnitKind::Troll | UnitKind::SlingshotGnome | UnitKind::HexShaman => {}/UnitKind::Bear | UnitKind::Troll | UnitKind::SlingshotGnome | UnitKind::HexShaman => ${!stats}[${v}owner].city_value += PAWN_COST,/'
 mutant bug "monsters draw the pawn's sheets" src/unit-sheet.sh \
     's/if \${!unit}\.owner == MONSTERS {/if false {/'
 mutant bug "a monster draws the goblin's sheet" src/unit-sheet.sh \

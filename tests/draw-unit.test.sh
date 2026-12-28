@@ -45,6 +45,8 @@ export ${v}bossdeath_View=view
 export ${v}bossdeath_DeathTextures=deaths
 export ${v}shots_View=view
 export ${v}shots_ProjectileTextures='projectile_names()'
+export ${v}shots_Blasts=blasts
+export ${v}shots_BlastTextures='blast_names()'
 export ${v}shots_Light=light
 export ${v}damage_Buildings=buildings
 export ${v}damage_Ruins=ruins
@@ -122,8 +124,13 @@ fn fx_names() -> [String; 2] {
 }
 
 // the projectiles' pictures, by ProjectileKind
-fn projectile_names() -> [String; 2] {
-    ["arrow", "bone"].map(String::from)
+fn projectile_names() -> [String; 4] {
+    ["arrow", "bone", "acorn", "hex"].map(String::from)
+}
+
+// by ProjectileKind, for one that explodes
+fn blast_names() -> [Option<String>; 4] {
+    [None, None, None, Some("hex_blast".to_string())]
 }
 
 fn draw_texture_ex(texture: &String, x: f32, y: f32, _color: Color, params: DrawTextureParams) {
@@ -538,7 +545,15 @@ fn the_troll_falls_where_it_died() {
 // each monster kind's first sheet is its idle one
 #[test]
 fn each_monster_kind_starts_at_its_own_sheets() {
-    let kinds = [UnitKind::TorchGoblin, UnitKind::SpearGoblin, UnitKind::Gnoll, UnitKind::Bear, UnitKind::Troll];
+    let kinds = [
+        UnitKind::TorchGoblin,
+        UnitKind::SpearGoblin,
+        UnitKind::Gnoll,
+        UnitKind::Bear,
+        UnitKind::Troll,
+        UnitKind::SlingshotGnome,
+        UnitKind::HexShaman,
+    ];
     assert_eq!(MONSTER_SHEET_FIRST.len(), kinds.len());
     for kind in kinds {
         let first = MONSTER_SHEETS[MONSTER_SHEET_FIRST[kind as usize - UnitKind::TorchGoblin as usize]].0;
@@ -611,9 +626,11 @@ fn projectiles_fly_drawn() {
         pos: vec2(500.0, 400.0),
         to: vec2(400.0, 300.0),
         damage: 1,
+        splash: 0.0,
     };
     let bone = Projectile { kind: ProjectileKind::Bone, pos: vec2(700.0, 400.0), to: vec2(800.0, 400.0), ..arrow };
     let projectiles = vec![arrow, bone];
+    let blasts: Vec<Blast> = vec![];
     let light = full_light();
     TIME.with(|time| *time.borrow_mut() = 0.25);
     ` ./draw-projectiles.sh ${v}shots_ `
@@ -630,6 +647,80 @@ fn projectiles_fly_drawn() {
     ` ./draw-projectiles.sh ${v}shots_ `
     let fogged = drawn();
     assert_eq!(fogged.iter().map(|draw| draw.texture.as_str()).collect::<Vec<_>>(), vec!["bone"], "an arrow in the fog was drawn");
+}
+
+// a Slingshot Gnome's acorn spins and a Hex Shaman's hex plays through its
+// frames, centered on where they are, by their own sizes
+#[test]
+fn acorns_and_hexes_fly_drawn() {
+    let view = vec2(100.0, 50.0);
+    let acorn = Projectile {
+        kind: ProjectileKind::Acorn,
+        owner: MONSTERS,
+        shooter: 9,
+        target: 1,
+        pos: vec2(500.0, 400.0),
+        to: vec2(400.0, 400.0),
+        damage: 1,
+        splash: 0.0,
+    };
+    let hex = Projectile { kind: ProjectileKind::Hex, pos: vec2(700.0, 400.0), splash: 56.0, ..acorn };
+    let projectiles = vec![acorn, hex];
+    let blasts: Vec<Blast> = vec![];
+    let light = full_light();
+    TIME.with(|time| *time.borrow_mut() = 0.25);
+    ` ./draw-projectiles.sh ${v}shots_ `
+    let turned = drawn_turned();
+    assert_eq!(turned.len(), 2);
+    let (acorn_drawn, acorn_turn) = &turned[0];
+    assert_eq!((acorn_drawn.texture.as_str(), acorn_drawn.x, *acorn_turn), ("acorn", 500.0 - 32.0 - 100.0, 0.0));
+    assert_eq!(acorn_drawn.source, Some(Rect::new(3.0 * 64.0, 0.0, 64.0, 64.0)), "the acorn isn't spinning");
+    let (hex_drawn, hex_turn) = &turned[1];
+    assert_eq!((hex_drawn.texture.as_str(), hex_drawn.x, hex_drawn.y, *hex_turn), ("hex", 700.0 - 64.0 - 100.0, 400.0 - 64.0 - 50.0, 0.0));
+    assert_eq!(hex_drawn.source, Some(Rect::new(0.0, 0.0, 128.0, 128.0)), "the hex's frame");
+}
+
+// a hex's explosion where it landed, over the body it hit, a frame each 6
+// ticks of its age and its last held; not under the fog
+#[test]
+fn blasts_are_drawn_where_hexes_landed() {
+    let view = vec2(100.0, 50.0);
+    let projectiles: Vec<Projectile> = vec![];
+    let light = full_light();
+    for (age, frame) in [(0, 0.0), (5, 0.0), (6, 1.0), (BLAST_TICKS - 1, 8.0)] {
+        let blasts = vec![Blast { kind: ProjectileKind::Hex, pos: vec2(600.0, 500.0), ticks: age }];
+        ` ./draw-projectiles.sh ${v}shots_ `
+        let drawn = drawn();
+        assert_eq!(drawn.len(), 1, "at {age}");
+        assert_eq!((drawn[0].texture.as_str(), drawn[0].x, drawn[0].y), ("hex_blast", 600.0 - 64.0 - 100.0, 500.0 - BODY_HEIGHT - 64.0 - 50.0));
+        assert_eq!(drawn[0].source, Some(Rect::new(frame * 128.0, 0.0, 128.0, 128.0)), "the frame at {age}");
+    }
+    let blasts = vec![Blast { kind: ProjectileKind::Hex, pos: vec2(600.0, 500.0), ticks: 3 }];
+    let mut light = full_light();
+    light[(500.0 / FOG_CELL) as usize * FOG_W + (600.0 / FOG_CELL) as usize] = 0.4;
+    ` ./draw-projectiles.sh ${v}shots_ `
+    assert!(drawn().is_empty(), "a blast in the fog was drawn");
+    // a kind without a blast sheet draws nothing
+    let blasts = vec![Blast { kind: ProjectileKind::Bone, pos: vec2(600.0, 500.0), ticks: 3 }];
+    let light = full_light();
+    ` ./draw-projectiles.sh ${v}shots_ `
+    assert!(drawn().is_empty());
+}
+
+// the Slingshot Gnome's and the Hex Shaman's sheets: idle, running, shooting
+#[test]
+fn the_gnome_and_the_shaman_draw_their_sheets() {
+    for (kind, name) in [(UnitKind::SlingshotGnome, "Slingshot Gnome/Slingshot Gnome"), (UnitKind::HexShaman, "Hex Shaman/Hex Shaman")] {
+        let strike = if kind == UnitKind::SlingshotGnome { "Shoot" } else { "Attack" };
+        for (running, striking, sheet) in [(false, false, "Idle"), (true, false, "Run"), (false, true, strike)] {
+            let mut units = vec![new_unit(MONSTERS, vec2(300.0, 200.0), running, false)];
+            units[0].kind = kind;
+            units[0].striking = striking;
+            ` ./unit-sheet.sh ${v}sheet_ `
+            assert_eq!(MONSTER_SHEETS[units[0].sheet].0, format!("{name}_{sheet}"), "{kind:?} running {running} striking {striking}");
+            assert_eq!(MONSTER_SHEETS[units[0].sheet].2, 192.0);
+        }
+    }
 }
 
 // the damage monsters have done: a health bar over a hurt building, flames on

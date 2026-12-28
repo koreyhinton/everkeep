@@ -114,10 +114,14 @@ cat << EOF
             ${v}shot.to.x.to_bits(),
             ${v}shot.to.y.to_bits(),
             ${v}shot.damage,
+            ${v}shot.splash.to_bits(),
         ]);
     }
     for ${v}ruin in ${!world}.ruins.iter() {
         ${v}words.extend([${v}ruin.owner as u32, ${v}ruin.pos.x.to_bits(), ${v}ruin.pos.y.to_bits(), ${v}ruin.ticks]);
+    }
+    for ${v}blast in ${!world}.blasts.iter() {
+        ${v}words.extend([${v}blast.kind as u32, ${v}blast.pos.x.to_bits(), ${v}blast.pos.y.to_bits(), ${v}blast.ticks]);
     }
     for ${v}word in ${v}words {
         for ${v}byte in ${v}word.to_le_bytes() {

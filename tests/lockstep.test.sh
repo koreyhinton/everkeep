@@ -87,6 +87,7 @@ export ${v}fly_Projectiles=world.projectiles
 export ${v}fly_Units=world.units
 export ${v}fly_Buildings=world.buildings
 export ${v}fly_MonstersKilled=world.monsters_killed
+export ${v}fly_Blasts=world.blasts
 export ${v}defeat_Units=world.units
 export ${v}defeat_Buildings=world.buildings
 export ${v}defeat_Out=world.out
@@ -732,6 +733,31 @@ fn a_fight_with_the_troll_is_the_same_on_every_machine() {
         checksum_of(&world)
     };
     assert_eq!(play(), play(), "a fight with the Troll isn't deterministic");
+}
+
+// a Hex Shaman and a Slingshot Gnome throwing at bunched-up warriors, the
+// hexes exploding among them: the same on two sims
+#[test]
+fn a_fight_with_a_shaman_is_the_same_on_every_machine() {
+    let play = || {
+        let mut world = world_with(&OPEN_GROUND, &[
+            (MONSTERS, UnitKind::HexShaman, vec2(1700.0, 1200.0)),
+            (MONSTERS, UnitKind::SlingshotGnome, vec2(1700.0, 1260.0)),
+            (0, UnitKind::Warrior, vec2(1400.0, 1200.0)),
+            (0, UnitKind::Warrior, vec2(1400.0, 1230.0)),
+            (0, UnitKind::Warrior, vec2(1400.0, 1170.0)),
+        ]);
+        let mut confirmed = BTreeMap::new();
+        confirmed.insert(0, [vec![Command::Attack { units: vec![2, 3, 4], target: 0 }], vec![]]);
+        let mut blasts = 0;
+        run_turns_watching(&mut world, confirmed, 40, |world| blasts = blasts.max(world.blasts.len()));
+        assert!(blasts > 0, "no hex exploded");
+        let hurt = world.units.iter().filter(|unit| unit.owner == 0 && unit.wounds > 0).count();
+        let dead = 3 - world.units.iter().filter(|unit| unit.owner == 0).count();
+        assert!(hurt + dead >= 2, "the hexes hurt only one warrior");
+        checksum_of(&world)
+    };
+    assert_eq!(play(), play(), "a fight with a Shaman isn't deterministic");
 }
 
 // a raid on the map, its raiders marching out of the forest: the same on
@@ -2742,11 +2768,18 @@ fn the_checksum_covers_fighting() {
         world.projectiles.push(Projectile { pos: vec2(0.0, 1.0), ..ARROW });
         world.units[0].heading = Some(vec2(5.0, 5.0));
         world.ruins.push(Ruin { owner: 0, pos: vec2(1.0, 1.0), hitbox: HOUSE_HITBOX, ticks: 5 });
+        world.blasts.push(Blast { kind: ProjectileKind::Hex, pos: vec2(1.0, 1.0), ticks: 5 });
     };
     let mut world = world_with(&OPEN_GROUND, &[(0, UnitKind::Warrior, vec2(1400.0, 1200.0)), (MONSTERS, UnitKind::Bear, vec2(1600.0, 1200.0))]);
     with_tower(&mut world);
     let base = checksum_of(&world);
-    let changes: [(&str, fn(&mut World)); 26] = [
+    let changes: [(&str, fn(&mut World)); 32] = [
+        ("a projectile's splash", |world| world.projectiles[0].splash = 4.0),
+        ("a blast", |world| world.blasts.push(Blast { kind: ProjectileKind::Hex, pos: vec2(1.0, 1.0), ticks: 5 })),
+        ("a blast's kind", |world| world.blasts[0].kind = ProjectileKind::Bone),
+        ("a blast's x", |world| world.blasts[0].pos.x += 1.0),
+        ("a blast's y", |world| world.blasts[0].pos.y += 1.0),
+        ("a blast's ticks", |world| world.blasts[0].ticks += 1),
         ("wounds", |world| world.units[0].wounds = 5),
         ("winding", |world| world.units[1].winding = 5),
         ("boss", |world| world.units[1].boss = true),
@@ -2791,6 +2824,7 @@ const ARROW: Projectile = Projectile {
     pos: Vec2::ZERO,
     to: Vec2::ZERO,
     damage: ARCHER_DAMAGE,
+    splash: 0.0,
 };
 
 // an attack-move sends the player's warriors there spread as a Move,
@@ -2863,6 +2897,7 @@ fn a_new_game_has_nothing_in_flight() {
     let mut world = new_world(3);
     world.projectiles.push(ARROW);
     world.ruins.push(Ruin { owner: 0, pos: vec2(1.0, 1.0), hitbox: HOUSE_HITBOX, ticks: 5 });
+    world.blasts.push(Blast { kind: ProjectileKind::Hex, pos: vec2(1.0, 1.0), ticks: 5 });
     world.boss_woke = Some(5);
     world.boss_shown = true;
     world.boss_last = Some((vec2(1.0, 1.0), false, UnitKind::Troll));
@@ -2872,6 +2907,7 @@ fn a_new_game_has_nothing_in_flight() {
     ` ./world-reset.sh ${v}reset_ `
     assert!(world.projectiles.is_empty(), "an arrow outlived its game");
     assert!(world.ruins.is_empty(), "a ruin outlived its game");
+    assert!(world.blasts.is_empty(), "a blast outlived its game");
     assert_eq!(world.boss_woke, None, "the boss woke last game");
     assert!(!world.boss_shown, "the boss's bar outlived its game");
     assert_eq!(world.boss_last, None, "the boss was seen last game");

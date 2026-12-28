@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Projectiles Units Buildings MonstersKilled
+. ${NSMAP}/bind ${v} Projectiles Units Buildings MonstersKilled Blasts
 
 cat << EOF
 
@@ -16,6 +16,14 @@ cat << EOF
     // (by a monster, at a building it fights, which stays put) takes its
     // damage. The dead are removed in
     // strike.sh, and what's destroyed in update-buildings.sh.
+    // One with a splash (a Shaman's hex) explodes where it lands, its
+    // target there or not: every player's pawn and warrior but its target
+    // within its splash of the ground under it takes its damage too, and a
+    // Blast goes there (Blasts, aged a tick here and gone at BLAST_TICKS).
+    for ${v}blast in ${!blasts}.iter_mut() {
+        ${v}blast.ticks += 1;
+    }
+    ${!blasts}.retain(|blast| blast.ticks < BLAST_TICKS);
     ${!projectiles}.retain_mut(|${v}shot| {
         let ${v}target = ${!units}.iter_mut().find(|unit| unit.id == ${v}shot.target);
         let ${v}site = ${!buildings}.iter_mut().find(|building| building.id == ${v}shot.target);
@@ -39,6 +47,20 @@ cat << EOF
         if let Some(${v}building) = ${v}site.filter(|_| ${v}lands) {
             let ${v}max_hp = BUILDING_INFO[${v}building.kind as usize].max_hp;
             ${v}building.wounds = (${v}building.wounds + ${v}shot.damage).min(${v}max_hp);
+        }
+        if ${v}lands && ${v}shot.splash > 0.0 {
+            let ${v}ground = ${v}shot.pos + vec2(0.0, BODY_HEIGHT);
+            for ${v}other in ${!units}.iter_mut() {
+                let ${v}caught = matches!(${v}other.kind, UnitKind::Pawn | UnitKind::Warrior)
+                    && ${v}other.id != ${v}shot.target
+                    && (${v}other.pos - ${v}ground).length() <= ${v}shot.splash;
+                if ${v}caught {
+                    let ${v}max_hp = UNIT_INFO[${v}other.kind as usize].max_hp;
+                    ${v}other.wounds = (${v}other.wounds + ${v}shot.damage).min(${v}max_hp);
+                    ${v}other.hit_by = Some(${v}shot.shooter);
+                }
+            }
+            ${!blasts}.push(Blast { kind: ${v}shot.kind, pos: ${v}ground, ticks: 0 });
         }
         !${v}lands
     });

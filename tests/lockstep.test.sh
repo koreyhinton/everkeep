@@ -49,6 +49,7 @@ export ${v}rival_Player=1
 export ${v}rival_Start=world.start[1]
 export ${v}rival_Units=world.units
 export ${v}rival_Buildings=world.buildings
+export ${v}rival_Out=world.out
 export ${v}rival_Orders=rival_cmds
 export ${v}vill_Units=world.units
 export ${v}vill_Buildings=world.buildings
@@ -86,6 +87,11 @@ export ${v}fly_Projectiles=world.projectiles
 export ${v}fly_Units=world.units
 export ${v}fly_Buildings=world.buildings
 export ${v}fly_MonstersKilled=world.monsters_killed
+export ${v}defeat_Units=world.units
+export ${v}defeat_Buildings=world.buildings
+export ${v}defeat_Out=world.out
+export ${v}defeat_HadHall=world.had_hall
+export ${v}defeat_Ticks=world.ticks
 export ${v}raids_Units=world.units
 export ${v}raids_Raids=DEFAULT_MAP.raids
 export ${v}raids_Lairs=DEFAULT_MAP.lairs
@@ -262,6 +268,7 @@ fn run_turns_with_rival(
         ` ./fly.sh ${v}fly_ `
         ` ./strike.sh ${v}strike_ `
         ` ./update-buildings.sh ${v}bld_ `
+        ` ./update-defeat.sh ${v}defeat_ `
         ` ./update-raids.sh ${v}raids_ `
         ` ./update-objectives.sh ${v}obj_ `
         watch(world);
@@ -653,6 +660,47 @@ fn the_checksum_covers_the_raids() {
     assert_ne!(checksum_of(&raider), before, "a raider isn't in the checksum");
 }
 
+// who's out, and who's had a hall, are sim state
+#[test]
+fn the_checksum_covers_defeat() {
+    let before = checksum_of(&new_world(42));
+    for player in 0..2usize {
+        let mut out = new_world(42);
+        out.out[player] = Some(7);
+        assert_ne!(checksum_of(&out), before, "player {player} out isn't in the checksum");
+        let mut later = new_world(42);
+        later.out[player] = Some(8);
+        assert_ne!(checksum_of(&later), checksum_of(&out), "when player {player} went out isn't in the checksum");
+        let mut had = new_world(42);
+        had.had_hall[player] = true;
+        assert_ne!(checksum_of(&had), before, "player {player}'s had hall isn't in the checksum");
+    }
+}
+
+// a player's hall burning down puts them out and their village falls, the
+// same on two sims, while the rival plays on
+#[test]
+fn a_fall_is_the_same_on_every_machine() {
+    let play = || {
+        let mut world = new_world_on(&DEFAULT_MAP, 9);
+        let start = world.start[0];
+        let hall = finished_hall(&mut world, 0, start + vec2(0.0, -200.0));
+        run_rival(&mut world, DEFAULT_MAP.rival_script, 0, 5);
+        assert_eq!(world.had_hall, [true, false]);
+        assert_eq!(world.out, [None, None]);
+        let burning = world.buildings.iter_mut().find(|building| building.id == hall).unwrap();
+        burning.wounds = BUILDING_INFO[burning.kind as usize].max_hp;
+        run_rival(&mut world, DEFAULT_MAP.rival_script, 5, 5);
+        assert!(world.out[0].is_some(), "player 0 isn't out with their only hall burned down");
+        assert_eq!(world.out[1], None, "the rival went out");
+        assert!(!world.units.iter().any(|unit| unit.owner == 0), "player 0's units outlived their village");
+        assert!(!world.buildings.iter().any(|building| building.owner == 0), "player 0's buildings outlived their village");
+        assert!(world.buildings.iter().any(|building| building.owner == 1), "the rival stopped building");
+        checksum_of(&world)
+    };
+    assert_eq!(play(), play(), "a fall isn't deterministic");
+}
+
 // a raid on the map, its raiders marching out of the forest: the same on
 // two sims
 #[test]
@@ -683,11 +731,14 @@ fn a_new_game_starts_the_raids_over() {
     world.ticks = NIGHTS[1].from;
     world.greed = [9, 4];
     world.raided = vec![Some((5, 0))];
+    world.out = [Some(4), None];
+    world.had_hall = [true, true];
     let map = &DEFAULT_MAP;
     let seed = 3u64;
     ` ./world-reset.sh ${v}reset_ `
     assert_eq!((world.ticks, world.greed), (0, [0; 2]), "a new game kept the last one's clock or greed");
     assert!(world.raided.is_empty(), "a new game kept the last one's raids");
+    assert_eq!((world.out, world.had_hall), ([None; 2], [false; 2]), "a new game kept the last one's defeat");
 }
 
 // the offline rival's script never draws a raid by itself: its houses
@@ -2177,6 +2228,32 @@ fn the_forest_leaves_every_start_room_for_the_rivals_base() {
                     let clear = ((at.y / CELL) as usize..((at.y + size.y) / CELL).ceil() as usize)
                         .all(|cy| ((at.x / CELL) as usize..((at.x + size.x) / CELL).ceil() as usize).all(|cx| !world.grid.blocked[cy * GRID_W + cx]));
                     assert!(clear, "started at {start:?}, the rival's {kind:?} has something in its way");
+                }
+            }
+        }
+    }
+}
+
+// The rival's base is out of its guard's reach of every lair (its
+// buildings' clearance, from every start), so its warriors (rival-orders.sh)
+// only set on monsters that come to it, never on a lair minding its own.
+#[test]
+fn the_rivals_base_is_out_of_guard_range_of_the_lairs() {
+    let monsters = lair_spots(DEFAULT_MAP.lairs, |lair| lair.monsters);
+    for spawn in DEFAULT_MAP.spawns {
+        for spread in (0..11 * 11).map(|i| vec2((i % 11) as f32 * 20.0 - 100.0, (i / 11) as f32 * 20.0 - 100.0)) {
+            let start = *spawn + spread;
+            let flip = vec2(if start.x > WORLD_W / 2.0 { -1.0 } else { 1.0 }, if start.y > WORLD_H / 2.0 { -1.0 } else { 1.0 });
+            for step in DEFAULT_MAP.rival_script {
+                if let RivalOrder::Build(kind, offset) = step.order {
+                    let at = start + offset * flip;
+                    let clearance = BUILDING_INFO[kind as usize].clearance;
+                    let rect = Rect::new(at.x + clearance.x, at.y + clearance.y, clearance.w, clearance.h);
+                    for (_, pos) in monsters.iter() {
+                        let near = vec2(pos.x.clamp(rect.x, rect.right()), pos.y.clamp(rect.y, rect.bottom()));
+                        let dist = (*pos - near).length();
+                        assert!(dist > RIVAL_GUARD_RADIUS, "started at {start:?}, the rival's {kind:?} is {dist} from a lair's monster at {pos:?}");
+                    }
                 }
             }
         }

@@ -331,8 +331,16 @@ mutant bug "a raider waits to be bothered" src/update-fights.sh \
     's/(\${v}raider || \${v}bothered\[\${v}unit\.lair\])/${v}bothered[${v}unit.lair]/'
 mutant bug "a raider fights the other player's buildings" src/update-fights.sh \
     's/\${v}raided\.is_none_or(|target| owner == target)/true/'
-mutant bug "a raider fights back at the other player's tower" src/update-fights.sh \
-    's/ \&\& \${v}fair(site\.1)//'
+mutant bug "a raider lets the other player's tower shoot it" src/update-fights.sh \
+    's/site.0 == \*id \&\& site.1 != MONSTERS \&\& /site.0 == *id \&\& ${v}fair(site.1) \&\& /'
+mutant bug "a walled-off raider never breaks through" src/update-fights.sh \
+    's/if \${v}wall.is_some() \&\& \${v}wall != \${v}unit.foe {/if false {/'
+mutant bug "every monster breaks through walls" src/update-fights.sh \
+    's/^                if \${v}raider {$/                if ${v}monster {/'
+mutant bug "a raider breaks through the farthest building" src/update-fights.sh \
+    's/let mut \${v}wall_gap = MONSTER_SIGHT;/let mut ${v}wall_gap = 0.0f32;/; s/if \${v}gap <= \${v}wall_gap {/if ${v}gap >= ${v}wall_gap \&\& ${v}gap <= MONSTER_SIGHT {/'
+mutant bug "a raider still on its way breaks through" src/update-fights.sh \
+    '232s/} else if \${v}unit.path.is_empty() \&\& (\${v}unit.target - \${v}unit.pos).length() < 1.0 {/} else if true {/'
 mutant bug "a raider marches on the keep before houses" src/update-fights.sh \
     's/let \${v}key = (!\*\${v}house,/let ${v}key = (false,/'
 mutant bug "a raider marches on the farthest building" src/update-fights.sh \

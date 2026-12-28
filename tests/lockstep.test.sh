@@ -2769,6 +2769,37 @@ fn an_attack_move_sends_your_warriors_fighting() {
     }
 }
 
+// player 0's hall ringed by player 1's towers (flush, their cells blocked)
+// and a raider after player 0 outside: it paths as near as it can, breaks
+// through the nearest tower, then goes through the gap to the hall
+#[test]
+fn a_raider_breaks_through_a_wall_to_its_target() {
+    let hall_at = vec2(1600.0, 1200.0);
+    let mut world = world_with(&OPEN_GROUND, &[(MONSTERS, UnitKind::TorchGoblin, hall_at + vec2(0.0, 400.0))]);
+    world.units[0].raiding = Some(0);
+    let hall = finished_hall(&mut world, 0, hall_at);
+    let mut wall: Vec<u32> = vec![];
+    for i in 0..5 {
+        let x = hall_at.x - 200.0 + 100.0 * i as f32;
+        wall.push(finished(&mut world, 1, BuildingKind::Tower, vec2(x, hall_at.y - 112.0)));
+        wall.push(finished(&mut world, 1, BuildingKind::Tower, vec2(x, hall_at.y + 96.0)));
+    }
+    for side in [-200.0, 200.0] {
+        wall.push(finished(&mut world, 1, BuildingKind::Tower, vec2(hall_at.x + side, hall_at.y)));
+        wall.push(finished(&mut world, 1, BuildingKind::Tower, vec2(hall_at.x + side, hall_at.y - 16.0)));
+    }
+    run_turns(&mut world, BTreeMap::new(), 60);
+    let wounds = |world: &World, id: u32| world.buildings.iter().find(|building| building.id == id).map_or(0, |building| building.wounds);
+    assert_eq!(wounds(&world, hall), 0, "the raider got through a closed wall");
+    let struck: Vec<u32> = wall.iter().copied().filter(|id| wounds(&world, *id) > 0).collect();
+    assert_eq!(struck.len(), 1, "the raider didn't break through one piece of the wall: {struck:?}");
+    // that piece down, it goes through the gap
+    let piece = world.buildings.iter_mut().find(|building| building.id == struck[0]).unwrap();
+    piece.wounds = BUILDING_INFO[piece.kind as usize].max_hp;
+    run_turns(&mut world, BTreeMap::new(), 120);
+    assert!(wounds(&world, hall) > 0, "the raider didn't go through the gap to the hall");
+}
+
 // a new game has nothing in flight from the last one
 #[test]
 fn a_new_game_has_nothing_in_flight() {

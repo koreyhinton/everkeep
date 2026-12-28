@@ -22,9 +22,12 @@ cat << EOF
     //   nothing on the way. One with no foe left goes back too.
     // - A raider (raiding a player, from update-raids.sh) is always
     //   bothered, has no leash and never goes back. Its foes are the
-    //   nearest pawn or warrior in MONSTER_SIGHT, else its target's
-    //   building that shot it, else its target's nearest building in
-    //   MONSTER_SIGHT: never the other player's buildings. With no foe it
+    //   nearest pawn or warrior in MONSTER_SIGHT, else the building that
+    //   shot it (whoever's), else its target's nearest building in
+    //   MONSTER_SIGHT: it never seeks out the other player's buildings.
+    //   Walled off from its foe (it's walked as near as it can, and it's
+    //   still out of reach), it breaks through: the nearest building to it
+    //   in MONSTER_SIGHT, whoever's, becomes its foe. With no foe it
     //   walks to its mark, the middle of its target's nearest house, else
     //   their nearest building; a target with no buildings left gives way
     //   to the other player, and with neither having any it goes to its
@@ -129,7 +132,7 @@ cat << EOF
             }
             // no one to fight: the building that shot it, else the nearest
             let ${v}shooter = ${v}unit.hit_by.filter(|id| {
-                ${v}sites.iter().any(|site| site.0 == *id && ${v}fair(site.1) && (${v}nearest(&site.2, ${v}unit.pos) - ${v}unit.pos).length() <= MONSTER_SIGHT)
+                ${v}sites.iter().any(|site| site.0 == *id && site.1 != MONSTERS && (${v}nearest(&site.2, ${v}unit.pos) - ${v}unit.pos).length() <= MONSTER_SIGHT)
             });
             let mut ${v}best = MONSTER_SIGHT;
             let mut ${v}near_site: Option<u32> = None;
@@ -228,6 +231,23 @@ cat << EOF
                 ${v}unit.repath = true;
             } else if ${v}unit.path.is_empty() && (${v}unit.target - ${v}unit.pos).length() < 1.0 {
                 ${v}unit.target = ${v}foe_pos;
+                // as near as it can get, and still out of reach: a raider
+                // is walled off, and breaks through the nearest building
+                if ${v}raider {
+                    let mut ${v}wall_gap = MONSTER_SIGHT;
+                    let mut ${v}wall: Option<u32> = None;
+                    for (${v}id, _, ${v}rect) in ${v}sites.iter() {
+                        let ${v}gap = (${v}nearest(${v}rect, ${v}unit.pos) - ${v}unit.pos).length();
+                        if ${v}gap <= ${v}wall_gap {
+                            ${v}wall_gap = ${v}gap;
+                            ${v}wall = Some(*${v}id);
+                        }
+                    }
+                    if ${v}wall.is_some() && ${v}wall != ${v}unit.foe {
+                        ${v}unit.foe = ${v}wall;
+                        ${v}unit.chase_at = vec2(f32::MAX, f32::MAX);
+                    }
+                }
             }
         }
         ${v}unit.hit_by = None;

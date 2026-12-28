@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units Buildings Props View BuildingTextures PawnTextures PropTextures Tiles TreeTextures Me Light BarTextures Lairs LairTextures
+. ${NSMAP}/bind ${v} Units Buildings Props View BuildingTextures PawnTextures PropTextures Tiles TreeTextures Me Light BarTextures Lairs LairTextures FenceTexture
 
 cat << EOF
 
@@ -16,11 +16,15 @@ cat << EOF
     // six gold stones, then the sheep's 6 idle frames of 128 px; TreeTextures
     // are 4 kinds of 8-frame swaying trees, 192 px wide (a yard's tree is
     // Tree3 or Tree4). BarTextures are the progress bar's [base, fill].
+    // FenceTexture is the Wooden Fence's 4 x 3 sheet of 64 px pieces: a
+    // fence tile draws the piece FENCE_PIECES gives for its fence
+    // neighbors, in its tile, sorted by its tile's bottom like a tree.
     let ${v}building = 0u8;
     let ${v}unit = 1u8;
     let ${v}tree = 2u8;
     let ${v}prop = 3u8;
     let ${v}lair = 4u8;
+    let ${v}fence = 5u8;
     let mut ${v}order: Vec<(f32, u8, usize)> = vec![]; // (y, kind, index)
     // under the fog: a rival building once seen, a rival unit only while the
     // fog cell at its feet is at least half lit (Light, from update-fog.sh)
@@ -61,13 +65,14 @@ cat << EOF
         for (${v}col, ${v}tile) in ${v}line.chars().enumerate() {
             let ${v}left = ${v}col as f32 * TILE - ${!view}.x;
             let ${v}bottom = (${v}row + 1) as f32 * TILE - ${!view}.y;
-            let ${v}near = ${v}tile == 'T'
+            let ${v}near = (${v}tile == 'T' || ${v}tile == 'F')
                 && ${v}left > -2.0 * TILE
                 && ${v}left < screen_width() + TILE
                 && ${v}bottom > -TILE
                 && ${v}bottom < screen_height() + 4.0 * TILE;
             if ${v}near {
-                ${v}order.push((${v}bottom + ${!view}.y, ${v}tree, ${v}row * 4096 + ${v}col));
+                let ${v}which = if ${v}tile == 'F' { ${v}fence } else { ${v}tree };
+                ${v}order.push((${v}bottom + ${!view}.y, ${v}which, ${v}row * 4096 + ${v}col));
             }
         }
     }
@@ -90,6 +95,27 @@ cat << EOF
                 WHITE,
                 DrawTextureParams {
                     source: Some(Rect::new(${v}frame as f32 * 192.0, 0.0, 192.0, ${v}h)),
+                    ..Default::default()
+                },
+            );
+        } else if *${v}kind == ${v}fence {
+            let ${v}col = *${v}i % 4096;
+            let ${v}row = *${v}i / 4096;
+            let ${v}is_fence = |row: Option<usize>, col: Option<usize>| {
+                row.zip(col).and_then(|(row, col)| ${!tiles}.get(row).and_then(|line| line.chars().nth(col))) == Some('F')
+            };
+            let ${v}sides = ${v}is_fence(Some(${v}row), ${v}col.checked_sub(1)) as usize
+                | (${v}is_fence(Some(${v}row), Some(${v}col + 1)) as usize) << 1
+                | (${v}is_fence(${v}row.checked_sub(1), Some(${v}col)) as usize) << 2
+                | (${v}is_fence(Some(${v}row + 1), Some(${v}col)) as usize) << 3;
+            let (${v}piece_col, ${v}piece_row) = FENCE_PIECES[${v}sides];
+            draw_texture_ex(
+                &${!fence_texture},
+                ${v}col as f32 * TILE - ${!view}.x,
+                ${v}row as f32 * TILE - ${!view}.y,
+                WHITE,
+                DrawTextureParams {
+                    source: Some(Rect::new(${v}piece_col as f32 * TILE, ${v}piece_row as f32 * TILE, TILE, TILE)),
                     ..Default::default()
                 },
             );

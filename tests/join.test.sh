@@ -3,9 +3,9 @@
 # Prints the multiplayer screens' unit tests, and the end screen's, as one
 # Rust file (test.sh writes it to tests/join.rs).
 #
-# The multiplayer menu, the Enter code screen and the waiting notice, a frame
-# at a time: their buttons (mp-menu-buttons.sh, code-buttons.sh,
-# notice-buttons.sh), clicking them (press-button.sh), typing a code
+# The map pick, the multiplayer menu, the Enter code screen and the waiting
+# notice, a frame at a time: their buttons (map-buttons.sh,
+# mp-menu-buttons.sh, code-buttons.sh, notice-buttons.sh), clicking them (press-button.sh), typing a code
 # (update-code.sh), asking the server (match-url.sh) and reading its reply
 # (join-reply.sh), and the drawing (draw-menu-buttons.sh, draw-code.sh,
 # draw-notice.sh). The end screen: whether the game has ended (outcome.sh), its
@@ -19,6 +19,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../src" || exit 1
 v=mn_
 # maps
 export ${v}mpbtn_MenuButtons=menu_buttons
+export ${v}mapbtn_MenuButtons=menu_buttons
 export ${v}codebtn_Code=code
 export ${v}codebtn_MenuButtons=menu_buttons
 export ${v}notebtn_Label=label
@@ -71,8 +72,10 @@ EOF
 
 # the game's constants and types, and orc pathfinding's PathGrid (World holds one)
 ./models.sh
-# and the map, Winter's Edge (its own file, one per map)
+# and the maps (a file each), then MAPS, every map
 ./maps/winters-edge.sh
+./maps/outer-gates.sh
+./maps/index.sh
 ${ORC_PATHFINDING}/models.sh "${ORC_PATHFINDING_VERSION}" || exit 1
 
 cat << EOF
@@ -178,6 +181,12 @@ fn take_draws() -> Vec<Draw> {
 fn menu_screen() -> Vec<MenuButton> {
     let menu_buttons: Vec<MenuButton>;
     ` ./mp-menu-buttons.sh ${v}mpbtn_ `
+    menu_buttons
+}
+
+fn map_screen() -> Vec<MenuButton> {
+    let menu_buttons: Vec<MenuButton>;
+    ` ./map-buttons.sh ${v}mapbtn_ `
     menu_buttons
 }
 
@@ -345,6 +354,23 @@ fn the_multiplayer_menu_offers_each_way_to_join() {
     }
 }
 
+// offline Play asks which map: a button for each of MAPS, by its name, in
+// its order, and Back
+#[test]
+fn the_map_pick_offers_each_map() {
+    let menu_buttons = map_screen();
+    let labels: Vec<&str> = menu_buttons.iter().map(|button| button.label.as_str()).collect();
+    assert_eq!(labels, ["Winter's Edge", "The Outer Gates", "Back"]);
+    let mut expected: Vec<(&str, MenuAction)> = MAPS.iter().enumerate().map(|(i, map)| (map.name, MenuAction::PickMap(i))).collect();
+    expected.push(("Back", MenuAction::Back));
+    for (label, action) in expected {
+        let pos = center(&menu_buttons, label);
+        let mut held = None;
+        let tapped = press(&menu_buttons, &mut held, Input { pos, left_pressed: true, left_released: true, ..Input::default() });
+        assert_eq!(tapped, Some(action), "{label:?}");
+    }
+}
+
 // a button needs the press and the release both on it: the click that closes
 // the preamble (its press was on another screen) types nothing, and sliding
 // off a button, or onto one, does nothing
@@ -492,6 +518,10 @@ fn the_screens_fit_a_phone() {
         let menu_buttons = menu_screen();
         let title = draw_notice("Multiplayer", "", menu_buttons[0].rect.y - 20.0);
         assert_fits(&menu_buttons, &title, size, "the menu");
+
+        let menu_buttons = map_screen();
+        let title = draw_notice("Choose a map", "", menu_buttons[0].rect.y - 20.0);
+        assert_fits(&menu_buttons, &title, size, "the map pick");
 
         let menu_buttons = code_screen("WWWWW");
         let above = draw_code("WWWWW", "No match is waiting with that code", &menu_buttons);

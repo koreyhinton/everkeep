@@ -168,12 +168,12 @@ cat << 'EOF'
         // (placeholders, to tune in play): lairs 0, 1 and 2 are the goblins'
         // camp, the heart of the forest and the bears' cave
         raids: &[
-            Raid { night: 0, lair: 0, count: 2, boss: false },
-            Raid { night: 1, lair: 0, count: 3, boss: false },
-            Raid { night: 1, lair: 1, count: 2, boss: false },
-            Raid { night: 2, lair: 0, count: 3, boss: false },
-            Raid { night: 2, lair: 1, count: 3, boss: false },
-            Raid { night: 2, lair: 2, count: 3, boss: false },
+            Raid { night: 0, lair: 0, count: 2, boss: false, always: false },
+            Raid { night: 1, lair: 0, count: 3, boss: false, always: false },
+            Raid { night: 1, lair: 1, count: 2, boss: false, always: false },
+            Raid { night: 2, lair: 0, count: 3, boss: false, always: false },
+            Raid { night: 2, lair: 1, count: 3, boss: false, always: false },
+            Raid { night: 2, lair: 2, count: 3, boss: false, always: false },
         ],
         // the Troll, in the heart of the forest: it stays there, never
         // raiding (no raid brings it), for the players to come and fight

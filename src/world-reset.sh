@@ -47,14 +47,14 @@ cat << EOF
     ${!world}.boss_fell = None;
     ${!world}.explored = vec![false; FOG_W * FOG_H];
 
-    // the grid: each tree tile blocks its cells
+    // the grid: each tree or fence tile blocks its cells
     ${!world}.grid = PathGrid { w: GRID_W, h: GRID_H, blocked: vec![false; GRID_W * GRID_H] };
     let ${v}per_tile = (TILE / CELL) as usize;
     for (${v}row, ${v}line) in ${!map}.tiles.iter().enumerate() {
         for (${v}col, ${v}tile) in ${v}line.chars().enumerate() {
             for ${v}cy in ${v}row * ${v}per_tile..(${v}row + 1) * ${v}per_tile {
                 for ${v}cx in ${v}col * ${v}per_tile..(${v}col + 1) * ${v}per_tile {
-                    if ${v}tile == 'T' && ${v}cx < GRID_W && ${v}cy < GRID_H {
+                    if (${v}tile == 'T' || ${v}tile == 'F') && ${v}cx < GRID_W && ${v}cy < GRID_H {
                         ${!world}.grid.blocked[${v}cy * GRID_W + ${v}cx] = true;
                     }
                 }

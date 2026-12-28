@@ -30,8 +30,9 @@ export ${v}world_Props='no_props()'
 export ${v}world_PropTextures='prop_names()'
 export ${v}world_PawnTextures=pawn_textures
 # no map: these tests draw units and buildings, not trees
-export ${v}world_Tiles=NO_TILES
+export ${v}world_Tiles='tiles()'
 export ${v}world_TreeTextures='no_trees()'
+export ${v}world_FenceTexture='"fence".to_string()'
 # no fog: everything is in sight, including the other player's units
 export ${v}world_Me=0
 export ${v}world_Light='full_light()'
@@ -69,8 +70,10 @@ EOF
 
 # the game's constants and types
 ./models.sh
-# and the map, Winter's Edge (its own file, one per map)
+# and the maps (a file each), then MAPS, every map
 ./maps/winters-edge.sh
+./maps/outer-gates.sh
+./maps/index.sh
 ${ORC_PATHFINDING}/models.sh "${ORC_PATHFINDING_VERSION}" || exit 1
 
 # between heredocs, not in backticks, so a version mismatch stops generation
@@ -95,14 +98,27 @@ thread_local! {
     static TURNED: RefCell<Vec<f32>> = RefCell::new(Vec::new());
     // the clock get_time() reads
     static TIME: RefCell<f64> = const { RefCell::new(0.0) };
+    // the map's tiles draw-world.sh draws (none, unless a test sets them)
+    static TILES: RefCell<&'static [&'static str]> = const { RefCell::new(&[]) };
 }
 
-const NO_TILES: &[&str] = &[];
+fn tiles() -> &'static [&'static str] {
+    TILES.with(|tiles| *tiles.borrow())
+}
+
+// the screen draw-world.sh keeps its trees and fences near
+fn screen_width() -> f32 {
+    800.0
+}
+
+fn screen_height() -> f32 {
+    600.0
+}
 const NO_LAIRS: &[Lair] = &[];
 
 // the lair props, by LairPropKind
-fn lair_names() -> [String; 5] {
-    ["hut", "cave", "dead_tree", "spike", "bones"].map(String::from)
+fn lair_names() -> [String; 7] {
+    ["hut", "cave", "dead_tree", "spike", "bones", "gnome_hut", "gnome_tower"].map(String::from)
 }
 
 fn full_light() -> Vec<f32> {
@@ -553,6 +569,7 @@ fn each_monster_kind_starts_at_its_own_sheets() {
         UnitKind::Troll,
         UnitKind::SlingshotGnome,
         UnitKind::HexShaman,
+        UnitKind::Minotaur,
     ];
     assert_eq!(MONSTER_SHEET_FIRST.len(), kinds.len());
     for kind in kinds {
@@ -723,6 +740,20 @@ fn the_gnome_and_the_shaman_draw_their_sheets() {
     }
 }
 
+// the Minotaur's sheets: idle, walking, attacking, in 320 px frames, each
+// as many frames as its picture is wide
+#[test]
+fn the_minotaur_draws_its_sheets() {
+    for (running, striking, sheet, frames) in [(false, false, "Idle", 16), (true, false, "Walk", 8), (false, true, "Attack", 12)] {
+        let mut units = vec![new_unit(MONSTERS, vec2(300.0, 200.0), running, false)];
+        units[0].kind = UnitKind::Minotaur;
+        units[0].striking = striking;
+        ` ./unit-sheet.sh ${v}sheet_ `
+        let (name, count, size, _) = MONSTER_SHEETS[units[0].sheet];
+        assert_eq!((name, count, size), (format!("Minotaur/Minotaur_{sheet}").as_str(), frames, 320.0), "running {running} striking {striking}");
+    }
+}
+
 // the damage monsters have done: a health bar over a hurt building, flames on
 // one under half its hp, and a ruin's explosion and fire; this player's, and
 // a rival's only where it's lit
@@ -789,4 +820,53 @@ fn damage_is_drawn() {
         }
     }
 }
+// A fence tile draws the piece of the Wooden Fence sheet for its fence
+// neighbors (FENCE_PIECES), in its tile: here a pen with its corners, its
+// runs, and a 2-tile gate in its top, whose sides end in posts.
+#[test]
+fn a_fence_draws_the_piece_for_its_neighbors() {
+    TILES.with(|tiles| {
+        *tiles.borrow_mut() = &[
+            "......",
+            ".FF..FF",
+            ".F....F",
+            ".FFFFFF",
+        ]
+    });
+    let (hall_textures, pawn_textures) = textures();
+    let units: Vec<Unit> = vec![];
+    let buildings: Vec<Building> = vec![];
+    let view = vec2(10.0, 20.0);
+    ` ./draw-world.sh ${v}world_ `
+    let piece = |col: u32, row: u32, sheet_col: f32, sheet_row: f32| Drawn {
+        texture: "fence".to_string(),
+        x: col as f32 * TILE - 10.0,
+        y: row as f32 * TILE - 20.0,
+        source: Some(Rect::new(sheet_col * TILE, sheet_row * TILE, TILE, TILE)),
+        flip_x: false,
+        size: None,
+    };
+    let fences: Vec<Drawn> = drawn().into_iter().filter(|drawn| drawn.texture == "fence").collect();
+    assert_eq!(
+        fences,
+        vec![
+            // the top row: the corners, and the gate's end posts
+            piece(1, 1, 0.0, 0.0),
+            piece(2, 1, 1.0, 2.0),
+            piece(5, 1, 2.0, 2.0),
+            piece(6, 1, 3.0, 0.0),
+            // the sides
+            piece(1, 2, 0.0, 1.0),
+            piece(6, 2, 0.0, 1.0),
+            // the bottom row: its corners and its run
+            piece(1, 3, 0.0, 2.0),
+            piece(2, 3, 1.0, 0.0),
+            piece(3, 3, 1.0, 0.0),
+            piece(4, 3, 1.0, 0.0),
+            piece(5, 3, 1.0, 0.0),
+            piece(6, 3, 3.0, 2.0),
+        ]
+    );
+}
+
 EOF

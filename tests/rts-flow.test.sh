@@ -263,6 +263,7 @@ export ${v}world_PropTextures=prop_textures
 export ${v}world_PawnTextures=pawn_textures
 export ${v}world_Tiles=tiles
 export ${v}world_TreeTextures=tree_textures
+export ${v}world_FenceTexture=fence_texture
 export ${v}world_Me=world.me
 export ${v}world_Light=light
 export ${v}world_BarTextures=bar_textures
@@ -355,8 +356,10 @@ EOF
 # the game's constants and types (World, Unit, Building, Command, ...), and
 # orc pathfinding's PathGrid
 ./models.sh
-# and the map, Winter's Edge (its own file, one per map)
+# and the maps (a file each), then MAPS, every map
 ./maps/winters-edge.sh
+./maps/outer-gates.sh
+./maps/index.sh
 ${ORC_PATHFINDING}/models.sh "${ORC_PATHFINDING_VERSION}" || exit 1
 
 cat << EOF
@@ -590,8 +593,8 @@ fn monster_names() -> Vec<String> {
 }
 
 // the lair props, by LairPropKind
-fn lair_names() -> [String; 5] {
-    ["hut", "cave", "dead_tree", "spike", "bones"].map(String::from)
+fn lair_names() -> [String; 7] {
+    ["hut", "cave", "dead_tree", "spike", "bones", "gnome_hut", "gnome_tower"].map(String::from)
 }
 
 // building textures per owner, [Castle, House1-3, Archery, Barracks, Tower], as
@@ -617,6 +620,7 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     let hall_texture = hall_textures[world.me].clone();
     let prop_textures = prop_names();
     let tree_textures = ["tree1", "tree2", "tree3", "tree4"].map(String::from);
+    let fence_texture = "fence".to_string();
     let tiles: &[&str] = TILES.with(|tiles| *tiles.borrow());
     let forest = FOREST.with(|forest| *forest.borrow());
     let lairs: &[Lair] = if forest { DEFAULT_MAP.lairs } else { &[] };
@@ -1795,6 +1799,29 @@ fn the_minimap_shows_trees() {
             && draw.rect.y == minimap.y + TILE * scale),
         "the tree isn't at its tile on the minimap"
     );
+}
+
+// a fence tile is on the minimap too, at its tile, brown, not a tree's
+// green
+#[test]
+fn the_minimap_shows_fences() {
+    let mid = (SCREEN_W / 2.0, SCREEN_H / 2.0);
+    let mut world = World::new();
+    let minimap = minimap_rect(&mut world);
+    let scale = minimap.w / WORLD_W;
+    let at_tile = |tiles: &'static [&'static str], world: &mut World| {
+        TILES.with(|now| *now.borrow_mut() = tiles);
+        let draws = frame(world, hover(mid));
+        TILES.with(|now| *now.borrow_mut() = &[]);
+        in_phase(&draws, "minimap")
+            .into_iter()
+            .find(|draw| draw.kind == "rect" && draw.rect.x == minimap.x + TILE * scale && draw.rect.y == minimap.y + TILE * scale)
+            .map(|draw| draw.color)
+    };
+    let tree = at_tile(ONE_TREE, &mut world).expect("the tree isn't on the minimap");
+    let fence = at_tile(&["...", ".F.", "..."], &mut world).expect("the fence isn't on the minimap");
+    assert_ne!(fence, tree, "the fence is drawn as a tree");
+    assert!(fence.r > fence.g && fence.g > fence.b, "the fence isn't brown: {fence:?}");
 }
 
 // ---- the king's forest ----

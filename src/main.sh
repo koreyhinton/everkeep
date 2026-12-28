@@ -5,10 +5,10 @@ v=${1:-mn_}
 export ${v}res_Resources=resources
 
 export ${v}reset_World=world
-export ${v}reset_Map=DEFAULT_MAP
+export ${v}reset_Map=map
 export ${v}reset_Seed=miniquad::date::now\(\).to_bits\(\)
 export ${v}mpreset_World=world
-export ${v}mpreset_Map=DEFAULT_MAP
+export ${v}mpreset_Map=map
 export ${v}mpreset_Seed=seed
 
 export ${v}layout_Minimap=minimap
@@ -86,7 +86,7 @@ export ${v}apply_NextId=world.next_id
 export ${v}apply_Grid=world.grid
 export ${v}apply_Props=world.props
 export ${v}apply_Rng=world.rng
-export ${v}rival_Script=DEFAULT_MAP.rival_script
+export ${v}rival_Script=map.rival_script
 export ${v}rival_Turn=turn_now
 export ${v}rival_Player=rival
 export ${v}rival_Start=world.start[rival]
@@ -137,8 +137,8 @@ export ${v}defeat_Out=world.out
 export ${v}defeat_HadHall=world.had_hall
 export ${v}defeat_Ticks=world.ticks
 export ${v}raids_Units=world.units
-export ${v}raids_Raids=DEFAULT_MAP.raids
-export ${v}raids_Lairs=DEFAULT_MAP.lairs
+export ${v}raids_Raids=map.raids
+export ${v}raids_Lairs=map.lairs
 export ${v}raids_Ticks=world.ticks
 export ${v}raids_Greed=world.greed
 export ${v}raids_Raided=world.raided
@@ -157,7 +157,7 @@ export ${v}obj_Units=world.units
 export ${v}obj_Buildings=world.buildings
 export ${v}obj_Objectives=world.objectives
 export ${v}obj_MonstersKilled=world.monsters_killed
-export ${v}obj_Objective=DEFAULT_MAP.objective
+export ${v}obj_Objective=map.objective
 export ${v}obj_Ticks=world.ticks
 export ${v}obj_Out=world.out
 export ${v}outcome_Objectives=world.objectives
@@ -219,6 +219,7 @@ export ${v}solo_KeepOn=_
 export ${v}soloend_Sending=_
 export ${v}soloend_GoSolo=_
 export ${v}mpbtn_MenuButtons=menu_buttons
+export ${v}mapbtn_MenuButtons=menu_buttons
 export ${v}codebtn_Code=join_code
 export ${v}codebtn_MenuButtons=menu_buttons
 export ${v}notebtn_MenuButtons=menu_buttons
@@ -260,12 +261,13 @@ export ${v}world_BuildingTextures=resources.building_textures
 export ${v}world_Props=world.props
 export ${v}world_PropTextures=resources.prop_textures
 export ${v}world_PawnTextures=resources.pawn_textures
-export ${v}world_Tiles=DEFAULT_MAP.tiles
+export ${v}world_Tiles=map.tiles
 export ${v}world_TreeTextures=resources.tree_textures
+export ${v}world_FenceTexture=resources.fence_texture
 export ${v}world_Me=world.me
 export ${v}world_Light=light
 export ${v}world_BarTextures=resources.bar_textures
-export ${v}world_Lairs=DEFAULT_MAP.lairs
+export ${v}world_Lairs=map.lairs
 export ${v}world_LairTextures=resources.lair_textures
 export ${v}shots_Projectiles=world.projectiles
 export ${v}shots_View=world.view
@@ -298,20 +300,20 @@ export ${v}minimap_Units=world.units
 export ${v}minimap_Buildings=world.buildings
 export ${v}minimap_View=world.view
 export ${v}minimap_Minimap=minimap
-export ${v}minimap_Tiles=DEFAULT_MAP.tiles
+export ${v}minimap_Tiles=map.tiles
 export ${v}minimap_Me=world.me
 export ${v}minimap_Light=light
 export ${v}minimap_FogTexture=fog_texture
-export ${v}minimap_Entrances=DEFAULT_MAP.entrances
-export ${v}minimap_Raids=DEFAULT_MAP.raids
-export ${v}minimap_Lairs=DEFAULT_MAP.lairs
+export ${v}minimap_Entrances=map.entrances
+export ${v}minimap_Raids=map.raids
+export ${v}minimap_Lairs=map.lairs
 export ${v}minimap_Raided=world.raided
 export ${v}minimap_Ticks=world.ticks
 export ${v}raidwarn_Raided=world.raided
 export ${v}raidwarn_Ticks=world.ticks
 export ${v}raidwarn_Me=world.me
-export ${v}raidwarn_Raids=DEFAULT_MAP.raids
-export ${v}raidwarn_Boss=DEFAULT_MAP.boss
+export ${v}raidwarn_Raids=map.raids
+export ${v}raidwarn_Boss=map.boss
 export ${v}fallen_Out=world.out
 export ${v}fallen_Ticks=world.ticks
 export ${v}fallen_Me=world.me
@@ -323,7 +325,7 @@ export ${v}bosswatch_BossShown=world.boss_shown
 export ${v}bosswatch_BossLast=world.boss_last
 export ${v}bosswatch_BossFell=world.boss_fell
 export ${v}boss_Units=world.units
-export ${v}boss_Boss=DEFAULT_MAP.boss
+export ${v}boss_Boss=map.boss
 export ${v}boss_BossWoke=world.boss_woke
 export ${v}boss_BossShown=world.boss_shown
 export ${v}boss_Ticks=world.ticks
@@ -349,8 +351,8 @@ export ${v}mix_Night=${v}nightstate_Night
 export ${v}mix_DeltaT=t
 export ${v}drawhud_HudButtons=hud_buttons
 export ${v}quests_Objectives=world.objectives[world.me]
-export ${v}quests_MapName=DEFAULT_MAP.name
-export ${v}quests_FinalObjective=DEFAULT_MAP.final_objective
+export ${v}quests_MapName=map.name
+export ${v}quests_FinalObjective=map.final_objective
 export ${v}quests_Open=world.objectives_open
 export ${v}quests_QuestsToggle=quests_toggle
 export ${v}questsui_QuestsToggle=quests_toggle
@@ -374,8 +376,7 @@ export ${v}statsdraw_StatsToggle=stats_toggle
 export ${v}uipress_Ui=ui
 export ${v}uipress_GameState=game_state
 export ${v}uipress_Server=server
-export ${v}uipress_BriefingOnline=briefing_online
-export ${v}brief_Preamble=DEFAULT_MAP.preamble
+export ${v}brief_Preamble=map.preamble
 export ${v}brief_PaperTexture=resources.paper_texture
 
 cat << EOF
@@ -396,8 +397,10 @@ EOF
 
 # the game's constants and types (World, Unit, Building, Command, ...)
 ./models.sh
-# and the map, Winter's Edge (its own file, one per map)
+# and the maps (a file each), then MAPS, every map
 ./maps/winters-edge.sh
+./maps/outer-gates.sh
+./maps/index.sh
 
 # between heredocs, not in backticks, so a version mismatch stops the build
 ${ORC_ANIMATE}/models.sh "${ORC_ANIMATE_VERSION}" || exit 1
@@ -414,6 +417,7 @@ cat << EOF
 
     enum GameState {
         MainMenu,
+        PickMap,     // which map an offline game is played on (MAPS)
         Multiplayer, // the multiplayer menu: a quick match, or one with a friend
         Briefing,   // the map's preamble; briefing_online says what comes next
         EnterCode,  // typing a friend's join code
@@ -439,6 +443,7 @@ cat << EOF
         paper_texture: Texture2D,
         tree_textures: [Texture2D; 4],
         grass_texture: Texture2D,
+        fence_texture: Texture2D, // the Wooden Fence's pieces (FENCE_PIECES)
         music: [Option<Sound>; 3], // [the story's, the battle's, the night's], each if its file is in assets/
         ui_skin: Skin,
     }
@@ -455,6 +460,7 @@ cat << EOF
         fx_cos: [Coroutine<Result<Texture2D, Error>>; 2],
         paper_co: Coroutine<Result<Texture2D, Error>>,
         grass_co: Coroutine<Result<Texture2D, Error>>,
+        fence_co: Coroutine<Result<Texture2D, Error>>,
         tree_cos: [Coroutine<Result<Texture2D, Error>>; 4],
         music_cos: [Coroutine<Result<Sound, Error>>; 3],
     }
@@ -471,6 +477,9 @@ cat << EOF
         let mut code_error = String::new(); // what was wrong with it
         let mut waiting_code = String::new(); // the code a friend needs, while waiting for them
         let mut menu_buttons: Vec<MenuButton> = vec![]; // as drawn last frame
+        // the map this game is played on: picked offline (PickMap), and
+        // Winter's Edge online until both players can agree on one
+        let mut map: &'static Map = &DEFAULT_MAP;
         let mut menu_held: Option<MenuAction> = None;
 
         let mut world = NEW_WORLD;
@@ -540,8 +549,7 @@ cat << EOF
                         std::process::exit(0);
                     }
                     if is_key_pressed(KeyCode::Space) {
-                        briefing_online = false;
-                        game_state = GameState::Briefing;
+                        game_state = GameState::PickMap;
                     }
                     // the menu's buttons: root_ui() holds their drawing until
                     // next_frame(), so it shows over the ground drawn below.
@@ -562,9 +570,20 @@ cat << EOF
                     ` ./update-menu.sh ${v}uipress_ `
                     window.end(&mut *ui);
                 }
+                GameState::PickMap => {
+                    if let Some(MenuAction::PickMap(picked)) = menu_pressed {
+                        map = MAPS[picked.min(MAPS.len() - 1)];
+                        briefing_online = false;
+                        game_state = GameState::Briefing;
+                    }
+                    if menu_pressed == Some(MenuAction::Back) || is_key_pressed(KeyCode::Escape) {
+                        game_state = GameState::MainMenu;
+                    }
+                }
                 GameState::Multiplayer => {
                     if let Some(MenuAction::Join(picked)) = menu_pressed {
                         join_by = picked;
+                        map = &DEFAULT_MAP;
                         briefing_online = true;
                         game_state = GameState::Briefing;
                     }
@@ -971,6 +990,9 @@ cat << EOF
             // the next frame's click (none on the other screens)
             menu_buttons.clear();
             match game_state {
+                GameState::PickMap => {
+                    ` ./map-buttons.sh ${v}mapbtn_ `
+                }
                 GameState::Multiplayer => {
                     ` ./mp-menu-buttons.sh ${v}mpbtn_ `
                 }
@@ -1038,6 +1060,14 @@ cat << EOF
                 GameState::MainMenu => {
                     // (the menu's buttons come from the update, through root_ui())
                     ` ./draw-ground.sh ${v}ground_ `
+                }
+                GameState::PickMap => {
+                    ` ./draw-ground.sh ${v}ground_ `
+                    let ${v}title_Text = "Choose a map";
+                    let ${v}title_Code = "";
+                    let ${v}title_Bottom = menu_buttons[0].rect.y - 20.0;
+                    ` ./draw-notice.sh ${v}title_ `
+                    ` ./draw-menu-buttons.sh ${v}btndraw_ `
                 }
                 GameState::Multiplayer => {
                     ` ./draw-ground.sh ${v}ground_ `

@@ -62,6 +62,11 @@ cat << 'EOF'
         // the monsters' camps. Their monsters are there from the start
         // (world-reset.sh)
         lairs: &'static [Lair],
+        // props of the map's own, outside any lair (The Outer Gates'
+        // monastery), by their bottom-center in world space: drawn and
+        // blocking the ground like a lair's, and nothing more, no one's to
+        // take or to defend
+        landmarks: &'static [(LairPropKind, Vec2)],
         // the ways into the forest, where monsters come out and players go
         // in (marked on the minimap)
         entrances: &'static [Vec2],
@@ -178,11 +183,12 @@ cat << 'EOF'
         Bones = 4,
         GnomeHut = 5,
         GnomeTower = 6,
+        Monastery = 7, // a landmark (Map::landmarks), no lair's
     }
 
     // what each lair prop is: one entry per LairPropKind, in its order
     struct LairPropInfo {
-        picture: &'static str, // Enemy Pack/Extra/<picture>.png
+        picture: &'static str, // assets/<picture>.png
         frames: u32,           // side by side in the picture
         // a frame's top-left, relative to the prop's bottom-center, and size
         offset: Vec2,
@@ -191,55 +197,63 @@ cat << 'EOF'
         block: Rect,
     }
 
-    const LAIR_PROP_INFO: [LairPropInfo; 7] = [
+    const LAIR_PROP_INFO: [LairPropInfo; 8] = [
         LairPropInfo {
-            picture: "Goblin Hut/Goblin Hut",
+            picture: "Enemy Pack/Extra/Goblin Hut/Goblin Hut",
             frames: 16,
             offset: Vec2::new(-96.0, -230.0),
             size: Vec2::new(192.0, 256.0),
             block: Rect::new(-64.0, -64.0, 128.0, 64.0),
         },
         LairPropInfo {
-            picture: "Cave/Cave_Idle",
+            picture: "Enemy Pack/Extra/Cave/Cave_Idle",
             frames: 8,
             offset: Vec2::new(-96.0, -170.0),
             size: Vec2::new(192.0, 192.0),
             block: Rect::new(-64.0, -64.0, 128.0, 64.0),
         },
         LairPropInfo {
-            picture: "Dead Tree/Dead Tree",
+            picture: "Enemy Pack/Extra/Dead Tree/Dead Tree",
             frames: 1,
             offset: Vec2::new(-192.0, -290.0),
             size: Vec2::new(384.0, 320.0),
             block: Rect::new(-96.0, -96.0, 192.0, 96.0),
         },
         LairPropInfo {
-            picture: "Skull decorations/Skull Spike_02",
+            picture: "Enemy Pack/Extra/Skull decorations/Skull Spike_02",
             frames: 1,
             offset: Vec2::new(-32.0, -105.0),
             size: Vec2::new(64.0, 128.0),
             block: Rect::new(0.0, 0.0, 0.0, 0.0),
         },
         LairPropInfo {
-            picture: "Skull decorations/Bones_01",
+            picture: "Enemy Pack/Extra/Skull decorations/Bones_01",
             frames: 1,
             offset: Vec2::new(-32.0, -48.0),
             size: Vec2::new(64.0, 64.0),
             block: Rect::new(0.0, 0.0, 0.0, 0.0),
         },
         LairPropInfo {
-            picture: "Gnome Buildings/Gnome Hut",
+            picture: "Enemy Pack/Extra/Gnome Buildings/Gnome Hut",
             frames: 1,
             offset: Vec2::new(-64.0, -148.0),
             size: Vec2::new(128.0, 192.0),
             block: Rect::new(-48.0, -48.0, 96.0, 48.0),
         },
         LairPropInfo {
-            picture: "Gnome Buildings/Gnome Tower",
+            picture: "Enemy Pack/Extra/Gnome Buildings/Gnome Tower",
             frames: 1,
             offset: Vec2::new(-64.0, -230.0),
             size: Vec2::new(128.0, 256.0),
             block: Rect::new(-48.0, -48.0, 96.0, 48.0),
+        },
+        // the neutral one, in the yellow no player has
+        LairPropInfo {
+            picture: "Buildings/Yellow Buildings/Monastery",
+            frames: 1,
+            offset: Vec2::new(-96.0, -310.0),
+            size: Vec2::new(192.0, 320.0),
+            block: Rect::new(-72.0, -80.0, 144.0, 80.0),
         },
     ];
 
@@ -505,7 +519,7 @@ cat << 'EOF'
         // its hex explodes where it lands, splashing (fly.sh)
         UnitInfo { max_hp: 70, damage: 15, reach: 280.0, cooldown: 120, missile: Some(ProjectileKind::Hex), windup: 0, splash: 56.0 }, // HexShaman
         // a heavy brute, with plain blows
-        UnitInfo { max_hp: 900, damage: 45, reach: 80.0, cooldown: 70, missile: None, windup: 0, splash: 0.0 }, // Minotaur
+        UnitInfo { max_hp: 4000, damage: 45, reach: 80.0, cooldown: 70, missile: None, windup: 0, splash: 0.0 }, // Minotaur
     ];
 
     // what flies: an archer's arrow, a gnoll's bone. In

@@ -280,7 +280,7 @@ mutant bug "the minimap draws fences as trees" src/draw-minimap.sh \
 mutant bug "the minimap leaves fences out" src/draw-minimap.sh \
     '/.F. => Some(Color::from_rgba(150, 100, 50, 255)),/d'
 mutant bug "a gnome hut doesn't block" src/models.sh \
-    '/picture: "Gnome Buildings\/Gnome Hut",/,/block:/s/block: Rect::new(-48.0, -48.0, 96.0, 48.0)/block: Rect::new(0.0, 0.0, 0.0, 0.0)/' lockstep
+    '/picture: "Enemy Pack\/Extra\/Gnome Buildings\/Gnome Hut",/,/block:/s/block: Rect::new(-48.0, -48.0, 96.0, 48.0)/block: Rect::new(0.0, 0.0, 0.0, 0.0)/' lockstep
 mutant bug "the Minotaur draws the Shaman's sheets" src/models.sh \
     's/const MONSTER_SHEET_FIRST: \[usize; 8\] = \[0, 3, 6, 9, 12, 17, 20, 23\];/const MONSTER_SHEET_FIRST: [usize; 8] = [0, 3, 6, 9, 12, 17, 20, 20];/' draw_unit
 mutant bug "the Minotaur walks on too many frames" src/models.sh \
@@ -297,6 +297,18 @@ mutant bug "The Outer Gates' north and south gates are shut" src/maps/outer-gate
     's/FFFFFFFFFFFFFFFFFFFFFFFFFFF..FFFFF/FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF/' lockstep
 mutant bug "The Outer Gates' west and east walls are open" src/maps/outer-gates.sh \
     's/"TT..F......................................................F..TT",/"TT.............................................................TT",/' lockstep
+mutant bug "a landmark doesn't block" src/world-reset.sh \
+    's/\.chain(\${!map}\.landmarks\.iter()\.copied());/.chain(${!map}.landmarks.iter().copied().take(0));/' lockstep
+mutant bug "landmarks aren't drawn" src/draw-world.sh \
+    '/\${v}order.push((\${v}pos.y, \${v}landmark, \${v}i));/d' draw_unit
+mutant bug "a lair's prop or landmark is drawn from its top-left" src/draw-world.sh \
+    's/let \${v}at = \${v}pos + \${v}info.offset - \${!view};/let ${v}at = ${v}pos - ${!view};/' draw_unit
+mutant bug "the monastery doesn't block" src/models.sh \
+    '/picture: "Buildings\/Yellow Buildings\/Monastery",/,/block:/s/block: Rect::new(-72.0, -80.0, 144.0, 80.0)/block: Rect::new(0.0, 0.0, 0.0, 0.0)/' lockstep
+mutant bug "the monastery is drawn sunk into the ground" src/models.sh \
+    's/offset: Vec2::new(-96.0, -310.0),/offset: Vec2::new(-96.0, -290.0),/' draw_unit
+mutant bug "The Outer Gates has no monastery" src/maps/outer-gates.sh \
+    's/landmarks: &\[(LairPropKind::Monastery, Vec2::new(2048.0, 1600.0))\],/landmarks: \&[],/' lockstep
 mutant bug "the map pick has no Back" src/map-buttons.sh \
     '/\.chain(\[("Back", MenuAction::Back)\])/d'
 mutant bug "every map button picks the first map" src/map-buttons.sh \

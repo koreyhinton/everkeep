@@ -15,6 +15,11 @@ What's left to make the game nicer to play, once it's all there: this comes afte
 - While the selection is shown, its route is drawn: a line through its waypoints, with a marker on each. A plain right-click (or a Move or Attack order) clears the route.
 - Shift works on the minimap too. On a phone, with no Shift, the HUD's Move button gets an "Add waypoint" companion (or a long press on the map), so a route can be tapped out point by point.
 
+## To do
+
+- [ ] Selling village houses at night should tell you that you will become lean (so you know when to stop selling), rather than having to wait until morning: perhaps shown as **Gluttonous -> Lean** (so you know you're still getting attacked tonight, but will be safer next time). Until you've actually sold village houses, it stays just **Gluttonous**.
+- [ ] WASD and the arrow keys as another way to pan around, for players who prefer that to clicking on the minimap.
+
 ## PR checklist
 
 Check a row off when its PR merges. Each PR comes with its tests, a mutant for each new rule, and README updates.

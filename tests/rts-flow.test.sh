@@ -268,6 +268,7 @@ export ${v}world_Me=world.me
 export ${v}world_Light=light
 export ${v}world_BarTextures=bar_textures
 export ${v}world_Lairs=lairs
+export ${v}world_Landmarks='landmarks()'
 export ${v}world_LairTextures='lair_names()'
 export ${v}fog_Units=world.units
 export ${v}fog_Buildings=world.buildings
@@ -593,8 +594,12 @@ fn monster_names() -> Vec<String> {
 }
 
 // the lair props, by LairPropKind
-fn lair_names() -> [String; 7] {
-    ["hut", "cave", "dead_tree", "spike", "bones", "gnome_hut", "gnome_tower"].map(String::from)
+fn lair_names() -> [String; 8] {
+    ["hut", "cave", "dead_tree", "spike", "bones", "gnome_hut", "gnome_tower", "monastery"].map(String::from)
+}
+
+fn landmarks() -> &'static [(LairPropKind, Vec2)] {
+    &[]
 }
 
 // building textures per owner, [Castle, House1-3, Archery, Barracks, Tower], as

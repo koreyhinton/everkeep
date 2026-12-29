@@ -157,7 +157,7 @@ Villagers are a player's only income, and nothing else caps how many a player ca
   - the second map's objective is to survive the nights ("Fend off the monsters who breached the outer gates")
 - **Decided in PR 5c:**
   - the second map, **The Outer Gates**: a walled town in the middle, its fence (a new `'F'` tile, drawn with `Extra/`'s Wooden Fence, blocking like a tree) with a 2-tile gate in each side, the four spawns inside it, and three lairs outside it: the gnomes' village (Slingshot Gnomes, with the Gnome Hut and Gnome Tower), the shamans' skull circle (Hex Shamans and Spear Goblins) and the den (goblins and a bear)
-  - its boss is the **Minotaur**, in the den: a heavy brute with plain blows (900 hp, 45 damage, 80 px reach, placeholders), brought by the den's raid on the last night. Its pack has no death sheet, so it falls like the other monsters.
+  - its boss is the **Minotaur**, in the den: a heavy brute with plain blows (4000 hp, raised from 900 after a playtest, where 9 warriors beat it too easily; 45 damage, 80 px reach; placeholders), brought by the den's raid on the last night. Its pack has no death sheet, so it falls like the other monsters.
   - **some raids always come:** a raid row with `always` comes at its night's first tick whatever the greed, after the greedier player (a tie picked by the sim's random numbers), at its count plus any greed bonus, while its lair lives. Without them, a lean player would win a survive map by waiting, and the Minotaur would never come. Greed-only rows still come on top.
   - **offline Play asks which map** (`MAPS`, in `src/maps/index.sh`); online plays Winter's Edge until both players can agree on a map (PR 6)
   - the tuning, against both maps, is a PR of its own (5d)

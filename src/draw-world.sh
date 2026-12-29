@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units Buildings Props View BuildingTextures PawnTextures PropTextures Tiles TreeTextures Me Light BarTextures Lairs LairTextures FenceTexture
+. ${NSMAP}/bind ${v} Units Buildings Props View BuildingTextures PawnTextures PropTextures Tiles TreeTextures Me Light BarTextures Lairs Landmarks LairTextures FenceTexture
 
 cat << EOF
 
@@ -12,7 +12,7 @@ cat << EOF
     // House2, House3, Archery, Barracks, Tower] (BUILDING_INFO's texture); PawnTextures is per
     // owner, then UNIT_SHEETS (MONSTER_SHEETS for the monsters, last;
     // unit-sheet.sh picks one, Unit::sheet); LairTextures are by
-    // LairPropKind; PropTextures are the
+    // LairPropKind (for the Landmarks too); PropTextures are the
     // six gold stones, then the sheep's 6 idle frames of 128 px; TreeTextures
     // are 4 kinds of 8-frame swaying trees, 192 px wide (a yard's tree is
     // Tree3 or Tree4). BarTextures are the progress bar's [base, fill].
@@ -25,6 +25,7 @@ cat << EOF
     let ${v}prop = 3u8;
     let ${v}lair = 4u8;
     let ${v}fence = 5u8;
+    let ${v}landmark = 6u8;
     let mut ${v}order: Vec<(f32, u8, usize)> = vec![]; // (y, kind, index)
     // under the fog: a rival building once seen, a rival unit only while the
     // fog cell at its feet is at least half lit (Light, from update-fog.sh)
@@ -58,6 +59,10 @@ cat << EOF
         for (${v}j, (_, ${v}offset)) in ${v}camp.props.iter().enumerate() {
             ${v}order.push((${v}camp.pos.y + ${v}offset.y, ${v}lair, ${v}i * 256 + ${v}j));
         }
+    }
+    // and the map's landmarks, the same way
+    for (${v}i, (_, ${v}pos)) in ${!landmarks}.iter().enumerate() {
+        ${v}order.push((${v}pos.y, ${v}landmark, ${v}i));
     }
     // trees near the screen (a tree's picture reaches past its tile on each
     // side, and up to 4 tiles above it); index: row * 4096 + column
@@ -119,11 +124,16 @@ cat << EOF
                     ..Default::default()
                 },
             );
-        } else if *${v}kind == ${v}lair {
-            let ${v}camp = &${!lairs}[*${v}i / 256];
-            let (${v}prop_kind, ${v}offset) = ${v}camp.props[*${v}i % 256];
+        } else if *${v}kind == ${v}lair || *${v}kind == ${v}landmark {
+            let (${v}prop_kind, ${v}pos) = if *${v}kind == ${v}lair {
+                let ${v}camp = &${!lairs}[*${v}i / 256];
+                let (${v}prop_kind, ${v}offset) = ${v}camp.props[*${v}i % 256];
+                (${v}prop_kind, ${v}camp.pos + ${v}offset)
+            } else {
+                ${!landmarks}[*${v}i]
+            };
             let ${v}info = &LAIR_PROP_INFO[${v}prop_kind as usize];
-            let ${v}at = ${v}camp.pos + ${v}offset + ${v}info.offset - ${!view};
+            let ${v}at = ${v}pos + ${v}info.offset - ${!view};
             let ${v}frame = ${v}sway % ${v}info.frames as usize;
             draw_texture_ex(
                 &${!lair_textures}[${v}prop_kind as usize],

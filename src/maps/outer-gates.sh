@@ -128,6 +128,8 @@ cat << 'EOF'
                 props: &[(LairPropKind::Cave, Vec2::new(0.0, -60.0)), (LairPropKind::Bones, Vec2::new(150.0, 90.0))],
             },
         ],
+        // the neutral monastery in the very middle of the town
+        landmarks: &[(LairPropKind::Monastery, Vec2::new(2048.0, 1600.0))],
         // the town's four gates, which the raids come through
         entrances: &[
             Vec2::new(288.0, 1536.0),  // west
@@ -135,8 +137,9 @@ cat << 'EOF'
             Vec2::new(2048.0, 672.0),  // north
             Vec2::new(2048.0, 2400.0), // south
         ],
-        // Winter's Edge's build order, which fits the town from every spawn
-        // spot. Nothing may stand on a step's site when its turn comes, or
+        // Winter's Edge's build order, but its tower beside the fieldhouse,
+        // which keeps the middle of the town clear for the monastery: it fits
+        // the town from every spawn spot. Nothing may stand on a step's site when its turn comes, or
         // the script waits forever: keep sites clear of where units step
         // out (48 px below a building) and wait.
         rival_script: &[
@@ -154,7 +157,7 @@ cat << 'EOF'
             RivalStep { turn: 600, order: RivalOrder::Build(BuildingKind::Barracks, Vec2::new(650.0, 330.0)) },
             RivalStep { turn: 600, order: RivalOrder::Train(UnitKind::Warrior) },
             RivalStep { turn: 600, order: RivalOrder::Upgrade(BuildingKind::Fieldhouse) },
-            RivalStep { turn: 600, order: RivalOrder::Build(BuildingKind::Tower, Vec2::new(950.0, 330.0)) },
+            RivalStep { turn: 600, order: RivalOrder::Build(BuildingKind::Tower, Vec2::new(950.0, 0.0)) },
             RivalStep { turn: 600, order: RivalOrder::Upgrade(BuildingKind::Tower) },
             RivalStep { turn: 600, order: RivalOrder::Upgrade(BuildingKind::MainHall) },
             RivalStep { turn: 600, order: RivalOrder::Upgrade(BuildingKind::MainHall) },

@@ -13,8 +13,9 @@ cat << EOF
     // 1 at the second, each spread up to 100 px (World::start). The random
     // numbers (models.sh's SplitMix64 steps) carry on in World::rng, for the
     // sim's later picks. The pathfinding grid starts from the Map's trees
-    // and its lairs' huts, caves and dead trees. The monsters stand at their
-    // lairs, after the players' pawns, and the map's boss (Map::boss) last.
+    // and its lairs' huts, caves and dead trees, and its landmarks. The
+    // monsters stand at their lairs, after the players' pawns, and the map's
+    // boss (Map::boss) last.
     ${!world}.units.clear();
     ${!world}.buildings.clear();
     ${!world}.props.clear();
@@ -61,16 +62,19 @@ cat << EOF
             }
         }
     }
-    // and the lairs' props that block the ground
-    for ${v}lair in ${!map}.lairs.iter() {
-        for (${v}kind, ${v}offset) in ${v}lair.props.iter() {
-            let ${v}block = LAIR_PROP_INFO[*${v}kind as usize].block;
-            let ${v}at = ${v}lair.pos + *${v}offset + ${v}block.point();
-            if ${v}block.w > 0.0 {
-                for ${v}cy in (${v}at.y / CELL) as usize..((${v}at.y + ${v}block.h) / CELL).ceil() as usize {
-                    for ${v}cx in (${v}at.x / CELL) as usize..((${v}at.x + ${v}block.w) / CELL).ceil() as usize {
-                        ${!world}.grid.blocked[${v}cy * GRID_W + ${v}cx] = true;
-                    }
+    // and the lairs' props and the map's landmarks that block the ground
+    let ${v}placed = ${!map}
+        .lairs
+        .iter()
+        .flat_map(|lair| lair.props.iter().map(move |(kind, offset)| (*kind, lair.pos + *offset)))
+        .chain(${!map}.landmarks.iter().copied());
+    for (${v}kind, ${v}pos) in ${v}placed {
+        let ${v}block = LAIR_PROP_INFO[${v}kind as usize].block;
+        let ${v}at = ${v}pos + ${v}block.point();
+        if ${v}block.w > 0.0 {
+            for ${v}cy in (${v}at.y / CELL) as usize..((${v}at.y + ${v}block.h) / CELL).ceil() as usize {
+                for ${v}cx in (${v}at.x / CELL) as usize..((${v}at.x + ${v}block.w) / CELL).ceil() as usize {
+                    ${!world}.grid.blocked[${v}cy * GRID_W + ${v}cx] = true;
                 }
             }
         }

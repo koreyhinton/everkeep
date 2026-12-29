@@ -19,10 +19,10 @@ cat << EOF
                     .collect()
             })
             .collect(),
-        // by LairPropKind
+        // by LairPropKind (the lairs' props and the maps' landmarks)
         lair_cos: LAIR_PROP_INFO
             .iter()
-            .map(|info| format!("Enemy Pack/Extra/{}.png", info.picture))
+            .map(|info| format!("{}.png", info.picture))
             .map(|path| start_coroutine(async move { load_texture(&path).await }))
             .collect(),
         // by monster kind, from TorchGoblin

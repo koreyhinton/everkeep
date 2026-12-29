@@ -128,6 +128,7 @@ cat << 'EOF'
                 ],
             },
         ],
+        landmarks: &[],
         entrances: &[
             Vec2::new(1088.0, 1536.0),  // west
             Vec2::new(3008.0, 1536.0), // east

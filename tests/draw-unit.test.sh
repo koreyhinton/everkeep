@@ -38,6 +38,7 @@ export ${v}world_Me=0
 export ${v}world_Light='full_light()'
 export ${v}world_BarTextures='bar_textures()'
 export ${v}world_Lairs='NO_LAIRS'
+export ${v}world_Landmarks='landmarks()'
 export ${v}world_LairTextures='lair_names()'
 export ${v}shots_Projectiles=projectiles
 export ${v}bossdeath_BossFell=fell
@@ -100,6 +101,7 @@ thread_local! {
     static TIME: RefCell<f64> = const { RefCell::new(0.0) };
     // the map's tiles draw-world.sh draws (none, unless a test sets them)
     static TILES: RefCell<&'static [&'static str]> = const { RefCell::new(&[]) };
+    static LANDMARKS: RefCell<&'static [(LairPropKind, Vec2)]> = const { RefCell::new(&[]) };
 }
 
 fn tiles() -> &'static [&'static str] {
@@ -117,8 +119,13 @@ fn screen_height() -> f32 {
 const NO_LAIRS: &[Lair] = &[];
 
 // the lair props, by LairPropKind
-fn lair_names() -> [String; 7] {
-    ["hut", "cave", "dead_tree", "spike", "bones", "gnome_hut", "gnome_tower"].map(String::from)
+fn lair_names() -> [String; 8] {
+    ["hut", "cave", "dead_tree", "spike", "bones", "gnome_hut", "gnome_tower", "monastery"].map(String::from)
+}
+
+// the map's landmarks draw-world.sh draws (none, unless a test sets them)
+fn landmarks() -> &'static [(LairPropKind, Vec2)] {
+    LANDMARKS.with(|landmarks| *landmarks.borrow())
 }
 
 fn full_light() -> Vec<f32> {
@@ -866,6 +873,31 @@ fn a_fence_draws_the_piece_for_its_neighbors() {
             piece(5, 3, 1.0, 0.0),
             piece(6, 3, 3.0, 2.0),
         ]
+    );
+}
+
+// a map's landmark (The Outer Gates' monastery) is drawn from its
+// bottom-center, by its LAIR_PROP_INFO, whether or not anyone has a unit
+// near it
+#[test]
+fn a_landmark_is_drawn_at_its_place() {
+    const MONASTERY: &[(LairPropKind, Vec2)] = &[(LairPropKind::Monastery, Vec2::new(500.0, 600.0))];
+    LANDMARKS.with(|landmarks| *landmarks.borrow_mut() = MONASTERY);
+    let (hall_textures, pawn_textures) = textures();
+    let units: Vec<Unit> = vec![];
+    let buildings: Vec<Building> = vec![];
+    let view = vec2(10.0, 20.0);
+    ` ./draw-world.sh ${v}world_ `
+    assert_eq!(
+        drawn(),
+        vec![Drawn {
+            texture: "monastery".to_string(),
+            x: 500.0 - 96.0 - 10.0,
+            y: 600.0 - 310.0 - 20.0,
+            source: Some(Rect::new(0.0, 0.0, 192.0, 320.0)),
+            flip_x: false,
+            size: None,
+        }]
     );
 }
 

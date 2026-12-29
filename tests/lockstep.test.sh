@@ -2357,6 +2357,31 @@ fn a_lean_town_is_still_raided_every_night() {
     }
 }
 
+// The Outer Gates' monastery: in the very middle of the town, blocking the
+// ground like a lair's hut, and only scenery: no building in the sim, so
+// it's no one's, and nothing raids or defends it. Winter's Edge has none.
+#[test]
+fn the_towns_monastery_stands_in_its_middle() {
+    assert!(DEFAULT_MAP.landmarks.is_empty());
+    assert_eq!(OUTER_GATES.landmarks.len(), 1);
+    let (kind, pos) = OUTER_GATES.landmarks[0];
+    assert_eq!(kind, LairPropKind::Monastery);
+    assert!((pos.x - WORLD_W / 2.0).abs() < 1.0 && (pos.y - WORLD_H / 2.0).abs() < 2.0 * TILE, "the monastery isn't in the middle: {pos:?}");
+    let world = new_game_on(&OUTER_GATES, 4);
+    let block = LAIR_PROP_INFO[kind as usize].block;
+    assert!(block.w > 0.0 && block.h > 0.0);
+    for corner in [vec2(block.x + 4.0, block.y + 4.0), vec2(block.right() - 4.0, block.bottom() - 4.0)] {
+        assert!(blocked_at(&world, pos + corner), "the monastery's ground at {:?} is open", pos + corner);
+    }
+    assert!(!blocked_at(&world, pos + vec2(0.0, 2.0 * CELL)), "the ground in front of the monastery is blocked");
+    assert!(world.buildings.is_empty(), "the monastery is a building in the sim");
+    // and with nothing to take or defend, a lean town's raid ignores it
+    let mut world = new_game_on(&OUTER_GATES, 6);
+    world.ticks = NIGHTS[0].from - 1;
+    run_turns(&mut world, BTreeMap::new(), 120);
+    assert!(world.buildings.is_empty() && world.ruins.is_empty());
+}
+
 // the town's fence blocks walking and building like the trees, but for
 // its gates
 #[test]

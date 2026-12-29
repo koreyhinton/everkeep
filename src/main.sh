@@ -268,6 +268,7 @@ export ${v}world_Me=world.me
 export ${v}world_Light=light
 export ${v}world_BarTextures=resources.bar_textures
 export ${v}world_Lairs=map.lairs
+export ${v}world_Landmarks=map.landmarks
 export ${v}world_LairTextures=resources.lair_textures
 export ${v}shots_Projectiles=world.projectiles
 export ${v}shots_View=world.view

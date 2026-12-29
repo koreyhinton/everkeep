@@ -48,7 +48,10 @@ cat << 'EOF'
         name: &'static str, // shown above the objectives
         // the last objective, worded to fit where this map's enemies are
         final_objective: &'static str,
-        // the story shown before a game on this map, one entry per paragraph
+        // the story shown before a game on this map (draw-preamble.sh): its
+        // narration, over the grass (empty for none), then the note it
+        // leads to, on a parchment, one entry per paragraph
+        intro: &'static str,
         preamble: &'static [&'static str],
         spawns: &'static [Vec2],
         // one row of TILE-sized tiles per string, from the world's top-left:

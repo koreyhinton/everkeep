@@ -376,6 +376,7 @@ export ${v}statsdraw_StatsToggle=stats_toggle
 export ${v}uipress_Ui=ui
 export ${v}uipress_GameState=game_state
 export ${v}uipress_Server=server
+export ${v}brief_Intro=map.intro
 export ${v}brief_Preamble=map.preamble
 export ${v}brief_PaperTexture=resources.paper_texture
 

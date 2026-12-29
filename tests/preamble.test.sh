@@ -3,8 +3,9 @@
 # Prints the preamble's unit tests as one Rust file (test.sh writes it to
 # tests/preamble.rs).
 #
-# Only draw-preamble.sh (Preamble PaperTexture): the map's preamble,
-# word-wrapped on a 9-slice parchment, before a game. The draw stubs record
+# Only draw-preamble.sh (Intro Preamble PaperTexture): the map's briefing
+# before a game, its narration on a dark strip and its note word-wrapped on
+# a 9-slice parchment, for every map. The draw stubs record
 # each call, as in the other tests, and the screen's size can be set, to
 # check the text fits a small screen too.
 
@@ -14,7 +15,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../src" || exit 1
 
 v=mn_
 # maps
-export ${v}brief_Preamble=DEFAULT_MAP.preamble
+export ${v}brief_Intro=map.intro
+export ${v}brief_Preamble=map.preamble
 export ${v}brief_PaperTexture=paper_texture
 
 cat << EOF
@@ -75,47 +77,83 @@ fn draw_text(text: &str, x: f32, y: f32, font_size: f32, _color: Color) -> TextD
     dims
 }
 
+fn draw_rectangle(x: f32, y: f32, w: f32, h: f32, _color: Color) {
+    record("strip", "", Rect::new(x, y, w, h));
+}
+
 fn draw_texture_ex(texture: &String, x: f32, y: f32, _color: Color, params: DrawTextureParams) {
     let size = params.dest_size.unwrap_or(Vec2::ZERO);
     record(if texture == "paper" { "paper" } else { "texture" }, "", Rect::new(x, y, size.x, size.y));
 }
 
-// the preamble, drawn on a screen this size
-fn preamble_on(screen: Vec2) -> Vec<Draw> {
+// the briefing, drawn on a screen this size
+fn preamble_on(map: &Map, screen: Vec2) -> Vec<Draw> {
     SCREEN.with(|size| *size.borrow_mut() = screen);
     let paper_texture = "paper".to_string();
     ` ./draw-preamble.sh ${v}brief_ `
     DRAWS.with(|draws| draws.borrow_mut().drain(..).collect())
 }
 
-// every word of the map's text, in order, wrapped to lines inside the
-// parchment, which is on screen; then "Click to continue"
+fn inside(inner: Rect, outer: Rect) -> bool {
+    inner.x >= outer.x && inner.right() <= outer.right() && inner.y >= outer.y && inner.bottom() <= outer.bottom()
+}
+
+// Every map's briefing: its intro's words, in order, on a dark strip above
+// the parchment; then its note's, wrapped to lines on the parchment, clear
+// of its corner pieces (64 px, or as small as 40 on a phone), which is on
+// screen; then "Click to continue".
 fn check_preamble(screen: Vec2) {
     let (screen_w, screen_h) = (screen.x, screen.y);
-    let draws = preamble_on(screen);
-    let paper: Vec<Rect> = draws.iter().filter(|draw| draw.kind == "paper").map(|draw| draw.rect).collect();
-    assert_eq!(paper.len(), 9, "the parchment isn't a 9-slice");
-    let left = paper.iter().map(|r| r.x).fold(f32::MAX, f32::min);
-    let top = paper.iter().map(|r| r.y).fold(f32::MAX, f32::min);
-    let right = paper.iter().map(|r| r.right()).fold(f32::MIN, f32::max);
-    let bottom = paper.iter().map(|r| r.bottom()).fold(f32::MIN, f32::max);
-    assert!(left >= 16.0 && right <= screen_w - 16.0, "on {screen:?}, the parchment ({left}..{right}) runs off the screen");
-    assert!(top >= 0.0 && bottom <= screen_h, "on {screen:?}, the parchment ({top}..{bottom}) runs off the screen");
+    for map in MAPS {
+        let draws = preamble_on(map, screen);
+        let paper: Vec<Rect> = draws.iter().filter(|draw| draw.kind == "paper").map(|draw| draw.rect).collect();
+        assert_eq!(paper.len(), 9, "the parchment isn't a 9-slice");
+        let left = paper.iter().map(|r| r.x).fold(f32::MAX, f32::min);
+        let top = paper.iter().map(|r| r.y).fold(f32::MAX, f32::min);
+        let right = paper.iter().map(|r| r.right()).fold(f32::MIN, f32::max);
+        let bottom = paper.iter().map(|r| r.bottom()).fold(f32::MIN, f32::max);
+        let parchment = Rect::new(left, top, right - left, bottom - top);
+        // inside the corner pieces (the first piece drawn is the top-left)
+        let corner = paper[0].w;
+        assert!(corner >= 40.0 && paper[0].h == corner, "{}, on {screen:?}: the parchment's corner is {:?}", map.name, paper[0]);
+        let writable = Rect::new(left + corner, top + corner, right - left - 2.0 * corner, bottom - top - 2.0 * corner);
+        assert!(left >= 16.0 && right <= screen_w - 16.0, "{}, on {screen:?}: the parchment ({left}..{right}) runs off the screen", map.name);
+        assert!(top >= 0.0 && bottom <= screen_h, "{}, on {screen:?}: the parchment ({top}..{bottom}) runs off the screen", map.name);
 
-    let texts: Vec<&Draw> = draws.iter().filter(|draw| draw.kind == "text").collect();
-    assert_eq!(texts.last().map(|draw| draw.text.as_str()), Some("Click to continue"));
-    let words: Vec<&str> = texts[..texts.len() - 1].iter().flat_map(|draw| draw.text.split_whitespace()).collect();
-    let expected: Vec<&str> = DEFAULT_MAP.preamble.iter().flat_map(|paragraph| paragraph.split_whitespace()).collect();
-    assert_eq!(words, expected, "on {screen:?}, the preamble's words aren't all drawn, in order");
-    assert!(texts.len() > DEFAULT_MAP.preamble.len() + 2, "on {screen:?}, the preamble isn't wrapped");
-    for text in texts.iter() {
-        assert!(
-            text.rect.x >= left && text.rect.right() <= right && text.rect.y >= top && text.rect.bottom() <= bottom,
-            "on {screen:?}, {:?} at {:?} isn't on the parchment",
-            text.text,
-            text.rect
-        );
+        let strips: Vec<Rect> = draws.iter().filter(|draw| draw.kind == "strip").map(|draw| draw.rect).collect();
+        assert_eq!(strips.len(), 1, "{}: the intro has no strip of its own", map.name);
+        let strip = strips[0];
+        assert!(strip.y >= 0.0 && strip.bottom() < top && !strip.overlaps(&parchment), "{}, on {screen:?}: the intro's strip isn't above the parchment", map.name);
+        assert!(strip.x >= 0.0 && strip.right() <= screen_w, "{}, on {screen:?}: the intro's strip runs off the screen", map.name);
+
+        let texts: Vec<&Draw> = draws.iter().filter(|draw| draw.kind == "text").collect();
+        assert_eq!(texts.last().map(|draw| draw.text.as_str()), Some("Click to continue"));
+        let (intro, note): (Vec<&Draw>, Vec<&Draw>) = texts[..texts.len() - 1].iter().partition(|draw| draw.rect.bottom() <= strip.bottom());
+        let words = |draws: &[&Draw]| -> Vec<String> { draws.iter().flat_map(|draw| draw.text.split_whitespace()).map(String::from).collect() };
+        let expected: Vec<String> = map.intro.split_whitespace().map(String::from).collect();
+        assert_eq!(words(&intro), expected, "{}, on {screen:?}: the intro's words aren't all drawn above the parchment, in order", map.name);
+        let expected: Vec<String> = map.preamble.iter().flat_map(|paragraph| paragraph.split_whitespace()).map(String::from).collect();
+        assert_eq!(words(&note), expected, "{}, on {screen:?}: the note's words aren't all drawn, in order", map.name);
+        assert!(intro.len() > 1 && note.len() > map.preamble.len() + 2, "{}, on {screen:?}: the briefing isn't wrapped", map.name);
+        for text in intro.iter() {
+            assert!(inside(text.rect, strip), "{}, on {screen:?}: {:?} at {:?} isn't on its strip", map.name, text.text, text.rect);
+        }
+        for text in note.iter().chain(texts.last()) {
+            assert!(inside(text.rect, writable), "{}, on {screen:?}: {:?} at {:?} runs into the parchment's edges", map.name, text.text, text.rect);
+        }
     }
+}
+
+// a map with no intro draws no strip, and its note alone
+#[test]
+fn a_map_with_no_intro_shows_only_its_note() {
+    let map = Map { intro: "", ..DEFAULT_MAP };
+    let draws = preamble_on(&map, vec2(800.0, 600.0));
+    assert!(draws.iter().all(|draw| draw.kind != "strip"), "a strip with no intro on it");
+    let words: Vec<&str> = draws.iter().filter(|draw| draw.kind == "text").flat_map(|draw| draw.text.split_whitespace()).collect();
+    let mut expected: Vec<&str> = DEFAULT_MAP.preamble.iter().flat_map(|paragraph| paragraph.split_whitespace()).collect();
+    expected.extend(["Click", "to", "continue"]);
+    assert_eq!(words, expected);
 }
 
 #[test]
@@ -127,5 +165,6 @@ fn the_preamble_shows_the_maps_text_on_a_parchment() {
 #[test]
 fn the_preamble_fits_a_small_screen() {
     check_preamble(vec2(400.0, 800.0));
+    check_preamble(vec2(360.0, 640.0));
 }
 EOF

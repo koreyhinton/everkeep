@@ -794,12 +794,24 @@ mutant bug "a working pawn doesn't hammer" src/unit-sheet.sh \
     's/^    } else if \${!unit}\.working {$/    } else if false {/' draw_unit
 
 # ---- the preamble ----
+mutant bug "the intro is drawn on the parchment" src/draw-preamble.sh \
+    's/let \${v}top = \${v}strip_top + \${v}intro_h;/let ${v}top = ${v}strip_top;/'
+mutant bug "the intro has no strip" src/draw-preamble.sh \
+    '/draw_rectangle(\${v}left, \${v}strip_top,/d'
+mutant bug "an empty intro still gets a strip" src/draw-preamble.sh \
+    's/if !\${v}intro.is_empty() {$/if true {/'
+mutant bug "the intro is left out of the fit" src/draw-preamble.sh \
+    's/\${v}fitting = \${v}intro_h + \${v}panel_h >/${v}fitting = ${v}panel_h >/'
+mutant bug "the note runs into the parchment's edges" src/draw-preamble.sh \
+    's/let \${v}pad = \${v}corner + 8.0;/let ${v}pad = ${v}corner - 16.0;/'
+mutant bug "the parchment's corners don't shrink on a phone" src/draw-preamble.sh \
+    's/let \${v}corner = (\${v}panel_w \/ 10.0).clamp(40.0, 64.0);/let ${v}corner = 64.0;/'
 mutant bug "the preamble doesn't wrap" src/draw-preamble.sh \
-    's/\.width > \${v}text_w {/.width > 1.0e9 {/'
+    's/\.width > width {/.width > 1.0e9 {/'
 mutant bug "the preamble drops each paragraph's last line" src/draw-preamble.sh \
-    '/^            if !\${v}line\.is_empty() {$/{n;d}'
+    '/^        if !line\.is_empty() {$/{n;d}'
 mutant bug "the preamble runs off a small screen" src/draw-preamble.sh \
-    's/let \${v}panel_w = (screen_width() - 32\.0)\.min(720\.0);/let ${v}panel_w = 720.0;/'
+    's/let \${v}panel_w = (screen_width() - 32\.0)\.min(720\.0);/let ${v}panel_w = 720.0f32;/'
 
 # ---- fighting ----
 mutant bug "sneaking doesn't halve the alert radius" src/update-fights.sh \

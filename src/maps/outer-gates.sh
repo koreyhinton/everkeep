@@ -13,16 +13,18 @@ cat << 'EOF'
     const OUTER_GATES: Map = Map {
         name: "The Outer Gates",
         final_objective: "Fend off the monsters who breached the outer gates",
+        intro: "You have scarcely secured the king's forest at Winter's Edge, and not yet taken a moment's rest, \
+                when a rider from the king arrives, near as weary as you: mud to the knees, and his horse no better. \
+                He presses a sealed letter into your hands, already turning his mount for the road back home, and \
+                glances back as if bidding you to follow:",
         preamble: &[
-            "The rider who reaches you is mud to the knees, and his horse is no better. He presses a sealed letter \
-             into your hands, already turning his mount for the road home, and you read it in the shadow of the \
-             town's wooden fence:",
-            "\"The outer gates of the realm have fallen. What came through them did not come to pass by: the gnomes \
-             have raised their huts within sight of the town, the shamans have staked their skulls in a circle to \
-             the east, and something larger than either keeps its den to the south. The town's fence is old, and \
-             its four gates were never meant to hold. Hold them anyway. Every night they will come, hungrier than \
-             the last, and on the last night the beast of the den comes with them. Endure until the dawn after it, \
-             and the realm will remember the town that would not fall.\"",
+            "\"Valiant knight of the realm, ye have fought bravely to rid the forest at Winter's Edge of its beasts, \
+             for our new settlements there. But evil has now made camp by the outermost town of our own homeland. \
+             The outer gates have fallen, and it won't be long before the beasts are in the town: gnomes and \
+             shamans lurk nearby, and something larger, a beast known only from legend, keeps its den to the south. \
+             The town's fence is old, and was never meant to hold against so many. Hold them anyway, night after \
+             night. Endure, though the most fearsome of them come at last, and the realm will forever remember your \
+             service to the crown, and the town that would not fall.\"",
         ],
         spawns: &[
             Vec2::new(850.0, 1100.0),                     // top-left

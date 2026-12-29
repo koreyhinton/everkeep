@@ -18,7 +18,7 @@ Music: the game includes "[Crusade](https://incompetech.com/music/royalty-free/i
 
 # Gameplay
 
-A starter RTS. Press Space (or Play) and pick a map to start (Winter's Edge or The Outer Gates; online games play Winter's Edge), and Escape to pause. Before each game, the map's preamble is read out on a parchment; click (or press Space or Enter) to begin.
+A starter RTS. Press Space (or Play) and pick a map to start (Winter's Edge or The Outer Gates; online games play Winter's Edge), and Escape to pause. Before each game, the map's story is told: how you came by its letter, on a dark strip over the grass, and the letter itself on a parchment below; click (or press Space or Enter) to begin.
 
 - You start with one pawn and 500 gold, shown in the HUD along the bottom. The map has a spawn spot near each corner, and each game shuffles which players (or the offline rival) start at which.
 - Select a pawn (or several) and the HUD offers **Build Main Hall** (bottom-right, 200 gold): a see-through hall follows the mouse, turning red where it can't go (on trees, units or other buildings, off the world's edge, or for a house, without room for its yard or a finished hall). Left-click to place it, or right-click (or its button, now **Cancel Placing**) to cancel. To build on ground the HUD covers, move the mouse to the bottom edge of the map (just above the HUD) and the view scrolls down until the spot comes up; the minimap also moves the view without cancelling. The site is paid for and reserved at once; the selected pawns walk over and build it, hammering, which takes 20 seconds of work. It's drawn see-through, with a progress bar over it, until it's finished. A pawn sent elsewhere stops building; right-click the site to send it back.

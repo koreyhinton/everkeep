@@ -11,9 +11,9 @@ cat << 'EOF'
     const DEFAULT_MAP: Map = Map {
         name: "Winter's Edge",
         final_objective: "Clear the king's forest",
+        intro: "As you enter the land surrounding the noxious woods, you break the royal family's seal on a message \
+                meant for your arrival, unroll it, and read the words, words that are equally inspiring and troubling:",
         preamble: &[
-            "As you enter the land surrounding the noxious woods, you break the royal family's seal on a message \
-             meant for your arrival, unroll it, and read the words, words that are equally inspiring and troubling:",
             "\"New settlements are forming as far into the land as one can go, out to a place known in days past \
              as Winter's Edge. The royal family has sanctioned these settlements, in lands that once thrived before \
              the beasts arrived. These evil beas- nay, monsters! - have emerged from the deepest, uttermost, \

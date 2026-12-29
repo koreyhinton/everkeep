@@ -137,7 +137,7 @@ tests_for() {
         src/draw-preamble.sh) echo preamble ;;
         src/update-fights.sh | src/strike.sh) echo combat boss ;;
         src/shoot.sh | src/fly.sh) echo combat ;;
-        src/mp-menu-buttons.sh | src/code-buttons.sh | src/notice-buttons.sh | src/press-button.sh | \
+        src/mp-menu-buttons.sh | src/map-buttons.sh | src/code-buttons.sh | src/notice-buttons.sh | src/press-button.sh | \
             src/update-code.sh | src/match-url.sh | src/join-reply.sh | src/draw-menu-buttons.sh | \
             src/draw-code.sh | src/draw-notice.sh | src/outcome.sh | src/end-buttons.sh | \
             src/draw-outcome.sh) echo join ;;
@@ -156,11 +156,14 @@ for snippet in hud-layout update-hud update-placement update-select update-order
     block-enemies mp-menu-buttons code-buttons notice-buttons press-button update-code match-url \
     join-reply draw-menu-buttons draw-code draw-notice update-fights strike outcome end-buttons \
     draw-outcome placing-scroll shoot fly draw-projectiles draw-damage leave-blocked update-raids draw-raid-warning \
-    night-state draw-night music-mix update-defeat solo-switch draw-fallen boss-watch draw-boss draw-boss-death; do
+    night-state draw-night music-mix update-defeat solo-switch draw-fallen boss-watch draw-boss draw-boss-death \
+    map-buttons; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
 mutant missing "winters-edge.sh not written" src/maps/winters-edge.sh \
     "/^cat << 'EOF'\$/,/^EOF\$/d" preamble
+mutant missing "outer-gates.sh not written" src/maps/outer-gates.sh \
+    "/^cat << 'EOF'\$/,/^EOF\$/d" lockstep
 mutant missing "orc websockets not wired in" "orc-env.sh build-web.sh src/main.sh" '/ORC_WS/d'
 
 # ---- defeat (update-defeat.sh, the rival's guard, playing on alone) ----
@@ -245,6 +248,74 @@ mutant bug "a new game keeps who's out" src/world-reset.sh \
 mutant bug "a new game keeps who's had a hall" src/world-reset.sh \
     '/\${!world}.had_hall = \[false; 2\];/d'
 
+# ---- The Outer Gates (raids that always come, the fence, the Minotaur, the map pick) ----
+mutant bug "a raid that always comes waits for greed" src/update-raids.sh \
+    's/let \${v}drawn = \${v}raid.always || /let ${v}drawn = /'
+mutant bug "a raid that always comes grows without greed" src/update-raids.sh \
+    's/\.saturating_sub(\${v}lure) \/ RAID_GREED;/.saturating_sub(0) \/ RAID_GREED;/'
+mutant bug "the fence doesn't block" src/world-reset.sh \
+    's/ || \${v}tile == .F.) \&\& \${v}cx/) \&\& ${v}cx/' lockstep
+mutant bug "fences aren't drawn" src/draw-world.sh \
+    's/let \${v}near = (\${v}tile == .T. || \${v}tile == .F.)/let ${v}near = (${v}tile == \x27T\x27)/' draw_unit
+mutant bug "a fence is drawn as a tree" src/draw-world.sh \
+    's/let \${v}which = if \${v}tile == .F. { \${v}fence } else { \${v}tree };/let ${v}which = ${v}tree;/' draw_unit
+mutant bug "a fence ignores its neighbor to the left" src/draw-world.sh \
+    's/let \${v}sides = \${v}is_fence(Some(\${v}row), \${v}col.checked_sub(1)) as usize/let ${v}sides = 0/' draw_unit
+mutant bug "a fence takes its right for its left" src/draw-world.sh \
+    's/(\${v}is_fence(Some(\${v}row), Some(\${v}col + 1)) as usize) << 1/(${v}is_fence(Some(${v}row), Some(${v}col + 1)) as usize) << 0/' draw_unit
+mutant bug "a fence ignores its neighbor above" src/draw-world.sh \
+    's/| (\${v}is_fence(\${v}row.checked_sub(1), Some(\${v}col)) as usize) << 2/| 0/' draw_unit
+mutant bug "a fence takes below for above" src/draw-world.sh \
+    's/(\${v}is_fence(Some(\${v}row + 1), Some(\${v}col)) as usize) << 3;/(${v}is_fence(Some(${v}row + 1), Some(${v}col)) as usize) << 2;/' draw_unit
+mutant bug "a fence's piece comes from the wrong row" src/draw-world.sh \
+    's/\${v}piece_row as f32 \* TILE, TILE, TILE)/${v}piece_col as f32 * TILE, TILE, TILE)/' draw_unit
+mutant bug "a fence is drawn a tile low" src/draw-world.sh \
+    's/^                \${v}row as f32 \* TILE - \${!view}.y,/                (${v}row + 1) as f32 * TILE - ${!view}.y,/' draw_unit
+mutant bug "a fence's top-left corner is a run" src/models.sh \
+    's/(0, 0), \/\/ down and right: the top-left corner/(1, 0),/' draw_unit
+mutant bug "a fence's right end post is its left one" src/models.sh \
+    's/(2, 2), \/\/ right: a run.s end post/(1, 2),/' draw_unit
+mutant bug "the minimap draws fences as trees" src/draw-minimap.sh \
+    's/.F. => Some(Color::from_rgba(150, 100, 50, 255)),/\x27F\x27 => Some(Color::from_rgba(35, 70, 40, 255)),/'
+mutant bug "the minimap leaves fences out" src/draw-minimap.sh \
+    '/.F. => Some(Color::from_rgba(150, 100, 50, 255)),/d'
+mutant bug "a gnome hut doesn't block" src/models.sh \
+    '/picture: "Enemy Pack\/Extra\/Gnome Buildings\/Gnome Hut",/,/block:/s/block: Rect::new(-48.0, -48.0, 96.0, 48.0)/block: Rect::new(0.0, 0.0, 0.0, 0.0)/' lockstep
+mutant bug "the Minotaur draws the Shaman's sheets" src/models.sh \
+    's/const MONSTER_SHEET_FIRST: \[usize; 8\] = \[0, 3, 6, 9, 12, 17, 20, 23\];/const MONSTER_SHEET_FIRST: [usize; 8] = [0, 3, 6, 9, 12, 17, 20, 20];/' draw_unit
+mutant bug "the Minotaur walks on too many frames" src/models.sh \
+    's/("Minotaur\/Minotaur_Walk", 8, 320.0, 10.0),/("Minotaur\/Minotaur_Walk", 16, 320.0, 10.0),/' draw_unit
+mutant bug "The Outer Gates' last raid leaves the Minotaur home" src/maps/outer-gates.sh \
+    's/Raid { night: 2, lair: 2, count: 3, boss: true, always: true },/Raid { night: 2, lair: 2, count: 3, boss: false, always: true },/' lockstep
+mutant bug "The Outer Gates' first night waits for greed" src/maps/outer-gates.sh \
+    's/Raid { night: 0, lair: 0, count: 2, boss: false, always: true },/Raid { night: 0, lair: 0, count: 2, boss: false, always: false },/' lockstep
+mutant bug "The Outer Gates has no boss" src/maps/outer-gates.sh \
+    's/boss: Some(Boss { lair: 2, kind: UnitKind::Minotaur,.*$/boss: None,/' lockstep
+mutant bug "The Outer Gates is won by clearing it" src/maps/outer-gates.sh \
+    's/objective: Objective::Survive,/objective: Objective::ClearAll,/' lockstep
+mutant bug "The Outer Gates' north and south gates are shut" src/maps/outer-gates.sh \
+    's/FFFFFFFFFFFFFFFFFFFFFFFFFFF..FFFFF/FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF/' lockstep
+mutant bug "The Outer Gates' west and east walls are open" src/maps/outer-gates.sh \
+    's/"TT..F......................................................F..TT",/"TT.............................................................TT",/' lockstep
+mutant bug "a landmark doesn't block" src/world-reset.sh \
+    's/\.chain(\${!map}\.landmarks\.iter()\.copied());/.chain(${!map}.landmarks.iter().copied().take(0));/' lockstep
+mutant bug "landmarks aren't drawn" src/draw-world.sh \
+    '/\${v}order.push((\${v}pos.y, \${v}landmark, \${v}i));/d' draw_unit
+mutant bug "a lair's prop or landmark is drawn from its top-left" src/draw-world.sh \
+    's/let \${v}at = \${v}pos + \${v}info.offset - \${!view};/let ${v}at = ${v}pos - ${!view};/' draw_unit
+mutant bug "the monastery doesn't block" src/models.sh \
+    '/picture: "Buildings\/Yellow Buildings\/Monastery",/,/block:/s/block: Rect::new(-72.0, -80.0, 144.0, 80.0)/block: Rect::new(0.0, 0.0, 0.0, 0.0)/' lockstep
+mutant bug "the monastery is drawn sunk into the ground" src/models.sh \
+    's/offset: Vec2::new(-96.0, -310.0),/offset: Vec2::new(-96.0, -290.0),/' draw_unit
+mutant bug "The Outer Gates has no monastery" src/maps/outer-gates.sh \
+    's/landmarks: &\[(LairPropKind::Monastery, Vec2::new(2048.0, 1600.0))\],/landmarks: \&[],/' lockstep
+mutant bug "the map pick has no Back" src/map-buttons.sh \
+    '/\.chain(\[("Back", MenuAction::Back)\])/d'
+mutant bug "every map button picks the first map" src/map-buttons.sh \
+    's/MenuAction::PickMap(i)))/MenuAction::PickMap(0)))/'
+mutant bug "the map pick is too wide for a phone" src/map-buttons.sh \
+    's/let \${v}w = (screen_width() - 32.0).min(320.0);/let ${v}w = (screen_width() - 32.0).min(320.0) + 64.0;/'
+
 # ---- the Hex Shaman and the Slingshot Gnome (splashing missiles, blasts) ----
 mutant bug "a hex doesn't splash" src/fly.sh \
     's/if \${v}lands \&\& \${v}shot.splash > 0.0 {/if false {/'
@@ -291,7 +362,7 @@ mutant bug "the Shaman's hex doesn't splash" src/models.sh \
 mutant bug "the Gnome throws bones" src/models.sh \
     's/missile: Some(ProjectileKind::Acorn)/missile: Some(ProjectileKind::Bone)/' combat
 mutant bug "the Shaman draws the Gnome's sheets" src/models.sh \
-    's/const MONSTER_SHEET_FIRST: \[usize; 7\] = \[0, 3, 6, 9, 12, 17, 20\];/const MONSTER_SHEET_FIRST: [usize; 7] = [0, 3, 6, 9, 12, 17, 17];/' draw_unit
+    's/const MONSTER_SHEET_FIRST: \[usize; 8\] = \[0, 3, 6, 9, 12, 17, 20, 23\];/const MONSTER_SHEET_FIRST: [usize; 8] = [0, 3, 6, 9, 12, 17, 17, 23];/' draw_unit
 mutant bug "the hex has no blast sheet" src/models.sh \
     's/blast: Some(("Enemy Pack\/Hex Shaman\/Hex Shaman_Explosion.png", 9, 128.0)),/blast: None,/' draw_unit
 
@@ -339,7 +410,7 @@ mutant bug "the Troll's blow isn't drawn" src/unit-sheet.sh \
 mutant bug "the Troll never recovers (drawn)" src/unit-sheet.sh \
     's/\${!unit}.cooldown + BIG_HIT_BLOW_TICKS > \${v}info.cooldown/true/'
 mutant bug "the Troll draws a bear's sheets" src/models.sh \
-    's/const MONSTER_SHEET_FIRST: \[usize; 7\] = \[0, 3, 6, 9, 12, 17, 20\];/const MONSTER_SHEET_FIRST: [usize; 7] = [0, 3, 6, 9, 9, 17, 20];/' draw_unit
+    's/const MONSTER_SHEET_FIRST: \[usize; 8\] = \[0, 3, 6, 9, 12, 17, 20, 23\];/const MONSTER_SHEET_FIRST: [usize; 8] = [0, 3, 6, 9, 9, 17, 20, 23];/' draw_unit
 mutant bug "the Troll has no windup" src/models.sh \
     's/cooldown: 90, missile: None, windup: 60, splash: 64.0 }/cooldown: 90, missile: None, windup: 0, splash: 64.0 }/' boss
 mutant bug "the Troll has no splash" src/models.sh \
@@ -389,7 +460,7 @@ mutant bug "the checksum misses the boss" src/world-checksum.sh \
 mutant bug "Winter's Edge has no boss" src/maps/winters-edge.sh \
     's/boss: Some(Boss { lair: 1, kind: UnitKind::Troll, offset: Vec2::new(100.0, 20.0), name: "The Troll" }),/boss: None,/' lockstep
 mutant bug "Winter's Edge's Troll raids" src/maps/winters-edge.sh \
-    's/Raid { night: 2, lair: 1, count: 3, boss: false },/Raid { night: 2, lair: 1, count: 3, boss: true },/' lockstep
+    's/Raid { night: 2, lair: 1, count: 3, boss: false, always: false },/Raid { night: 2, lair: 1, count: 3, boss: true, always: false },/' lockstep
 mutant bug "Winter's Edge needs only the heart cleared" src/maps/winters-edge.sh \
     's/objective: Objective::ClearAll,/objective: Objective::ClearLair(1),/' lockstep
 mutant bug "the boss is awake asleep" src/boss-watch.sh \
@@ -487,7 +558,7 @@ mutant bug "the night's state is drawn over the gold" src/draw-hud.sh \
 
 # ---- raids (update-raids.sh, the raiders in update-fights.sh, the warning) ----
 mutant bug "a raid comes at the lure" src/update-raids.sh \
-    's/\[1\]) > \${v}lure,/[1]) >= ${v}lure,/'
+    's/\[1\]) > \${v}lure;/[1]) >= ${v}lure;/'
 mutant bug "every villager over the lure adds a raider" src/update-raids.sh \
     's/ \/ RAID_GREED;/;/'
 mutant bug "selling a house lowers greed" src/update-raids.sh \
@@ -735,12 +806,24 @@ mutant bug "a working pawn doesn't hammer" src/unit-sheet.sh \
     's/^    } else if \${!unit}\.working {$/    } else if false {/' draw_unit
 
 # ---- the preamble ----
+mutant bug "the intro is drawn on the parchment" src/draw-preamble.sh \
+    's/let \${v}top = \${v}strip_top + \${v}intro_h;/let ${v}top = ${v}strip_top;/'
+mutant bug "the intro has no strip" src/draw-preamble.sh \
+    '/draw_rectangle(\${v}left, \${v}strip_top,/d'
+mutant bug "an empty intro still gets a strip" src/draw-preamble.sh \
+    's/if !\${v}intro.is_empty() {$/if true {/'
+mutant bug "the intro is left out of the fit" src/draw-preamble.sh \
+    's/\${v}fitting = \${v}intro_h + \${v}panel_h >/${v}fitting = ${v}panel_h >/'
+mutant bug "the note runs into the parchment's edges" src/draw-preamble.sh \
+    's/let \${v}pad = \${v}corner + 8.0;/let ${v}pad = ${v}corner - 16.0;/'
+mutant bug "the parchment's corners don't shrink on a phone" src/draw-preamble.sh \
+    's/let \${v}corner = (\${v}panel_w \/ 10.0).clamp(40.0, 64.0);/let ${v}corner = 64.0;/'
 mutant bug "the preamble doesn't wrap" src/draw-preamble.sh \
-    's/\.width > \${v}text_w {/.width > 1.0e9 {/'
+    's/\.width > width {/.width > 1.0e9 {/'
 mutant bug "the preamble drops each paragraph's last line" src/draw-preamble.sh \
-    '/^            if !\${v}line\.is_empty() {$/{n;d}'
+    '/^        if !line\.is_empty() {$/{n;d}'
 mutant bug "the preamble runs off a small screen" src/draw-preamble.sh \
-    's/let \${v}panel_w = (screen_width() - 32\.0)\.min(720\.0);/let ${v}panel_w = 720.0;/'
+    's/let \${v}panel_w = (screen_width() - 32\.0)\.min(720\.0);/let ${v}panel_w = 720.0f32;/'
 
 # ---- fighting ----
 mutant bug "sneaking doesn't halve the alert radius" src/update-fights.sh \
@@ -1261,7 +1344,7 @@ mutant bug "a done objective isn't greyed" src/draw-objectives.sh \
 
 # ---- terrain and pathfinding ----
 mutant bug "trees don't block the grid" src/world-reset.sh \
-    "s/if \${v}tile == 'T' \&\& /if false \&\& /"
+    "s/if (\${v}tile == 'T' || /if (false || /"
 mutant bug "a new hall doesn't block its cells" src/apply-command.sh \
     's/\${!grid}\.blocked\[\${v}cy \* \${!grid}\.w + \${v}cx\] = true;/let _ = ();/'
 mutant bug "a hall can go on trees" src/can-place.sh \
@@ -1366,11 +1449,11 @@ mutant bug "a unit is drawn before its sprite has a frame" src/draw-world.sh \
 mutant bug "trees aren't drawn" src/draw-world.sh \
     's/if \${v}near {/if false {/'
 mutant bug "trees aren't drawn back to front" src/draw-world.sh \
-    's/(\${v}bottom + \${!view}\.y, \${v}tree,/(0.0, ${v}tree,/'
+    's/(\${v}bottom + \${!view}\.y, \${v}which,/(0.0, ${v}which,/'
 mutant bug "trees ignore the view" src/draw-world.sh \
     's/TILE \/ 2\.0 - 96\.0 - \${!view}\.x,/TILE \/ 2.0 - 96.0,/'
 mutant bug "the minimap leaves out trees" src/draw-minimap.sh \
-    "s/if \${v}tile == 'T' \&\& \${v}x < WORLD_W/if false \&\& \${v}x < WORLD_W/"
+    "s/'T' => Some(Color::from_rgba(35, 70, 40, 255)),/'T' => None,/"
 
 # ---- the king's forest ----
 mutant bug "the lairs are empty" src/world-reset.sh \
@@ -1388,7 +1471,7 @@ mutant bug "the forest grows where the rival builds" src/maps/winters-edge.sh \
 mutant bug "there's another gap in the forest" src/maps/winters-edge.sh \
     's/"TTT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TTTTTTTTTTT\.\.TTTTTTTTTTT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TTT",/"TTT.................T..TTTTTTTT..TTTTTTTTTTT.................TTT",/; s/"TT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TTTTTTTTTTTT\.\.\.\.TTTTTTTTTTTT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TT",/"TT................TTT..TTTTTTT....TTTTTTTTTTTT................TT",/' lockstep
 mutant bug "monsters count for the rival's city" src/count-stats.sh \
-    's/UnitKind::Bear | UnitKind::Troll | UnitKind::SlingshotGnome | UnitKind::HexShaman => {}/UnitKind::Bear | UnitKind::Troll | UnitKind::SlingshotGnome | UnitKind::HexShaman => ${!stats}[${v}owner].city_value += PAWN_COST,/'
+    's/UnitKind::Bear | UnitKind::Troll | UnitKind::SlingshotGnome | UnitKind::HexShaman | UnitKind::Minotaur => {}/UnitKind::Bear | UnitKind::Troll | UnitKind::SlingshotGnome | UnitKind::HexShaman | UnitKind::Minotaur => ${!stats}[${v}owner].city_value += PAWN_COST,/'
 mutant bug "monsters draw the pawn's sheets" src/unit-sheet.sh \
     's/if \${!unit}\.owner == MONSTERS {/if false {/'
 mutant bug "a monster draws the goblin's sheet" src/unit-sheet.sh \

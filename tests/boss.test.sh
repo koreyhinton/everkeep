@@ -79,8 +79,10 @@ EOF
 
 # the game's constants and types, and orc pathfinding's PathGrid
 ./models.sh
-# and the map, Winter's Edge (its own file, one per map)
+# and the maps (a file each), then MAPS, every map
 ./maps/winters-edge.sh
+./maps/outer-gates.sh
+./maps/index.sh
 ${ORC_PATHFINDING}/models.sh "${ORC_PATHFINDING_VERSION}" || exit 1
 
 cat << EOF
@@ -349,7 +351,7 @@ fn raid_tick(world: &mut World, raids: &[Raid]) {
 
 #[test]
 fn a_raid_can_bring_its_lairs_boss() {
-    let raids = [Raid { night: 0, lair: 1, count: 1, boss: true }];
+    let raids = [Raid { night: 0, lair: 1, count: 1, boss: true, always: false }];
     let mut world = raid_world();
     raid_tick(&mut world, &raids);
     let troll = world.units.iter().find(|unit| unit.boss).unwrap();
@@ -363,7 +365,7 @@ fn a_raid_can_bring_its_lairs_boss() {
 
 #[test]
 fn a_raid_without_its_boss_leaves_it_home() {
-    let raids = [Raid { night: 0, lair: 1, count: 1, boss: false }];
+    let raids = [Raid { night: 0, lair: 1, count: 1, boss: false, always: false }];
     let mut world = raid_world();
     raid_tick(&mut world, &raids);
     assert!(world.raided[0].is_some(), "the raid didn't come");
@@ -373,7 +375,7 @@ fn a_raid_without_its_boss_leaves_it_home() {
 // a raid from another lair leaves this lair's boss home
 #[test]
 fn a_raid_brings_only_its_own_lairs_boss() {
-    let raids = [Raid { night: 0, lair: 0, count: 1, boss: true }];
+    let raids = [Raid { night: 0, lair: 0, count: 1, boss: true, always: false }];
     let mut world = raid_world();
     raid_tick(&mut world, &raids);
     assert!(world.raided[0].is_some(), "the raid didn't come");
@@ -585,7 +587,7 @@ fn raid_warning(world: &World, raids: &[Raid], boss: Option<Boss>) -> Vec<String
 // a raid that brings the boss is named for it
 #[test]
 fn a_boss_raids_warning_names_it() {
-    let raids = [Raid { night: 0, lair: 1, count: 1, boss: false }, Raid { night: 0, lair: 1, count: 1, boss: true }];
+    let raids = [Raid { night: 0, lair: 1, count: 1, boss: false, always: false }, Raid { night: 0, lair: 1, count: 1, boss: true, always: false }];
     let mut world = NEW_WORLD;
     world.ticks = 1000;
     world.raided = vec![Some((1000, 0)), None];

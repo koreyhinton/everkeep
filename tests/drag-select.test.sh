@@ -45,11 +45,13 @@ export ${v}world_PawnTextures=pawn_textures
 # no map: these tests draw units and buildings, not trees
 export ${v}world_Tiles=NO_TILES
 export ${v}world_TreeTextures='no_trees()'
+export ${v}world_FenceTexture='"fence".to_string()'
 # no fog: everything is in sight
 export ${v}world_Me=me
 export ${v}world_Light='full_light()'
 export ${v}world_BarTextures='bar_textures()'
 export ${v}world_Lairs='NO_LAIRS'
+export ${v}world_Landmarks='landmarks()'
 export ${v}world_LairTextures='lair_names()'
 
 cat << EOF
@@ -68,8 +70,10 @@ EOF
 
 # the game's constants and types
 ./models.sh
-# and the map, Winter's Edge (its own file, one per map)
+# and the maps (a file each), then MAPS, every map
 ./maps/winters-edge.sh
+./maps/outer-gates.sh
+./maps/index.sh
 ${ORC_PATHFINDING}/models.sh "${ORC_PATHFINDING_VERSION}" || exit 1
 
 cat << EOF
@@ -126,8 +130,12 @@ const NO_TILES: &[&str] = &[];
 const NO_LAIRS: &[Lair] = &[];
 
 // the lair props, by LairPropKind
-fn lair_names() -> [String; 5] {
-    ["hut", "cave", "dead_tree", "spike", "bones"].map(String::from)
+fn lair_names() -> [String; 8] {
+    ["hut", "cave", "dead_tree", "spike", "bones", "gnome_hut", "gnome_tower", "monastery"].map(String::from)
+}
+
+fn landmarks() -> &'static [(LairPropKind, Vec2)] {
+    &[]
 }
 
 fn full_light() -> Vec<f32> {

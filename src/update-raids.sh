@@ -11,13 +11,15 @@ cat << EOF
     // nothing does. During a night each player's greed is the most villagers
     // they've had at once since dusk, so selling a house then doesn't lower
     // it. A raid in the map's script (Raids) comes, once, the first tick of
-    // its night that a player's greed is over the night's lure, and only
-    // while its lair still has a monster of its own (not a raider). If no
-    // one goes over, it never comes: no raid, and no new monsters.
+    // its night that a player's greed is over the night's lure (or, for a
+    // row that always comes, Raid::always, the night's first tick), and
+    // only while its lair still has a monster of its own (not a raider).
+    // If no one goes over, a greed-only raid never comes: no raid, and no
+    // new monsters.
     // - Its target is the greedier player (a tie picked by one SplitMix64
     //   step of Rng).
     // - Its size is its count, and one more for every RAID_GREED villagers
-    //   its target is over the lure (rounded down).
+    //   its target is over the lure (rounded down; none under it).
     // - Its raiders are new monsters (NextId), raiding their target, the
     //   kinds of its lair's own monsters in turn, on the open cells nearest
     //   the lair's middle (by distance, then index), one each. A raid
@@ -45,7 +47,8 @@ cat << EOF
                 .iter()
                 .any(|unit| unit.owner == MONSTERS && unit.lair == ${v}raid.lair && unit.raiding.is_none());
             let ${v}due = ${v}raid.night == ${v}n && ${!raided}[${v}i].is_none() && ${v}lives;
-            if let (true, Some(${v}lair)) = (${v}due && ${!greed}[0].max(${!greed}[1]) > ${v}lure, ${!lairs}.get(${v}raid.lair)) {
+            let ${v}drawn = ${v}raid.always || ${!greed}[0].max(${!greed}[1]) > ${v}lure;
+            if let (true, Some(${v}lair)) = (${v}due && ${v}drawn, ${!lairs}.get(${v}raid.lair)) {
                 let ${v}target = if ${!greed}[0] > ${!greed}[1] {
                     0
                 } else if ${!greed}[1] > ${!greed}[0] {
@@ -57,7 +60,7 @@ cat << EOF
                     ${v}z = (${v}z ^ (${v}z >> 27)).wrapping_mul(RNG_MIX2);
                     ((${v}z ^ (${v}z >> 31)) % 2) as usize
                 };
-                let ${v}size = ${v}raid.count + (${!greed}[${v}target] - ${v}lure) / RAID_GREED;
+                let ${v}size = ${v}raid.count + ${!greed}[${v}target].saturating_sub(${v}lure) / RAID_GREED;
                 // the open cells around the lair's middle, nearest first
                 let ${v}want_x = ((${v}lair.pos.x / CELL) as usize).min(${!grid}.w.saturating_sub(1));
                 let ${v}want_y = ((${v}lair.pos.y / CELL) as usize).min(${!grid}.h.saturating_sub(1));

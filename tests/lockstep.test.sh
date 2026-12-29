@@ -94,8 +94,8 @@ export ${v}defeat_Out=world.out
 export ${v}defeat_HadHall=world.had_hall
 export ${v}defeat_Ticks=world.ticks
 export ${v}raids_Units=world.units
-export ${v}raids_Raids=DEFAULT_MAP.raids
-export ${v}raids_Lairs=DEFAULT_MAP.lairs
+export ${v}raids_Raids="playing().raids"
+export ${v}raids_Lairs="playing().lairs"
 export ${v}raids_Ticks=world.ticks
 export ${v}raids_Greed=world.greed
 export ${v}raids_Raided=world.raided
@@ -114,7 +114,7 @@ export ${v}obj_Units=world.units
 export ${v}obj_Buildings=world.buildings
 export ${v}obj_Objectives=world.objectives
 export ${v}obj_MonstersKilled=world.monsters_killed
-export ${v}obj_Objective=DEFAULT_MAP.objective
+export ${v}obj_Objective="playing().objective"
 export ${v}obj_Ticks=world.ticks
 export ${v}obj_Out=world.out
 export ${v}sum_World=world
@@ -140,8 +140,10 @@ EOF
 
 # the game's constants and types, and orc pathfinding's PathGrid
 ./models.sh
-# and the map, Winter's Edge (its own file, one per map)
+# and the maps (a file each), then MAPS, every map
 ./maps/winters-edge.sh
+./maps/outer-gates.sh
+./maps/index.sh
 ${ORC_PATHFINDING}/models.sh "${ORC_PATHFINDING_VERSION}" || exit 1
 
 cat << EOF
@@ -170,6 +172,30 @@ const OPEN_GROUND: Map = Map { tiles: &OPEN_ROWS, lairs: &[], entrances: &[], ..
 // a new game on open ground
 fn new_world(seed: u64) -> World {
     new_world_on(&OPEN_GROUND, seed)
+}
+
+thread_local! {
+    static PLAYING: std::cell::Cell<&'static Map> = std::cell::Cell::new(&DEFAULT_MAP);
+}
+
+// the map whose raids and objective the sim plays by in this test (each
+// test runs on a thread of its own): Winter's Edge, unless the test starts
+// a game with new_game_on
+fn playing() -> &'static Map {
+    PLAYING.with(|map| map.get())
+}
+
+// a new game on this map, the sim playing by its raids and objective too
+fn new_game_on(map: &'static Map, seed: u64) -> World {
+    PLAYING.with(|playing| playing.set(map));
+    new_world_on(map, seed)
+}
+
+// the map without the raids that always come (Raid::always), so a long
+// test of something else plays out with no raid unless someone's greedy
+fn greed_raids_only(map: &Map) -> &'static Map {
+    let raids: Vec<Raid> = map.raids.iter().filter(|raid| !raid.always).cloned().collect();
+    Box::leak(Box::new(Map { raids: Box::leak(raids.into_boxed_slice()), ..*map }))
 }
 
 // a new game on this map
@@ -2074,8 +2100,9 @@ fn the_rival_trains_a_warrior_at_its_barracks() {
 // the script's rules also has a small test of its own above.)
 #[test]
 fn the_maps_rival_script_plays_out() {
-    let play = |seed: u64| {
-        let mut world = new_world_on(&DEFAULT_MAP, seed);
+    let play = |map: &'static Map, seed: u64| {
+        let map = greed_raids_only(map);
+        let mut world = new_game_on(map, seed);
         let mut turn = 0;
         let done = |world: &World| {
             let count = |kind: BuildingKind| world.buildings.iter().filter(|building| {
@@ -2092,10 +2119,10 @@ fn the_maps_rival_script_plays_out() {
                 && units(UnitKind::Warrior) == 1
         };
         while !done(&world) && turn < 6000 {
-            run_rival(&mut world, DEFAULT_MAP.rival_script, turn, 100);
+            run_rival(&mut world, map.rival_script, turn, 100);
             turn += 100;
         }
-        assert!(done(&world), "seed {seed}: the rival's script didn't play out in 10 minutes");
+        assert!(done(&world), "{}, seed {seed}: the rival's script didn't play out in 10 minutes", map.name);
         for house in world.buildings.iter().filter(|building| building.kind == BuildingKind::House) {
             let living = world.units.iter().filter(|unit| unit.home == Some(house.id)).count();
             assert!(living <= HOUSE_VILLAGERS, "a rival house holds {living} villagers");
@@ -2108,7 +2135,9 @@ fn the_maps_rival_script_plays_out() {
         assert!(world.raided.iter().all(|raid| raid.is_none()), "the rival's script drew a raid");
         (turn, checksum_of(&world))
     };
-    assert_eq!(play(2), play(2), "the rival's script isn't deterministic");
+    for map in MAPS {
+        assert_eq!(play(map, 2), play(map, 2), "{}: the rival's script isn't deterministic", map.name);
+    }
 }
 
 // an Upgrade step orders that building's next upgrade until it's had as many
@@ -2146,16 +2175,16 @@ fn the_rival_upgrades_until_each_step_is_done() {
 // (Slow: tests/mutate.sh runs it only for a mutant marked "all".)
 #[test]
 fn the_maps_rival_script_plays_out_from_every_start() {
-    for seed in 0..6 {
-        let mut world = new_world_on(&DEFAULT_MAP, seed);
+    for (map, seed) in MAPS.iter().flat_map(|map| (0..6).map(move |seed| (greed_raids_only(map), seed))) {
+        let mut world = new_game_on(map, seed);
         let mut turn = 0;
         let level = |world: &World, kind: BuildingKind| world.buildings.iter().find(|building| building.kind == kind).map_or(0, |building| building.level);
         while level(&world, BuildingKind::MainHall) < 2 && turn < 9000 {
-            run_rival(&mut world, DEFAULT_MAP.rival_script, turn, 100);
+            run_rival(&mut world, map.rival_script, turn, 100);
             turn += 100;
         }
         let levels = [BuildingKind::Fieldhouse, BuildingKind::Tower, BuildingKind::MainHall].map(|kind| level(&world, kind));
-        assert_eq!(levels, [1, 1, 2], "seed {seed}, started at {:?}: the script got stuck with {} buildings", world.start[1], world.buildings.len());
+        assert_eq!(levels, [1, 1, 2], "{}, seed {seed}, started at {:?}: the script got stuck with {} buildings", map.name, world.start[1], world.buildings.len());
         // its archers leave the forest alone: none can reach a monster
         let archers = world.buildings.iter().filter(|building| {
             building.owner == 1 && BUILDING_INFO[building.kind as usize].upgrades[..building.level].iter().any(|upgrade| upgrade.shoots)
@@ -2243,24 +2272,26 @@ fn cell_of(pos: Vec2) -> usize {
 // and stay put
 #[test]
 fn monsters_stand_at_their_lairs() {
-    let mut world = new_world_on(&DEFAULT_MAP, 4);
-    // the lairs' monsters, then the map's boss in its lair
-    let mut expected = lair_spots(DEFAULT_MAP.lairs, |lair| lair.monsters);
-    assert!(!expected.is_empty(), "the default map has no monsters");
-    let boss = DEFAULT_MAP.boss.expect("Winter's Edge has no boss");
-    expected.push((boss.kind, DEFAULT_MAP.lairs[boss.lair].pos + boss.offset));
-    let monsters = |world: &World| -> Vec<(UnitKind, Vec2)> {
-        world.units.iter().filter(|unit| unit.owner == MONSTERS).map(|unit| (unit.kind, unit.pos)).collect()
-    };
-    assert_eq!(monsters(&world), expected);
-    for (kind, pos) in &expected {
-        assert!(!blocked_at(&world, *pos), "the {kind:?} at {pos:?} stands in a tree or a lair's prop");
+    for map in MAPS {
+        let mut world = new_game_on(map, 4);
+        // the lairs' monsters, then the map's boss in its lair
+        let mut expected = lair_spots(map.lairs, |lair| lair.monsters);
+        assert!(!expected.is_empty(), "{} has no monsters", map.name);
+        let boss = map.boss.unwrap_or_else(|| panic!("{} has no boss", map.name));
+        expected.push((boss.kind, map.lairs[boss.lair].pos + boss.offset));
+        let monsters = |world: &World| -> Vec<(UnitKind, Vec2)> {
+            world.units.iter().filter(|unit| unit.owner == MONSTERS).map(|unit| (unit.kind, unit.pos)).collect()
+        };
+        assert_eq!(monsters(&world), expected, "{}", map.name);
+        for (kind, pos) in &expected {
+            assert!(!blocked_at(&world, *pos), "{}: the {kind:?} at {pos:?} stands in a tree, a fence or a lair's prop", map.name);
+        }
+        let mut ids: Vec<u32> = world.units.iter().map(|unit| unit.id).collect();
+        ids.dedup();
+        assert_eq!(ids, (0..world.next_id).collect::<Vec<u32>>(), "{}: units share ids, or the next one is taken", map.name);
+        run_turns(&mut world, BTreeMap::new(), 50);
+        assert_eq!(monsters(&world), expected, "{}: monsters wandered off", map.name);
     }
-    let mut ids: Vec<u32> = world.units.iter().map(|unit| unit.id).collect();
-    ids.dedup();
-    assert_eq!(ids, (0..world.next_id).collect::<Vec<u32>>(), "units share ids, or the next one is taken");
-    run_turns(&mut world, BTreeMap::new(), 50);
-    assert_eq!(monsters(&world), expected, "monsters wandered off");
 }
 
 // Winter's Edge's boss: the Troll, in the heart of the forest (lair 1),
@@ -2282,12 +2313,109 @@ fn the_troll_waits_in_the_heart_of_the_forest() {
     assert_eq!(DEFAULT_MAP.objective, Objective::ClearAll);
 }
 
+// The Outer Gates' boss: the Minotaur, in the den (lair 2), until the last
+// night's raid, which always comes, brings it. The map is won by
+// surviving.
 #[test]
-fn a_lairs_hut_cave_and_dead_tree_block_the_ground() {
-    let world = new_world_on(&DEFAULT_MAP, 4);
-    for (kind, pos) in lair_spots(DEFAULT_MAP.lairs, |lair| lair.props) {
-        let blocks = matches!(kind, LairPropKind::GoblinHut | LairPropKind::Cave | LairPropKind::DeadTree);
-        assert_eq!(blocked_at(&world, pos - vec2(0.0, 8.0)), blocks, "the {kind:?} at {pos:?}");
+fn the_minotaur_waits_in_its_den_until_the_last_night() {
+    let world = new_game_on(&OUTER_GATES, 4);
+    let bosses: Vec<&Unit> = world.units.iter().filter(|unit| unit.boss).collect();
+    assert_eq!(bosses.len(), 1);
+    let minotaur = bosses[0];
+    assert_eq!((minotaur.kind, minotaur.owner, minotaur.lair), (UnitKind::Minotaur, MONSTERS, 2));
+    assert_eq!(minotaur.post, minotaur.pos);
+    assert_eq!(minotaur.raiding, None);
+    assert!((minotaur.pos - OUTER_GATES.lairs[2].pos).length() < 200.0, "the Minotaur stands outside its den at {:?}", minotaur.pos);
+    assert_eq!(OUTER_GATES.objective, Objective::Survive);
+    let last = NIGHTS.len() - 1;
+    let bringing: Vec<&Raid> = OUTER_GATES.raids.iter().filter(|raid| raid.boss).collect();
+    assert_eq!(bringing.len(), 1, "one raid brings the Minotaur");
+    assert_eq!((bringing[0].night, bringing[0].lair, bringing[0].always), (last, 2, true));
+}
+
+// a lean town is still raided every night, from every lair a raid that
+// always comes names, and the last night's brings the Minotaur
+#[test]
+fn a_lean_town_is_still_raided_every_night() {
+    for (night, times) in NIGHTS.iter().enumerate() {
+        let mut world = new_game_on(&OUTER_GATES, 6);
+        world.ticks = times.from - 1;
+        let monsters = world.units.iter().filter(|unit| unit.owner == MONSTERS).count();
+        run_turns(&mut world, BTreeMap::new(), 1);
+        assert_eq!(world.greed, [0, 0], "night {night}: someone's greedy");
+        for (i, raid) in OUTER_GATES.raids.iter().enumerate() {
+            let came = world.raided[i].is_some();
+            assert_eq!(came, raid.night == night && raid.always, "night {night}, raid {i}");
+        }
+        let raiders = world.units.iter().filter(|unit| unit.raiding.is_some()).count();
+        let expected: u32 = OUTER_GATES.raids.iter().filter(|raid| raid.night == night && raid.always).map(|raid| raid.count + raid.boss as u32).sum();
+        assert!(expected > 0, "night {night}: no raid always comes");
+        assert_eq!(raiders as u32, expected, "night {night}: the wrong number raiding");
+        assert_eq!(world.units.iter().filter(|unit| unit.owner == MONSTERS).count() as u32, monsters as u32 + expected - (night == NIGHTS.len() - 1) as u32);
+        let minotaur = world.units.iter().find(|unit| unit.boss).unwrap();
+        assert_eq!(minotaur.raiding.is_some(), night == NIGHTS.len() - 1, "night {night}: the Minotaur");
+    }
+}
+
+// The Outer Gates' monastery: in the very middle of the town, blocking the
+// ground like a lair's hut, and only scenery: no building in the sim, so
+// it's no one's, and nothing raids or defends it. Winter's Edge has none.
+#[test]
+fn the_towns_monastery_stands_in_its_middle() {
+    assert!(DEFAULT_MAP.landmarks.is_empty());
+    assert_eq!(OUTER_GATES.landmarks.len(), 1);
+    let (kind, pos) = OUTER_GATES.landmarks[0];
+    assert_eq!(kind, LairPropKind::Monastery);
+    assert!((pos.x - WORLD_W / 2.0).abs() < 1.0 && (pos.y - WORLD_H / 2.0).abs() < 2.0 * TILE, "the monastery isn't in the middle: {pos:?}");
+    let world = new_game_on(&OUTER_GATES, 4);
+    let block = LAIR_PROP_INFO[kind as usize].block;
+    assert!(block.w > 0.0 && block.h > 0.0);
+    for corner in [vec2(block.x + 4.0, block.y + 4.0), vec2(block.right() - 4.0, block.bottom() - 4.0)] {
+        assert!(blocked_at(&world, pos + corner), "the monastery's ground at {:?} is open", pos + corner);
+    }
+    assert!(!blocked_at(&world, pos + vec2(0.0, 2.0 * CELL)), "the ground in front of the monastery is blocked");
+    assert!(world.buildings.is_empty(), "the monastery is a building in the sim");
+    // and with nothing to take or defend, a lean town's raid ignores it
+    let mut world = new_game_on(&OUTER_GATES, 6);
+    world.ticks = NIGHTS[0].from - 1;
+    run_turns(&mut world, BTreeMap::new(), 120);
+    assert!(world.buildings.is_empty() && world.ruins.is_empty());
+}
+
+// the town's fence blocks walking and building like the trees, but for
+// its gates
+#[test]
+fn the_towns_fence_blocks_the_ground_but_for_its_gates() {
+    let world = new_world_on(&OUTER_GATES, 4);
+    let mut fences = 0;
+    for (row, line) in OUTER_GATES.tiles.iter().enumerate() {
+        for (col, tile) in line.chars().enumerate() {
+            let at = vec2(col as f32 + 0.5, row as f32 + 0.5) * TILE;
+            if tile == 'F' {
+                fences += 1;
+                assert!(blocked_at(&world, at), "the fence at row {row}, column {col} lets units through");
+            }
+        }
+    }
+    assert!(fences > 100, "the town has no fence");
+    for gate in OUTER_GATES.entrances {
+        for corner in [vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(-1.0, 1.0), vec2(1.0, 1.0)] {
+            assert!(!blocked_at(&world, *gate + corner * 0.5 * CELL), "the gate at {gate:?} is shut");
+        }
+    }
+}
+
+#[test]
+fn a_lairs_huts_cave_and_dead_tree_block_the_ground() {
+    for map in MAPS {
+        let world = new_world_on(map, 4);
+        for (kind, pos) in lair_spots(map.lairs, |lair| lair.props) {
+            let blocks = matches!(
+                kind,
+                LairPropKind::GoblinHut | LairPropKind::Cave | LairPropKind::DeadTree | LairPropKind::GnomeHut | LairPropKind::GnomeTower
+            );
+            assert_eq!(blocked_at(&world, pos - vec2(0.0, 8.0)), blocks, "{}: the {kind:?} at {pos:?}", map.name);
+        }
     }
 }
 
@@ -2297,18 +2425,18 @@ fn a_lairs_hut_cave_and_dead_tree_block_the_ground() {
 // the same spots, so it keeps the same room for them.
 #[test]
 fn the_forest_leaves_every_start_room_for_the_rivals_base() {
-    let world = new_world_on(&DEFAULT_MAP, 4);
-    for spawn in DEFAULT_MAP.spawns {
+    for (map, spawn) in MAPS.iter().flat_map(|map| map.spawns.iter().map(move |spawn| (map, spawn))) {
+        let world = new_world_on(map, 4);
         for spread in (0..11 * 11).map(|i| vec2((i % 11) as f32 * 20.0 - 100.0, (i / 11) as f32 * 20.0 - 100.0)) {
             let start = *spawn + spread;
             let flip = vec2(if start.x > WORLD_W / 2.0 { -1.0 } else { 1.0 }, if start.y > WORLD_H / 2.0 { -1.0 } else { 1.0 });
-            for step in DEFAULT_MAP.rival_script {
+            for step in map.rival_script {
                 if let RivalOrder::Build(kind, offset) = step.order {
                     let at = start + offset * flip + BUILDING_INFO[kind as usize].clearance.point();
                     let size = BUILDING_INFO[kind as usize].clearance.size();
                     let clear = ((at.y / CELL) as usize..((at.y + size.y) / CELL).ceil() as usize)
                         .all(|cy| ((at.x / CELL) as usize..((at.x + size.x) / CELL).ceil() as usize).all(|cx| !world.grid.blocked[cy * GRID_W + cx]));
-                    assert!(clear, "started at {start:?}, the rival's {kind:?} has something in its way");
+                    assert!(clear, "{}, started at {start:?}: the rival's {kind:?} has something in its way", map.name);
                 }
             }
         }
@@ -2320,12 +2448,12 @@ fn the_forest_leaves_every_start_room_for_the_rivals_base() {
 // only set on monsters that come to it, never on a lair minding its own.
 #[test]
 fn the_rivals_base_is_out_of_guard_range_of_the_lairs() {
-    let monsters = lair_spots(DEFAULT_MAP.lairs, |lair| lair.monsters);
-    for spawn in DEFAULT_MAP.spawns {
+    for (map, spawn) in MAPS.iter().flat_map(|map| map.spawns.iter().map(move |spawn| (map, spawn))) {
+        let monsters = lair_spots(map.lairs, |lair| lair.monsters);
         for spread in (0..11 * 11).map(|i| vec2((i % 11) as f32 * 20.0 - 100.0, (i / 11) as f32 * 20.0 - 100.0)) {
             let start = *spawn + spread;
             let flip = vec2(if start.x > WORLD_W / 2.0 { -1.0 } else { 1.0 }, if start.y > WORLD_H / 2.0 { -1.0 } else { 1.0 });
-            for step in DEFAULT_MAP.rival_script {
+            for step in map.rival_script {
                 if let RivalOrder::Build(kind, offset) = step.order {
                     let at = start + offset * flip;
                     let clearance = BUILDING_INFO[kind as usize].clearance;
@@ -2333,7 +2461,7 @@ fn the_rivals_base_is_out_of_guard_range_of_the_lairs() {
                     for (_, pos) in monsters.iter() {
                         let near = vec2(pos.x.clamp(rect.x, rect.right()), pos.y.clamp(rect.y, rect.bottom()));
                         let dist = (*pos - near).length();
-                        assert!(dist > RIVAL_GUARD_RADIUS, "started at {start:?}, the rival's {kind:?} is {dist} from a lair's monster at {pos:?}");
+                        assert!(dist > RIVAL_GUARD_RADIUS, "{}, started at {start:?}: the rival's {kind:?} is {dist} from a lair's monster at {pos:?}", map.name);
                     }
                 }
             }
@@ -2342,25 +2470,27 @@ fn the_rivals_base_is_out_of_guard_range_of_the_lairs() {
 }
 
 // every lair can be walked to from every spawn spot, but only through the
-// map's entrances
+// map's entrances (Winter's Edge's forest's, The Outer Gates' town's gates)
 #[test]
-fn the_forests_entrances_are_the_only_ways_in() {
-    let mut world = new_world_on(&DEFAULT_MAP, 4);
-    let monsters = lair_spots(DEFAULT_MAP.lairs, |lair| lair.monsters);
-    for spawn in DEFAULT_MAP.spawns {
-        let open = reachable(&world, *spawn);
-        assert!(monsters.iter().all(|(_, pos)| open[cell_of(*pos)]), "a lair can't be reached from {spawn:?}");
-        assert!(DEFAULT_MAP.entrances.iter().all(|pos| open[cell_of(*pos)]), "an entrance can't be reached from {spawn:?}");
-    }
-    // each entrance is a gap of 2 tiles: closed off, the lairs are shut in
-    for entrance in DEFAULT_MAP.entrances {
-        for i in 0..16 {
-            world.grid.blocked[cell_of(*entrance + vec2((i % 4) as f32 - 1.5, (i / 4) as f32 - 1.5) * CELL)] = true;
+fn the_maps_entrances_are_the_only_ways_in() {
+    for map in MAPS {
+        let mut world = new_world_on(map, 4);
+        let monsters = lair_spots(map.lairs, |lair| lair.monsters);
+        for spawn in map.spawns {
+            let open = reachable(&world, *spawn);
+            assert!(monsters.iter().all(|(_, pos)| open[cell_of(*pos)]), "{}: a lair can't be reached from {spawn:?}", map.name);
+            assert!(map.entrances.iter().all(|pos| open[cell_of(*pos)]), "{}: an entrance can't be reached from {spawn:?}", map.name);
         }
-    }
-    for spawn in DEFAULT_MAP.spawns {
-        let open = reachable(&world, *spawn);
-        assert!(monsters.iter().all(|(_, pos)| !open[cell_of(*pos)]), "there's another way into the forest from {spawn:?}");
+        // each entrance is a gap of 2 tiles: closed off, the lairs are shut away
+        for entrance in map.entrances {
+            for i in 0..16 {
+                world.grid.blocked[cell_of(*entrance + vec2((i % 4) as f32 - 1.5, (i / 4) as f32 - 1.5) * CELL)] = true;
+            }
+        }
+        for spawn in map.spawns {
+            let open = reachable(&world, *spawn);
+            assert!(monsters.iter().all(|(_, pos)| !open[cell_of(*pos)]), "{}: there's another way to the lairs from {spawn:?}", map.name);
+        }
     }
 }
 

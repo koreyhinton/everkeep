@@ -11,9 +11,9 @@ cat << 'EOF'
     const DEFAULT_MAP: Map = Map {
         name: "Winter's Edge",
         final_objective: "Clear the king's forest",
+        intro: "As you enter the land surrounding the noxious woods, you break the royal family's seal on a message \
+                meant for your arrival, unroll it, and read the words, words that are equally inspiring and troubling:",
         preamble: &[
-            "As you enter the land surrounding the noxious woods, you break the royal family's seal on a message \
-             meant for your arrival, unroll it, and read the words, words that are equally inspiring and troubling:",
             "\"New settlements are forming as far into the land as one can go, out to a place known in days past \
              as Winter's Edge. The royal family has sanctioned these settlements, in lands that once thrived before \
              the beasts arrived. These evil beas- nay, monsters! - have emerged from the deepest, uttermost, \
@@ -128,6 +128,7 @@ cat << 'EOF'
                 ],
             },
         ],
+        landmarks: &[],
         entrances: &[
             Vec2::new(1088.0, 1536.0),  // west
             Vec2::new(3008.0, 1536.0), // east
@@ -168,12 +169,12 @@ cat << 'EOF'
         // (placeholders, to tune in play): lairs 0, 1 and 2 are the goblins'
         // camp, the heart of the forest and the bears' cave
         raids: &[
-            Raid { night: 0, lair: 0, count: 2, boss: false },
-            Raid { night: 1, lair: 0, count: 3, boss: false },
-            Raid { night: 1, lair: 1, count: 2, boss: false },
-            Raid { night: 2, lair: 0, count: 3, boss: false },
-            Raid { night: 2, lair: 1, count: 3, boss: false },
-            Raid { night: 2, lair: 2, count: 3, boss: false },
+            Raid { night: 0, lair: 0, count: 2, boss: false, always: false },
+            Raid { night: 1, lair: 0, count: 3, boss: false, always: false },
+            Raid { night: 1, lair: 1, count: 2, boss: false, always: false },
+            Raid { night: 2, lair: 0, count: 3, boss: false, always: false },
+            Raid { night: 2, lair: 1, count: 3, boss: false, always: false },
+            Raid { night: 2, lair: 2, count: 3, boss: false, always: false },
         ],
         // the Troll, in the heart of the forest: it stays there, never
         // raiding (no raid brings it), for the players to come and fight

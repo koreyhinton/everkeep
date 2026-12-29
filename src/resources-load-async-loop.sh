@@ -19,10 +19,10 @@ cat << EOF
                     .collect()
             })
             .collect(),
-        // by LairPropKind
+        // by LairPropKind (the lairs' props and the maps' landmarks)
         lair_cos: LAIR_PROP_INFO
             .iter()
-            .map(|info| format!("Enemy Pack/Extra/{}.png", info.picture))
+            .map(|info| format!("{}.png", info.picture))
             .map(|path| start_coroutine(async move { load_texture(&path).await }))
             .collect(),
         // by monster kind, from TorchGoblin
@@ -75,6 +75,7 @@ cat << EOF
         ],
         paper_co: start_coroutine(load_texture("UI Elements/UI Elements/Papers/RegularPaper.png")),
         grass_co: start_coroutine(load_texture("Terrain/Tileset/Tilemap_color1.png")),
+        fence_co: start_coroutine(load_texture("Enemy Pack/Extra/Wooden Fence/Wooden Fence_64x64 tile.png")),
         tree_cos: [
             start_coroutine(load_texture("Terrain/Resources/Wood/Trees/Tree1.png")),
             start_coroutine(load_texture("Terrain/Resources/Wood/Trees/Tree2.png")),
@@ -104,6 +105,7 @@ cat << EOF
             && ${v}ResCo.fx_cos.iter().all(|co| co.is_done())
             && ${v}ResCo.paper_co.is_done()
             && ${v}ResCo.grass_co.is_done()
+            && ${v}ResCo.fence_co.is_done()
             && ${v}ResCo.tree_cos.iter().all(|co| co.is_done())
             && ${v}ResCo.music_cos.iter().all(|co| co.is_done());
         ${v}loading = !${v}loaded;
@@ -192,6 +194,8 @@ cat << EOF
         // the preamble's parchment, a 9-slice
         paper_texture: ${v}ResCo.paper_co.retrieve().unwrap()?,
         grass_texture: ${v}ResCo.grass_co.retrieve().unwrap()?,
+        // the Wooden Fence's 4 x 3 pieces (FENCE_PIECES)
+        fence_texture: ${v}ResCo.fence_co.retrieve().unwrap()?,
         tree_textures: [
             ${v}ResCo.tree_cos[0].retrieve().unwrap()?,
             ${v}ResCo.tree_cos[1].retrieve().unwrap()?,
@@ -219,6 +223,7 @@ cat << EOF
         ${v}texture.set_filter(FilterMode::Nearest);
     }
     ${!resources}.grass_texture.set_filter(FilterMode::Nearest);
+    ${!resources}.fence_texture.set_filter(FilterMode::Nearest);
     for ${v}texture in ${!resources}.bar_textures.iter().chain(${!resources}.fx_textures.iter()) {
         ${v}texture.set_filter(FilterMode::Nearest);
     }

@@ -38,8 +38,10 @@ EOF
 
 # the game's constants and types, and orc pathfinding's PathGrid
 ./models.sh
-# and the map, Winter's Edge (its own file, one per map)
+# and the maps (a file each), then MAPS, every map
 ./maps/winters-edge.sh
+./maps/outer-gates.sh
+./maps/index.sh
 ${ORC_PATHFINDING}/models.sh "${ORC_PATHFINDING_VERSION}" || exit 1
 
 cat << EOF
@@ -57,9 +59,9 @@ const LAIRS: &[Lair] = &[
 // night 1: 2 from the first lair, 1 from the second; night 2: 3 from the
 // first
 const RAIDS: &[Raid] = &[
-    Raid { night: 0, lair: 0, count: 2, boss: false },
-    Raid { night: 0, lair: 1, count: 1, boss: false },
-    Raid { night: 1, lair: 0, count: 3, boss: false },
+    Raid { night: 0, lair: 0, count: 2, boss: false, always: false },
+    Raid { night: 0, lair: 1, count: 1, boss: false, always: false },
+    Raid { night: 1, lair: 0, count: 3, boss: false, always: false },
 ];
 
 // open ground, each lair's monsters at home, and the clock a tick before
@@ -306,6 +308,77 @@ fn both_lean_all_night_means_no_new_monsters() {
     world.ticks = NIGHTS[0].to - 2;
     step(&mut world, 3);
     assert_eq!((world.units.len(), world.next_id), (count, next_id));
+}
+
+// the first lair's raid always comes on the first night; the second
+// lair's only after greed
+const ALWAYS: &[Raid] = &[
+    Raid { night: 0, lair: 0, count: 2, boss: false, always: true },
+    Raid { night: 0, lair: 1, count: 1, boss: false, always: false },
+];
+
+fn step_always(world: &mut World, ticks: u32) {
+    for _ in 0..ticks {
+        step_on(world, ALWAYS, LAIRS);
+    }
+}
+
+// a raid that always comes, comes at its night's first tick with no one
+// over the lure, after the greedier player, at its count; the greed-only
+// raid beside it doesn't
+#[test]
+fn a_raid_that_always_comes_needs_no_greed() {
+    let mut world = new_world();
+    villagers(&mut world, 0, 2);
+    villagers(&mut world, 1, 5);
+    step_always(&mut world, 1);
+    assert_eq!(world.raided, vec![Some((NIGHTS[0].from, 1)), None]);
+    assert_eq!(raiders(&world).len(), 2);
+    assert!(raiders(&world).iter().all(|unit| unit.lair == 0 && unit.raiding == Some(1)));
+    // once: the rest of the night brings no more
+    let next_id = world.next_id;
+    step_always(&mut world, 600);
+    assert_eq!(world.raided, vec![Some((NIGHTS[0].from, 1)), None]);
+    assert_eq!(world.next_id, next_id);
+}
+
+// it grows with its target's greed over the lure, like any raid
+#[test]
+fn a_raid_that_always_comes_grows_with_greed() {
+    let mut world = new_world();
+    villagers(&mut world, 0, (NIGHTS[0].lure + 2 * RAID_GREED) as usize);
+    step_always(&mut world, 1);
+    assert_eq!(raiders(&world).iter().filter(|unit| unit.lair == 0).count(), 2 + 2);
+    assert_eq!(raiders(&world).iter().filter(|unit| unit.lair == 1).count(), 1 + 2, "the greed-only raid didn't come with it");
+}
+
+// two lean players: the target is picked by the sim's random numbers
+#[test]
+fn a_raid_that_always_comes_picks_between_lean_players() {
+    let mut targets = vec![];
+    for seed in 0..16u64 {
+        let mut world = new_world();
+        world.rng = seed;
+        step_always(&mut world, 1);
+        assert_ne!(world.rng, seed, "a tie didn't use the random numbers");
+        targets.push(world.raided[0].expect("the raid didn't come").1);
+    }
+    assert!(targets.contains(&0) && targets.contains(&1), "a tie always picks the same player: {targets:?}");
+}
+
+// it never comes from a cleared lair, nor before its night or after it
+#[test]
+fn a_raid_that_always_comes_needs_its_lair_and_its_night() {
+    let mut world = new_world();
+    world.units.retain(|unit| unit.lair != 0);
+    step_always(&mut world, 1);
+    assert_eq!(world.raided, vec![None, None], "a cleared lair sent a raid");
+    for ticks in [NIGHTS[0].from - 20, NIGHTS[0].to, NIGHTS[1].from] {
+        let mut world = new_world();
+        world.ticks = ticks;
+        step_always(&mut world, 10);
+        assert_eq!(world.raided, vec![None, None], "a raid came at tick {ticks}");
+    }
 }
 
 #[test]

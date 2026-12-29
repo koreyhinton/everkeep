@@ -19,6 +19,28 @@ cat << 'EOF'
     // rooted in its tile
     const TREE_BASE: f32 = 24.0;
 
+    // a fence tile's picture (Enemy Pack/Extra/Wooden Fence's 4 x 3 sheet of
+    // 64 px pieces): its column and row, by which of its sides have fence
+    // next to them, as bits: left 1, right 2, up 4, down 8 (draw-world.sh)
+    const FENCE_PIECES: [(u32, u32); 16] = [
+        (1, 2), // alone: a post
+        (1, 2), // left: a run's end post
+        (2, 2), // right: a run's end post
+        (1, 0), // left and right: a run
+        (0, 1), // up: a run's end
+        (3, 2), // up and left: the bottom-right corner
+        (0, 2), // up and right: the bottom-left corner
+        (1, 0), // left, right and up
+        (0, 1), // down: a run's end
+        (3, 0), // down and left: the top-right corner
+        (0, 0), // down and right: the top-left corner
+        (1, 0), // left, right and down
+        (0, 1), // up and down: a run
+        (3, 1), // up, down and left
+        (0, 1), // up, down and right
+        (1, 0), // all four
+    ];
+
     // A map: where players' bases can start, and its tiles. world-reset.sh
     // shuffles the spawn spots with the game's seed and gives player n the
     // n-th one, so a map needs at least 2.
@@ -26,16 +48,25 @@ cat << 'EOF'
         name: &'static str, // shown above the objectives
         // the last objective, worded to fit where this map's enemies are
         final_objective: &'static str,
-        // the story shown before a game on this map, one entry per paragraph
+        // the story shown before a game on this map (draw-preamble.sh): its
+        // narration, over the grass (empty for none), then the note it
+        // leads to, on a parchment, one entry per paragraph
+        intro: &'static str,
         preamble: &'static [&'static str],
         spawns: &'static [Vec2],
         // one row of TILE-sized tiles per string, from the world's top-left:
-        // 'T' is a tree (blocks walking and building), anything else grass.
+        // 'T' is a tree and 'F' a fence (both block walking and building),
+        // anything else grass.
         // Tiles past the world's edge are ignored.
         tiles: &'static [&'static str],
         // the monsters' camps. Their monsters are there from the start
         // (world-reset.sh)
         lairs: &'static [Lair],
+        // props of the map's own, outside any lair (The Outer Gates'
+        // monastery), by their bottom-center in world space: drawn and
+        // blocking the ground like a lair's, and nothing more, no one's to
+        // take or to defend
+        landmarks: &'static [(LairPropKind, Vec2)],
         // the ways into the forest, where monsters come out and players go
         // in (marked on the minimap)
         entrances: &'static [Vec2],
@@ -83,6 +114,9 @@ cat << 'EOF'
         lair: usize,
         count: u32,
         boss: bool, // the lair's boss comes along too (Map::boss)
+        // it comes at its night's start whatever the greed (a map whose
+        // objective is to survive needs raids a lean player can't avoid)
+        always: bool,
     }
 
     // a night, when raids can come: its first tick and the tick it ends
@@ -147,11 +181,14 @@ cat << 'EOF'
         DeadTree = 2,
         SkullSpike = 3,
         Bones = 4,
+        GnomeHut = 5,
+        GnomeTower = 6,
+        Monastery = 7, // a landmark (Map::landmarks), no lair's
     }
 
     // what each lair prop is: one entry per LairPropKind, in its order
     struct LairPropInfo {
-        picture: &'static str, // Enemy Pack/Extra/<picture>.png
+        picture: &'static str, // assets/<picture>.png
         frames: u32,           // side by side in the picture
         // a frame's top-left, relative to the prop's bottom-center, and size
         offset: Vec2,
@@ -160,41 +197,63 @@ cat << 'EOF'
         block: Rect,
     }
 
-    const LAIR_PROP_INFO: [LairPropInfo; 5] = [
+    const LAIR_PROP_INFO: [LairPropInfo; 8] = [
         LairPropInfo {
-            picture: "Goblin Hut/Goblin Hut",
+            picture: "Enemy Pack/Extra/Goblin Hut/Goblin Hut",
             frames: 16,
             offset: Vec2::new(-96.0, -230.0),
             size: Vec2::new(192.0, 256.0),
             block: Rect::new(-64.0, -64.0, 128.0, 64.0),
         },
         LairPropInfo {
-            picture: "Cave/Cave_Idle",
+            picture: "Enemy Pack/Extra/Cave/Cave_Idle",
             frames: 8,
             offset: Vec2::new(-96.0, -170.0),
             size: Vec2::new(192.0, 192.0),
             block: Rect::new(-64.0, -64.0, 128.0, 64.0),
         },
         LairPropInfo {
-            picture: "Dead Tree/Dead Tree",
+            picture: "Enemy Pack/Extra/Dead Tree/Dead Tree",
             frames: 1,
             offset: Vec2::new(-192.0, -290.0),
             size: Vec2::new(384.0, 320.0),
             block: Rect::new(-96.0, -96.0, 192.0, 96.0),
         },
         LairPropInfo {
-            picture: "Skull decorations/Skull Spike_02",
+            picture: "Enemy Pack/Extra/Skull decorations/Skull Spike_02",
             frames: 1,
             offset: Vec2::new(-32.0, -105.0),
             size: Vec2::new(64.0, 128.0),
             block: Rect::new(0.0, 0.0, 0.0, 0.0),
         },
         LairPropInfo {
-            picture: "Skull decorations/Bones_01",
+            picture: "Enemy Pack/Extra/Skull decorations/Bones_01",
             frames: 1,
             offset: Vec2::new(-32.0, -48.0),
             size: Vec2::new(64.0, 64.0),
             block: Rect::new(0.0, 0.0, 0.0, 0.0),
+        },
+        LairPropInfo {
+            picture: "Enemy Pack/Extra/Gnome Buildings/Gnome Hut",
+            frames: 1,
+            offset: Vec2::new(-64.0, -148.0),
+            size: Vec2::new(128.0, 192.0),
+            block: Rect::new(-48.0, -48.0, 96.0, 48.0),
+        },
+        LairPropInfo {
+            picture: "Enemy Pack/Extra/Gnome Buildings/Gnome Tower",
+            frames: 1,
+            offset: Vec2::new(-64.0, -230.0),
+            size: Vec2::new(128.0, 256.0),
+            block: Rect::new(-48.0, -48.0, 96.0, 48.0),
+        },
+        // the neutral one, in the yellow no player has
+        LairPropInfo {
+            picture: "Buildings/Yellow Buildings/Monastery",
+            frames: 1,
+            offset: Vec2::new(-96.0, -310.0),
+            size: Vec2::new(192.0, 320.0),
+            block: Rect::new(-72.0, -80.0, 144.0, 80.0),
         },
     ];
 
@@ -422,11 +481,9 @@ cat << 'EOF'
         Gnoll,
         Bear,
         Troll, // Winter's Edge's boss (Map::boss)
-        // the second map's (PR 5c); no map has them yet
-        #[allow(dead_code)]
         SlingshotGnome,
-        #[allow(dead_code)]
         HexShaman,
+        Minotaur, // The Outer Gates' boss (Map::boss)
     }
 
     // how each kind of unit fights: one entry per UnitKind, in its order
@@ -447,7 +504,7 @@ cat << 'EOF'
         splash: f32,
     }
 
-    const UNIT_INFO: [UnitInfo; 10] = [
+    const UNIT_INFO: [UnitInfo; 11] = [
         UnitInfo { max_hp: 60, damage: 0, reach: 0.0, cooldown: 0, missile: None, windup: 0, splash: 0.0 },     // Pawn
         UnitInfo { max_hp: 60, damage: 0, reach: 0.0, cooldown: 0, missile: None, windup: 0, splash: 0.0 },     // Villager
         UnitInfo { max_hp: 200, damage: 20, reach: 60.0, cooldown: 40, missile: None, windup: 0, splash: 0.0 }, // Warrior
@@ -461,6 +518,8 @@ cat << 'EOF'
         UnitInfo { max_hp: 40, damage: 5, reach: 260.0, cooldown: 60, missile: Some(ProjectileKind::Acorn), windup: 0, splash: 0.0 }, // SlingshotGnome
         // its hex explodes where it lands, splashing (fly.sh)
         UnitInfo { max_hp: 70, damage: 15, reach: 280.0, cooldown: 120, missile: Some(ProjectileKind::Hex), windup: 0, splash: 56.0 }, // HexShaman
+        // a heavy brute, with plain blows
+        UnitInfo { max_hp: 4000, damage: 45, reach: 80.0, cooldown: 70, missile: None, windup: 0, splash: 0.0 }, // Minotaur
     ];
 
     // what flies: an archer's arrow, a gnoll's bone. In
@@ -851,7 +910,7 @@ cat << 'EOF'
     // running and striking, and for a kind with a big hit (its UNIT_INFO
     // windup), standing, running, winding up, the blow and recovering. A
     // monster's Unit::sheet is an index into this.
-    const MONSTER_SHEETS: [(&str, u32, f32, f32); 23] = [
+    const MONSTER_SHEETS: [(&str, u32, f32, f32); 26] = [
         ("Torch Goblin/Torch Goblin_Idle", 8, 192.0, 10.0),
         ("Torch Goblin/Torch Goblin_Run", 6, 192.0, 10.0),
         ("Torch Goblin/Torch Goblin_Attack", 8, 192.0, 10.0),
@@ -875,21 +934,25 @@ cat << 'EOF'
         ("Hex Shaman/Hex Shaman_Idle", 8, 192.0, 10.0),
         ("Hex Shaman/Hex Shaman_Run", 4, 192.0, 10.0),
         ("Hex Shaman/Hex Shaman_Attack", 10, 192.0, 10.0),
+        ("Minotaur/Minotaur_Idle", 16, 320.0, 10.0),
+        ("Minotaur/Minotaur_Walk", 8, 320.0, 10.0),
+        ("Minotaur/Minotaur_Attack", 12, 320.0, 10.0),
     ];
     // each monster kind's first sheet in MONSTER_SHEETS, from TorchGoblin
-    const MONSTER_SHEET_FIRST: [usize; 7] = [0, 3, 6, 9, 12, 17, 20];
+    const MONSTER_SHEET_FIRST: [usize; 8] = [0, 3, 6, 9, 12, 17, 20, 23];
     // a big hit's blow is drawn this long after it lands (its sheet's 6
     // frames at 10 a second), then its recovery
     const BIG_HIT_BLOW_TICKS: u32 = 36;
     // a monster kind's death, drawn where it fell (draw-boss.sh): sheets
     // drawn over each other (Enemy Pack/<name>.png), from TorchGoblin; none
     // for most, which just vanish
-    const MONSTER_DEATHS: [&[&str]; 7] = [
+    const MONSTER_DEATHS: [&[&str]; 8] = [
         &[],
         &[],
         &[],
         &[],
         &["Extra/Troll Dead/Troll_Dead", "Extra/Troll Dead/Troll_ClubPart1", "Extra/Troll Dead/Troll_ClubPart2"],
+        &[],
         &[],
         &[],
     ];
@@ -1272,6 +1335,7 @@ cat << 'EOF'
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum MenuAction {
         Join(JoinBy),
+        PickMap(usize), // play offline on MAPS[it]
         Letter(char), // type it in the code
         Erase,        // the code's last letter
         Submit,       // join with the code

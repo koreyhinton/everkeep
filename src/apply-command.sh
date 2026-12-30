@@ -115,15 +115,33 @@ cat << EOF
                         ${v}unit.repath = true;
                     }
                 }
-                // the builders line up in front of it, 3 to a row
+                // the builders line up beside it, 3 to a row, on the side
+                // their middle is farthest outside of (below it on a tie),
+                // so they needn't walk around it to start (say, a tower put
+                // in a gap from the inside): along the side from its middle,
+                // and rows going out from it
+                let ${v}feet: Vec<Vec2> = ${!units}.iter().filter(|unit| ${v}builders.contains(&unit.id)).map(|unit| unit.pos).collect();
+                let ${v}middle = ${v}feet.iter().copied().sum::<Vec2>() / ${v}feet.len().max(1) as f32;
+                let ${v}sides = [
+                    (${v}middle.y - ${v}rect.bottom(), vec2(${v}rect.center().x, ${v}rect.bottom()), vec2(1.0, 0.0), vec2(0.0, 1.0)),
+                    (${v}rect.y - ${v}middle.y, vec2(${v}rect.center().x, ${v}rect.y), vec2(1.0, 0.0), vec2(0.0, -1.0)),
+                    (${v}rect.x - ${v}middle.x, vec2(${v}rect.x, ${v}rect.center().y), vec2(0.0, 1.0), vec2(-1.0, 0.0)),
+                    (${v}middle.x - ${v}rect.right(), vec2(${v}rect.right(), ${v}rect.center().y), vec2(0.0, 1.0), vec2(1.0, 0.0)),
+                ];
+                let mut ${v}side = ${v}sides[0];
+                for ${v}other in ${v}sides {
+                    if ${v}other.0 > ${v}side.0 {
+                        ${v}side = ${v}other;
+                    }
+                }
+                let (_, ${v}edge, ${v}along, ${v}out) = ${v}side;
                 for (${v}i, ${v}builder) in ${v}builders.iter().enumerate() {
-                    let ${v}offset = vec2(
-                        ((${v}i % 3) as f32 - 1.0) * MOVE_SPACING,
-                        CELL / 2.0 + (${v}i / 3) as f32 * MOVE_SPACING,
-                    );
+                    let ${v}spot = ${v}edge
+                        + ${v}along * ((${v}i % 3) as f32 - 1.0) * MOVE_SPACING
+                        + ${v}out * (CELL / 2.0 + (${v}i / 3) as f32 * MOVE_SPACING);
                     for ${v}unit in ${!units}.iter_mut() {
                         if ${v}unit.id == *${v}builder {
-                            ${v}unit.target = (${v}pos + ${v}offset).clamp(Vec2::ZERO, vec2(WORLD_W, WORLD_H));
+                            ${v}unit.target = ${v}spot.clamp(Vec2::ZERO, vec2(WORLD_W, WORLD_H));
                             ${v}unit.path.clear();
                             ${v}unit.repath = true;
                             ${v}unit.builds = Some(${v}id);

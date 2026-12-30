@@ -7,9 +7,10 @@ v=$1
 cat << EOF
 
     // HUD buttons (from hud-buttons.sh) act on a left press, when enabled.
-    // On a keyboard, A presses the Attack button (Cancel Attack) too.
+    // On a keyboard, Q presses the Attack button (Cancel Attack) too (A
+    // pans the view, key-scroll.sh).
     let ${v}left = is_mouse_button_pressed(MouseButton::Left);
-    let ${v}attack_key = is_key_pressed(KeyCode::A);
+    let ${v}attack_key = is_key_pressed(KeyCode::Q);
     if ${v}left || ${v}attack_key {
         let (${v}mouse_x, ${v}mouse_y) = mouse_position();
         let ${v}mouse = vec2(${v}mouse_x, ${v}mouse_y);

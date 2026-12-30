@@ -49,6 +49,9 @@ export ${v}place_PlacingOk=world.placing_ok
 export ${v}placescroll_Placing=world.placing
 export ${v}placescroll_View=world.view
 export ${v}placescroll_DeltaT=t
+export ${v}keyscroll_View=world.view
+export ${v}keyscroll_DeltaT=t
+export ${v}keyscroll_Panning=world.panning
 export ${v}place_Units=world.units
 export ${v}place_Me=world.me
 export ${v}select_DragStart=world.drag_start
@@ -178,6 +181,7 @@ export ${v}scroll_Following=world.following
 export ${v}scroll_ViewSize=world.view_size
 export ${v}scroll_ViewAim=world.view_aim
 export ${v}scroll_ViewShown=world.view_shown
+export ${v}scroll_Panning=world.panning
 export ${v}sheet_Unit=unit
 export ${v}anim_AnimatedSprite=pawn_sprite
 export ${v}frame_Unit=unit
@@ -310,6 +314,18 @@ export ${v}minimap_Raids=map.raids
 export ${v}minimap_Lairs=map.lairs
 export ${v}minimap_Raided=world.raided
 export ${v}minimap_Ticks=world.ticks
+export ${v}minimap_Attacks=world.attacks
+export ${v}attacks_Units=world.units
+export ${v}attacks_Buildings=world.buildings
+export ${v}attacks_Me=world.me
+export ${v}attacks_Ticks=world.ticks
+export ${v}attacks_SeenWounds=world.seen_wounds
+export ${v}attacks_Attacks=world.attacks
+export ${v}attacks_AttackLast=world.attack_last
+export ${v}attacks_AttackAlarm=world.attack_alarm
+export ${v}attacks_Horn=attack_horn
+export ${v}attackwarn_AttackAlarm=world.attack_alarm
+export ${v}attackwarn_Ticks=world.ticks
 export ${v}raidwarn_Raided=world.raided
 export ${v}raidwarn_Ticks=world.ticks
 export ${v}raidwarn_Me=world.me
@@ -387,7 +403,7 @@ cat << EOF
 
     use macroquad::experimental::coroutines::{start_coroutine, Coroutine};
     use macroquad::Error;
-    use macroquad::audio::{load_sound, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
+    use macroquad::audio::{load_sound, load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
     use macroquad::ui::{hash, root_ui, widgets::Window, Skin};
     use macroquad::prelude::*;
     use std::collections::BTreeMap;
@@ -537,6 +553,11 @@ cat << EOF
         let mut music_playing: Option<usize> = None; // which of resources.music is looping
         let music_volumes = [0.5, 0.3, 0.5]; // [the story's, the battle's, the night's]: the battle's is louder, so it's turned down
         let mut music_mix: f32 = 0.0; // the battle's music (0) crossfaded with the night's (1)
+        // the attack horn (watch-attacks.sh), made in code rather than loaded
+        let ${v}horn_Wav: Vec<u8>;
+        ` ./horn-wav.sh ${v}horn_ `
+        let horn_sound: Option<Sound> = load_sound_from_bytes(&${v}horn_Wav).await.ok();
+        let mut attack_horn: bool;
 
         loop {
             let t = get_frame_time();
@@ -717,6 +738,7 @@ cat << EOF
                             }
                             ` ./update-placement.sh ${v}place_ `
                             ` ./placing-scroll.sh ${v}placescroll_ `
+                            ` ./key-scroll.sh ${v}keyscroll_ `
                             // a Move (or Attack) click on the minimap orders, it doesn't look
                             let was_moving = world.moving || world.attacking;
                             ` ./update-orders.sh ${v}orders_ `
@@ -967,6 +989,12 @@ cat << EOF
             if matches!(game_state, GameState::Playing | GameState::Paused | GameState::Over(_)) {
                 ` ./update-fog.sh ${v}fog_ `
                 ` ./boss-watch.sh ${v}bosswatch_ `
+                // Local: this player's buildings and units being hit, for the
+                // minimap's pings, the banner and the horn
+                ` ./watch-attacks.sh ${v}attacks_ `
+                if let (true, Some(horn)) = (attack_horn, &horn_sound) {
+                    play_sound(horn, PlaySoundParams { looped: false, volume: 0.6 });
+                }
             }
 
             // Local: both players' end-game statistics, for the stats panel
@@ -1101,6 +1129,7 @@ cat << EOF
                     ` ./draw-hud.sh ${v}drawhud_ `
                     ` ./draw-minimap.sh ${v}minimap_ `
                     ` ./draw-raid-warning.sh ${v}raidwarn_ `
+                    ` ./draw-attack-warning.sh ${v}attackwarn_ `
                     ` ./draw-fallen.sh ${v}fallen_ `
                     ` ./draw-boss.sh ${v}boss_ `
                     ` ./draw-objectives.sh ${v}quests_ `

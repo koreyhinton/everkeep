@@ -46,6 +46,10 @@ cat << EOF
     ${!world}.boss_shown = false;
     ${!world}.boss_last = None;
     ${!world}.boss_fell = None;
+    ${!world}.seen_wounds.clear();
+    ${!world}.attacks.clear();
+    ${!world}.attack_last = None;
+    ${!world}.attack_alarm = None;
     ${!world}.explored = vec![false; FOG_W * FOG_H];
 
     // the grid: each tree or fence tile blocks its cells

@@ -133,6 +133,8 @@ tests_for() {
         src/draw-world.sh) echo draw_unit drag_select rts_flow ;;
         src/update-select.sh) echo drag_select rts_flow ;;
         src/update-hud.sh) echo hud ;;
+        src/key-scroll.sh) echo scroll ;;
+        src/watch-attacks.sh | src/draw-attack-warning.sh | src/horn-wav.sh) echo alerts ;;
         src/hud-buttons.sh | src/draw-hud.sh) echo hud phone ;;
         src/draw-preamble.sh) echo preamble ;;
         src/update-fights.sh | src/strike.sh) echo combat boss ;;
@@ -157,7 +159,7 @@ for snippet in hud-layout update-hud update-placement update-select update-order
     join-reply draw-menu-buttons draw-code draw-notice update-fights strike outcome end-buttons \
     draw-outcome placing-scroll shoot fly draw-projectiles draw-damage leave-blocked update-raids draw-raid-warning \
     night-state draw-night music-mix update-defeat solo-switch draw-fallen boss-watch draw-boss draw-boss-death \
-    map-buttons; do
+    map-buttons key-scroll watch-attacks draw-attack-warning horn-wav; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
 mutant missing "winters-edge.sh not written" src/maps/winters-edge.sh \
@@ -247,6 +249,96 @@ mutant bug "a new game keeps who's out" src/world-reset.sh \
     '/\${!world}.out = \[None; 2\];/d'
 mutant bug "a new game keeps who's had a hall" src/world-reset.sh \
     '/\${!world}.had_hall = \[false; 2\];/d'
+
+# ---- the keys pan the view (key-scroll.sh) ----
+mutant bug "the left arrow doesn't pan" src/key-scroll.sh \
+    's/\[KeyCode::Left, KeyCode::A\]/[KeyCode::A, KeyCode::A]/'
+mutant bug "A doesn't pan" src/key-scroll.sh \
+    's/\[KeyCode::Left, KeyCode::A\]/[KeyCode::Left, KeyCode::Left]/'
+mutant bug "D doesn't pan" src/key-scroll.sh \
+    's/\[KeyCode::Right, KeyCode::D\]/[KeyCode::Right, KeyCode::Right]/'
+mutant bug "W doesn't pan" src/key-scroll.sh \
+    's/\[KeyCode::Up, KeyCode::W\]/[KeyCode::Up, KeyCode::Up]/'
+mutant bug "S doesn't pan" src/key-scroll.sh \
+    's/\[KeyCode::Down, KeyCode::S\]/[KeyCode::Down, KeyCode::Down]/'
+mutant bug "the right pan goes left" src/key-scroll.sh \
+    '/\[KeyCode::Right, KeyCode::D\]/{n;s/+= 1.0/-= 1.0/}'
+mutant bug "the down pan goes up" src/key-scroll.sh \
+    '/\[KeyCode::Down, KeyCode::S\]/{n;s/+= 1.0/-= 1.0/}'
+mutant bug "two keys pan only one way" src/key-scroll.sh \
+    's/    if \${v}held(\[KeyCode::Up, KeyCode::W\]) {/    if ${v}pan.x == 0.0 \&\& ${v}held([KeyCode::Up, KeyCode::W]) {/'
+mutant bug "the keys pan at the wrong speed" src/key-scroll.sh \
+    's/\* KEY_SCROLL \* /* KEY_SCROLL * 0.5 * /'
+mutant bug "a key pan doesn't say it's panning" src/key-scroll.sh \
+    's/\${!panning} = \${v}pan != Vec2::ZERO;/${!panning} = false;/'
+mutant bug "it's panning with no key held" src/key-scroll.sh \
+    's/\${!panning} = \${v}pan != Vec2::ZERO;/${!panning} = true;/'
+
+# ---- a raider on its way keeps its building foe ----
+mutant bug "a raider drops its target's building at its sight on the way" src/update-fights.sh \
+    's/|| (\${v}on_way \&\& \${v}unit.raiding == Some(site.1))/|| false/'
+mutant bug "a raider keeps any building on its way" src/update-fights.sh \
+    's/|| (\${v}on_way \&\& \${v}unit.raiding == Some(site.1))/|| ${v}on_way/'
+mutant bug "a raider keeps its target's building with no way there" src/update-fights.sh \
+    's/let \${v}on_way = !\${v}unit.path.is_empty() || \${v}unit.repath;/let ${v}on_way = true;/'
+mutant bug "a raider's coming path doesn't count" src/update-fights.sh \
+    's/let \${v}on_way = !\${v}unit.path.is_empty() || \${v}unit.repath;/let ${v}on_way = !${v}unit.path.is_empty();/'
+
+# ---- builders line up on their side of the site ----
+mutant bug "builders always line up below" src/apply-command.sh \
+    's/if \${v}other.0 > \${v}side.0 {/if false {/'
+mutant bug "builders line up on the far side" src/apply-command.sh \
+    's/if \${v}other.0 > \${v}side.0 {/if ${v}other.0 < ${v}side.0 {/'
+mutant bug "builders above line up inside the site" src/apply-command.sh \
+    's/vec2(1.0, 0.0), vec2(0.0, -1.0)),/vec2(1.0, 0.0), vec2(0.0, 1.0)),/'
+mutant bug "builders go by the first one, not their middle" src/apply-command.sh \
+    's/\${v}feet.iter().copied().sum::<Vec2>() \/ \${v}feet.len().max(1) as f32/${v}feet.first().copied().unwrap_or_default()/'
+mutant bug "builders line up in a column" src/apply-command.sh \
+    's/+ \${v}along \* ((\${v}i % 3) as f32 - 1.0) \* MOVE_SPACING/+ ${v}along * -MOVE_SPACING/'
+
+# ---- being attacked: the minimap's pings, the banner and the horn ----
+mutant bug "the horn sounds with no hit" src/watch-attacks.sh \
+    's/\${!horn} = false;/${!horn} = true;/'
+mutant bug "a hit isn't seen" src/watch-attacks.sh \
+    's/\${v}wounds > before/${v}wounds > before + 1000/'
+mutant bug "mending counts as a hit" src/watch-attacks.sh \
+    's/\${v}wounds > before/${v}wounds != before/'
+mutant bug "one first seen hurt counts as hit" src/watch-attacks.sh \
+    's/\${v}before.is_some_and(|before| \${v}wounds > before)/${v}before.is_none_or(|before| ${v}wounds > before)/'
+mutant bug "the other player's units count" src/watch-attacks.sh \
+    's/\.filter(|unit| unit.owner == \${!me})/.filter(|_| true)/'
+mutant bug "the other player's buildings count" src/watch-attacks.sh \
+    's/filter(|building| building.owner == \${!me})/filter(|_| true)/'
+mutant bug "the wounds aren't remembered" src/watch-attacks.sh \
+    '/\${!seen_wounds} = \${v}seen;/d'
+mutant bug "near hits don't share a ping" src/watch-attacks.sh \
+    's/<= ATTACK_MERGE/< 0.0/'
+mutant bug "a hit doesn't renew its ping" src/watch-attacks.sh \
+    's/Some(\${v}ping) => \${v}ping.1 = \${!ticks},/Some(_) => (),/'
+mutant bug "pings never fade" src/watch-attacks.sh \
+    '/\${!attacks}.retain/d'
+mutant bug "a ping fades early" src/watch-attacks.sh \
+    's/< ATTACK_PING_TICKS)/< ATTACK_PING_TICKS - 1)/'
+mutant bug "the horn sounds on every hit" src/watch-attacks.sh \
+    '/\${!attack_last} = Some(\${!ticks});/d'
+mutant bug "the horn sounds before the quiet spell is over" src/watch-attacks.sh \
+    's/>= ATTACK_QUIET_TICKS/>= ATTACK_QUIET_TICKS \/ 2/'
+mutant bug "the alarm isn't set" src/watch-attacks.sh \
+    '/\${!attack_alarm} = Some(\${!ticks});/d'
+mutant bug "the banner outlasts its time" src/draw-attack-warning.sh \
+    's/< ATTACK_BANNER_TICKS/<= ATTACK_BANNER_TICKS/'
+mutant bug "the banner says nothing" src/draw-attack-warning.sh \
+    's/"Your village is under attack!"/""/'
+mutant bug "the horn is nearly silent" src/horn-wav.sh \
+    's/\* 0.7 \* i16::MAX/* 0.1 * i16::MAX/'
+mutant bug "the horn clips" src/horn-wav.sh \
+    's/\* 0.7 \* i16::MAX/* 1.5 * i16::MAX/'
+mutant bug "the horn's RIFF size is wrong" src/horn-wav.sh \
+    's/(36 + \${v}data)/(44 + ${v}data)/'
+mutant bug "the horn isn't mono" src/horn-wav.sh \
+    's/1u16.to_le_bytes()); \/\/ mono/2u16.to_le_bytes()); \/\/ mono/'
+mutant bug "the minimap doesn't ping attacks" src/draw-minimap.sh \
+    '/draw_circle(\${v}spot.x, \${v}spot.y, 2.5/d'
 
 # ---- tuning (the fights, and the stuck Troll) ----
 mutant bug "a monster ignores its hitter while its foe is out of reach" src/update-fights.sh \
@@ -753,6 +845,8 @@ mutant bug "the band reaches up the map" src/placing-scroll.sh \
     's/\${v}mouse_y >= \${v}hud_top - PLACING_EDGE \&\& /${v}mouse_y >= 0.0 \&\& /'
 mutant bug "the view scrolls past the world's bottom" src/update-scroll.sh \
     's/(WORLD_H - \${v}map_h)\.max(0\.0)/WORLD_H/'
+mutant bug "the view follows walking units while a key pans" src/update-scroll.sh \
+    's/if \${v}followed.is_empty() || \${!panning} {/if ${v}followed.is_empty() {/' scroll
 mutant bug "the view follows units that aren't selected" src/update-scroll.sh \
     '/^ *\&\& unit\.selected$/d'
 mutant bug "right-click orders no units" src/update-orders.sh \
@@ -979,8 +1073,10 @@ mutant bug "a Move is an attack-move" src/apply-command.sh \
     's/\.filter(|_| \${v}fights \&\& /.filter(|_| /'
 mutant bug "an Attack doesn't end an attack-move" src/apply-command.sh \
     '/^ *\${v}unit\.heading = None;$/d'
-mutant bug "A doesn't press Attack" src/update-hud.sh \
-    's/let \${v}attack_key = is_key_pressed(KeyCode::A);/let ${v}attack_key = false;/'
+mutant bug "Q doesn't press Attack" src/update-hud.sh \
+    's/let \${v}attack_key = is_key_pressed(KeyCode::Q);/let ${v}attack_key = false;/'
+mutant bug "attack-move is still on A" src/update-hud.sh \
+    's/is_key_pressed(KeyCode::Q)/is_key_pressed(KeyCode::A)/'
 mutant bug "A presses every button" src/update-hud.sh \
     's/ \&\& \${v}button\.action == HudAction::Attack;/;/'
 mutant bug "the checksum skips what's in flight" src/world-checksum.sh \
@@ -1797,6 +1893,10 @@ copy_repo() {
     # cargo would otherwise take the repo's Cargo.toml for its workspace, and
     # that fails to load where src/main.rs isn't generated (CI's shards)
     printf '\n[workspace]\n' >> "$2/Cargo.toml"
+    # no debug info in its own test binaries (only a failing test's name
+    # matters here), so each mutant compiles and links faster; the
+    # dependencies keep theirs, so the shared target directory still serves
+    printf '\n[profile.dev.package.everkeep-mutant]\ndebug = false\n' >> "$2/Cargo.toml"
     rm -f "$2/src/"*.sh
     rm -rf "$2/src/maps"
     cp "$1/src/"*.sh "$2/src/"

@@ -99,10 +99,17 @@ cat << EOF
                 || ${v}sites.iter().any(|(_, owner, rect)| *owner == ${v}unit.owner && (${v}nearest(rect, other.3) - other.3).length() <= SIGHT_RANGE);
             if ${v}monster { (other.3 - ${v}unit.pos).length() <= MONSTER_SIGHT } else { ${v}seen }
         });
-        // a monster's building foe, still standing and in sight
+        // a monster's building foe, still standing and in sight; a raider
+        // keeps one of its target's while it has a way there (a path, or one
+        // coming), however far round it goes: dropped at MONSTER_SIGHT on a
+        // path leading away from it (around a fence), it would turn back,
+        // take it up again and turn away, stuck where the path crosses
+        // MONSTER_SIGHT
+        let ${v}on_way = !${v}unit.path.is_empty() || ${v}unit.repath;
         let ${v}keep_site = ${v}monster
             && ${v}unit.foe.and_then(|id| ${v}sites.iter().find(|site| site.0 == id)).is_some_and(|site| {
                 (${v}nearest(&site.2, ${v}unit.pos) - ${v}unit.pos).length() <= MONSTER_SIGHT
+                    || (${v}on_way && ${v}unit.raiding == Some(site.1))
             });
         if !(${v}keep || ${v}keep_site) || !(${v}monster || ${v}warrior) {
             ${v}unit.foe = None;

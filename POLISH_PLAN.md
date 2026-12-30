@@ -18,7 +18,10 @@ What's left to make the game nicer to play, once it's all there: this comes afte
 ## To do
 
 - [ ] Selling village houses at night should tell you that you will become lean (so you know when to stop selling), rather than having to wait until morning: perhaps shown as **Gluttonous -> Lean** (so you know you're still getting attacked tonight, but will be safer next time). Until you've actually sold village houses, it stays just **Gluttonous**.
-- [ ] WASD and the arrow keys as another way to pan around, for players who prefer that to clicking on the minimap.
+- [x] Raiders stuck at the fence: with The Outer Gates' near gates plugged, a raider's way in led away from the hall, past `MONSTER_SIGHT`, where it dropped the hall, turned back, took it up again and turned away, jittering at the fence under the archers. A raider now keeps its target's building as its foe while it has a path there (`update-fights.sh`).
+- [x] Builders line up on the side of the site they come from, not always below it: a tower placed in The Outer Gates' bottom gate from inside town had its pawn walk all the way around to build it from outside (`apply-command.sh`).
+- [x] Knowing you're under attack, away from the view (a raid at a side gate nearly took a main hall unnoticed): a red ping on the minimap wherever your buildings or units are hit, and after a quiet spell a horn and an "under attack" banner (`watch-attacks.sh`, local).
+- [x] WASD and the arrow keys as another way to pan around, for players who prefer that to clicking on the minimap (`key-scroll.sh`). Attack-move moved from A to Q to make room. They also help place a building on ground the HUD covers: keep the mouse on the map and pan the spot up.
 
 ## PR checklist
 

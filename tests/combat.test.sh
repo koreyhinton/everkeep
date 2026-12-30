@@ -1220,6 +1220,45 @@ fn a_walled_off_raider_breaks_through_the_nearest_building() {
     assert_eq!(units[0].foe, Some(7), "the raider didn't go on to the hall through the gap");
 }
 
+// a raider on its way to a building of its target's keeps it as its foe
+// past MONSTER_SIGHT while it has a path there (around a fence, say), or
+// one coming; not one of the other player's (a tower that shot it), and
+// not with no way there left
+#[test]
+fn a_raider_on_its_way_keeps_its_building_foe() {
+    let at = vec2(1000.0, 1000.0);
+    // the hall's nearest point MONSTER_SIGHT + 100 px above it
+    let hall = building(7, BuildingKind::MainHall, at + vec2(0.0, -(MONSTER_SIGHT + 100.0)), 0);
+    let tower = owned(building(8, BuildingKind::Tower, at + vec2(0.0, -(MONSTER_SIGHT + 100.0)), 0), 1);
+    let on_its_way = |foe: &Building| {
+        let mut walker = raider(1, at);
+        walker.foe = Some(foe.id);
+        walker.chase_at = vec2(at.x, foe.pos.y);
+        walker.target = at + vec2(600.0, 0.0);
+        walker.path = vec![at + vec2(300.0, 0.0)];
+        walker
+    };
+    let mut units = vec![on_its_way(&hall)];
+    choose_among(&mut units, &vec![twin(&hall)]);
+    assert_eq!(units[0].foe, Some(7), "a raider on its way around dropped its target's hall");
+    // a path coming (at the next turn) counts too
+    let mut units = vec![Unit { path: vec![], repath: true, ..on_its_way(&hall) }];
+    choose_among(&mut units, &vec![twin(&hall)]);
+    assert_eq!(units[0].foe, Some(7), "a raider with its path coming dropped its target's hall");
+    // no path, none coming: out of its sight, it's dropped
+    let mut units = vec![Unit { path: vec![], repath: false, ..on_its_way(&hall) }];
+    choose_among(&mut units, &vec![twin(&hall)]);
+    assert_ne!(units[0].foe, Some(7), "a raider with no way there kept a hall out of its sight");
+    // the other player's tower, on its way or not, is dropped out of sight
+    let mut units = vec![on_its_way(&tower)];
+    choose_among(&mut units, &vec![twin(&tower)]);
+    assert_ne!(units[0].foe, Some(8), "a raider kept the other player's tower out of its sight");
+    // and a lair's monster keeps nothing out of its sight
+    let mut units = vec![Unit { raiding: None, ..on_its_way(&hall) }];
+    choose_among(&mut units, &vec![twin(&hall)]);
+    assert_ne!(units[0].foe, Some(7), "a lair's monster kept a hall out of its sight");
+}
+
 // a raider with its foe in reach strikes it: no break-through, whether it's
 // beside the hall or a gnoll throwing over a wall
 #[test]

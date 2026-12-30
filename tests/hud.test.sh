@@ -100,7 +100,7 @@ fn my_hall(id: u32) -> Building {
 struct Mouse {
     pos: (f32, f32),
     left_pressed: bool,
-    attack_key: bool, // A pressed
+    attack_key: bool, // Q pressed
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -125,7 +125,7 @@ fn is_mouse_button_pressed(button: MouseButton) -> bool {
 }
 
 fn is_key_pressed(key: KeyCode) -> bool {
-    key == KeyCode::A && MOUSE.with(|mouse| mouse.borrow().attack_key)
+    key == KeyCode::Q && MOUSE.with(|mouse| mouse.borrow().attack_key)
 }
 
 fn screen_width() -> f32 {
@@ -630,25 +630,25 @@ fn attack_waits_for_a_click_on_a_monster() {
     assert!(!world.attacking, "Cancel Attack didn't stop waiting");
 }
 
-// on a keyboard, A presses Attack (Cancel Attack): it turns Move off, and
+// on a keyboard, Q presses Attack (Cancel Attack): it turns Move off, and
 // does nothing where there's no Attack button (pawns alone) or it's greyed
 // out (while placing). No other button takes it.
 #[test]
-fn the_a_key_presses_attack() {
-    let press_a = |world: &mut World| frame(world, Mouse { attack_key: true, ..Default::default() });
+fn the_q_key_presses_attack() {
+    let press_q = |world: &mut World| frame(world, Mouse { attack_key: true, ..Default::default() });
     let mut world = new_world();
     world.units[0].selected = true;
-    press_a(&mut world);
-    assert!(!world.attacking && !world.moving, "A did something for a pawn: {} {}", world.attacking, world.moving);
+    press_q(&mut world);
+    assert!(!world.attacking && !world.moving, "Q did something for a pawn: {} {}", world.attacking, world.moving);
     world.units[0].kind = UnitKind::Warrior;
     world.moving = true;
-    press_a(&mut world);
-    assert!(world.attacking && !world.moving, "A didn't press Attack");
-    press_a(&mut world);
-    assert!(!world.attacking, "A didn't press Cancel Attack");
+    press_q(&mut world);
+    assert!(world.attacking && !world.moving, "Q didn't press Attack");
+    press_q(&mut world);
+    assert!(!world.attacking, "Q didn't press Cancel Attack");
     world.placing = Some(BuildingKind::MainHall);
-    press_a(&mut world);
-    assert!(!world.attacking && world.placing.is_some(), "A pressed a greyed-out Attack");
+    press_q(&mut world);
+    assert!(!world.attacking && world.placing.is_some(), "Q pressed a greyed-out Attack");
 }
 // the night's state (night-state.sh's Upkeep) on the gold line, after the
 // gold: green when Lean, red when Gluttonous; nothing without it

@@ -416,6 +416,62 @@ fn a_player_cant_train_at_the_other_players_hall() {
     assert_eq!(world.gold[0], START_GOLD);
 }
 
+// a builder lines up on the side of the site it comes from, just outside
+// its footprint and within BUILD_REACH of it (so one inside a gate builds a
+// tower in it from the inside): below it, above it, left of it or right of
+// it (in an open cell: a spot in one the footprint blocks moves out)
+#[test]
+fn builders_line_up_on_their_side_of_the_site() {
+    let site = vec2(1500.0, 1200.0);
+    let rect = Rect::new(site.x + HALL_HITBOX.x, site.y + HALL_HITBOX.y, HALL_HITBOX.w, HALL_HITBOX.h);
+    let cases: [(&str, Vec2, fn(Rect, Vec2) -> bool); 4] = [
+        ("below", vec2(1500.0, 1500.0), |rect, at| at.y > rect.bottom() && at.x > rect.x && at.x < rect.right()),
+        ("above", vec2(1500.0, 800.0), |rect, at| at.y < rect.y && at.x > rect.x && at.x < rect.right()),
+        ("left", vec2(1000.0, 1150.0), |rect, at| at.x < rect.x && at.y > rect.y && at.y < rect.bottom()),
+        ("right", vec2(2000.0, 1150.0), |rect, at| at.x > rect.right() && at.y > rect.y && at.y < rect.bottom()),
+    ];
+    for (side, from, on_side) in cases {
+        let mut world = rival_hall_world(7);
+        let pawn = world.units.iter_mut().find(|unit| unit.id == 0).unwrap();
+        (pawn.pos, pawn.target) = (from, from);
+        let mut confirmed = BTreeMap::new();
+        confirmed.insert(0, [vec![place(site.x as i32, site.y as i32, &[0])], vec![]]);
+        run_turns(&mut world, confirmed, 1);
+        assert!(world.buildings.iter().any(|building| building.owner == 0 && building.pos == site), "the hall wasn't placed ({side})");
+        let target = world.units.iter().find(|unit| unit.id == 0).unwrap().target;
+        assert!(on_side(rect, target), "a builder from {side} was sent to {target:?}, not {side} the site {rect:?}");
+        let nearest = target.clamp(rect.point(), rect.point() + rect.size());
+        assert!(target.distance(nearest) <= BUILD_REACH, "a builder from {side} was sent out of reach, to {target:?}");
+    }
+}
+
+// several builders line up along their side, 3 to a row, from its middle:
+// along the top for builders mostly above it, by their middle (the first
+// of them comes from its left)
+#[test]
+fn builders_line_up_along_their_side() {
+    let site = vec2(1500.0, 1200.0);
+    let top = site.y + HALL_HITBOX.y - CELL / 2.0;
+    let mut world = rival_hall_world(7);
+    let pawn = world.units.iter_mut().find(|unit| unit.id == 0).unwrap();
+    let left = vec2(1000.0, 1150.0);
+    (pawn.pos, pawn.target) = (left, left);
+    let from = vec2(1500.0, 600.0);
+    for id in [50, 51] {
+        let pos = from + vec2(40.0 * (id - 49) as f32, 0.0);
+        world.units.push(Unit { id, owner: 0, pos, target: pos, ..NEW_PAWN });
+    }
+    let mut confirmed = BTreeMap::new();
+    confirmed.insert(0, [vec![place(site.x as i32, site.y as i32, &[0, 50, 51])], vec![]]);
+    run_turns(&mut world, confirmed, 1);
+    let target = |id| world.units.iter().find(|unit| unit.id == id).unwrap().target;
+    assert_eq!(
+        [target(0), target(50), target(51)],
+        [vec2(site.x - MOVE_SPACING, top), vec2(site.x, top), vec2(site.x + MOVE_SPACING, top)],
+        "the builders didn't line up along the top"
+    );
+}
+
 #[test]
 fn nothing_is_built_or_trained_without_the_gold() {
     let mut world = rival_hall_world(7);
@@ -3300,6 +3356,28 @@ fn a_raider_breaks_through_a_wall_to_its_target() {
     piece.wounds = BUILDING_INFO[piece.kind as usize].max_hp;
     run_turns(&mut world, BTreeMap::new(), 120);
     assert!(wounds(&world, hall) > 0, "the raider didn't go through the gap to the hall");
+}
+
+// The Outer Gates with the town's bottom and east gates plugged by towers
+// (the east one leaves a cell open) and the Minotaur raiding from just
+// outside the bottom fence, under player 0's hall, whose archers shoot it:
+// its way in goes away from the hall, past MONSTER_SIGHT, and it gets there
+// all the same rather than turning back and forth at the fence
+#[test]
+fn a_raider_goes_around_the_fence_to_its_target() {
+    let hall_at = vec2(3180.0, 2300.0);
+    let mut world = world_with(&OUTER_GATES, &[(MONSTERS, UnitKind::Minotaur, vec2(3250.0, 2470.0))]);
+    world.units[0].raiding = Some(0);
+    world.units[0].boss = true;
+    let hall = finished_hall(&mut world, 0, hall_at);
+    let manned = world.buildings.iter_mut().find(|building| building.id == hall).unwrap();
+    manned.level = BUILDING_INFO[BuildingKind::MainHall as usize].upgrades.len();
+    finished(&mut world, 0, BuildingKind::Tower, vec2(2048.0, 2440.0));
+    finished(&mut world, 0, BuildingKind::Tower, vec2(3808.0, 1600.0));
+    run_turns(&mut world, BTreeMap::new(), 400);
+    let wounds = world.buildings.iter().find(|building| building.id == hall).unwrap().wounds;
+    let at = world.units.first().map(|unit| unit.pos);
+    assert!(wounds > 0, "the Minotaur never reached the hall (it's at {at:?})");
 }
 
 // a new game has nothing in flight from the last one

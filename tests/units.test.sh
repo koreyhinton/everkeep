@@ -143,6 +143,34 @@ fn a_standing_monster_cant_be_walked_through() {
     assert_eq!(units[0].pos, vec2(1300.0, 1000.0), "didn't get around the bear");
 }
 
+// a boss holds its ground: standing warriors crowding it (and a walking
+// one) are pushed off it, whichever comes first in the units' order; a
+// monster that isn't a boss shares the push
+#[test]
+fn a_boss_never_gives_way_to_the_players_units() {
+    let grid = open_grid();
+    for boss_first in [true, false] {
+        let mut boss = Unit { boss: true, ..unit(9, MONSTERS, UnitKind::Minotaur, vec2(1000.0, 1000.0)) };
+        boss.target = vec2(1100.0, 1000.0);
+        boss.dir = Vec2::X;
+        let mut units = vec![unit(0, 0, UnitKind::Warrior, vec2(1010.0, 1000.0)), unit(1, 1, UnitKind::Warrior, vec2(990.0, 1005.0))];
+        if boss_first {
+            units.insert(0, boss);
+        } else {
+            units.push(boss);
+        }
+        separate(&mut units, &grid);
+        let boss = units.iter().find(|unit| unit.id == 9).unwrap();
+        assert_eq!(boss.pos, vec2(1000.0, 1000.0), "the boss was pushed (first: {boss_first})");
+        for warrior in units.iter().filter(|unit| unit.id != 9) {
+            assert!(warrior.pos.distance(boss.pos) >= 2.0 * UNIT_RADIUS - 0.01, "a warrior wasn't pushed off it");
+        }
+    }
+    let mut units = vec![unit(0, 0, UnitKind::Warrior, vec2(1000.0, 1000.0)), unit(1, MONSTERS, UnitKind::Minotaur, vec2(1010.0, 1000.0))];
+    separate(&mut units, &grid);
+    assert!(units[1].pos.x > 1010.0, "a monster that isn't a boss shares the push");
+}
+
 #[test]
 fn the_other_sides_overlap_is_pushed_apart_at_once() {
     let grid = open_grid();

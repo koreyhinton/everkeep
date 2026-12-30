@@ -106,7 +106,7 @@ mutant() { MT_KINDS+=("$1"); MT_NAMES+=("$2"); MT_FILES+=("$3"); MT_SEDS+=("$4")
 # play many features together.
 # (--skip matches by substring, so the_maps_rival_script_plays_out skips its
 # _from_every_start too.)
-RN_SLOW=(build_a_hall_train_a_pawn_and_move_both_to_a_scrolled_view the_maps_rival_script_plays_out)
+RN_SLOW=(build_a_hall_train_a_pawn_and_move_both_to_a_scrolled_view the_maps_rival_script_plays_out balance_)
 
 # tests_for <file>: the test binaries (tests/<name>.rs) that cover a file
 tests_for() {
@@ -248,6 +248,31 @@ mutant bug "a new game keeps who's out" src/world-reset.sh \
 mutant bug "a new game keeps who's had a hall" src/world-reset.sh \
     '/\${!world}.had_hall = \[false; 2\];/d'
 
+# ---- tuning (the fights, and the stuck Troll) ----
+mutant bug "a monster ignores its hitter while its foe is out of reach" src/update-fights.sh \
+    's/= (\${v}monster, \${v}foe_far, \${v}hitter)/= (false, ${v}foe_far, ${v}hitter)/'
+mutant bug "a monster turns on its hitter with its foe in reach" src/update-fights.sh \
+    's/\.is_some_and(|other| (other\.3 - \${v}unit\.pos)\.length() > \${v}info\.reach);/.is_some_and(|other| (other.3 - ${v}unit.pos).length() >= 0.0);/'
+mutant bug "a monster turns on a monster's hit" src/update-fights.sh \
+    's/let \${v}hitter = \${v}unit.hit_by.filter(|id| \${v}snap.iter().any(|other| other.0 == \*id \&\& other.1 != MONSTERS));/let ${v}hitter = ${v}unit.hit_by;/'
+mutant bug "a monster going home never fights back" src/update-fights.sh \
+    's/if \${v}monster \&\& \${v}unit.returning {/if false \&\& ${v}unit.returning {/'
+mutant bug "a monster going home fights back out of its reach" src/update-fights.sh \
+    's/let \${v}in_reach = |id: u32| \${v}snap.iter().any(|other| other.0 == id \&\& (other.3 - \${v}unit.pos).length() <= \${v}info.reach);/let ${v}in_reach = |id: u32| ${v}snap.iter().any(|other| other.0 == id);/'
+mutant bug "a monster done fighting back doesn't head home" src/update-fights.sh \
+    's/if (\${v}unit.target - \${v}unit.post).length() > 1.0 {/if false {/'
+mutant bug "a boss gives way to a player's unit after it" src/separate-units.sh \
+    's/!\${!units}\[\${v}i\].boss \&\& (\${v}anchored_j/(${v}anchored_j/'
+mutant bug "a boss gives way to a player's unit before it" src/separate-units.sh \
+    's/!\${!units}\[\${v}j\].boss \&\& (\${v}anchored_i/(${v}anchored_i/'
+mutant bug "a unit doesn't give way to a boss after it" src/separate-units.sh \
+    's/ || \${!units}\[\${v}j\].boss || / || /'
+mutant bug "a unit doesn't give way to a boss before it" src/separate-units.sh \
+    's/ || \${!units}\[\${v}i\].boss || / || /'
+mutant bug "archers' range is from the building's middle" src/shoot.sh \
+    's/let \${v}dist = (\${v}unit.pos - \${v}unit.pos.clamp(\${v}corner, \${v}corner + vec2(\${v}hitbox.w, \${v}hitbox.h))).length();/let ${v}dist = (${v}unit.pos - ${v}building.pos).length();/'
+
+
 # ---- The Outer Gates (raids that always come, the fence, the Minotaur, the map pick) ----
 mutant bug "a raid that always comes waits for greed" src/update-raids.sh \
     's/let \${v}drawn = \${v}raid.always || /let ${v}drawn = /'
@@ -286,7 +311,7 @@ mutant bug "the Minotaur draws the Shaman's sheets" src/models.sh \
 mutant bug "the Minotaur walks on too many frames" src/models.sh \
     's/("Minotaur\/Minotaur_Walk", 8, 320.0, 10.0),/("Minotaur\/Minotaur_Walk", 16, 320.0, 10.0),/' draw_unit
 mutant bug "The Outer Gates' last raid leaves the Minotaur home" src/maps/outer-gates.sh \
-    's/Raid { night: 2, lair: 2, count: 3, boss: true, always: true },/Raid { night: 2, lair: 2, count: 3, boss: false, always: true },/' lockstep
+    's/Raid { night: 2, lair: 2, count: 1, boss: true, always: true },/Raid { night: 2, lair: 2, count: 1, boss: false, always: true },/' lockstep
 mutant bug "The Outer Gates' first night waits for greed" src/maps/outer-gates.sh \
     's/Raid { night: 0, lair: 0, count: 2, boss: false, always: true },/Raid { night: 0, lair: 0, count: 2, boss: false, always: false },/' lockstep
 mutant bug "The Outer Gates has no boss" src/maps/outer-gates.sh \
@@ -1407,7 +1432,7 @@ mutant bug "rivals' units block each other" src/separate-units.sh \
 mutant bug "a walker gives way to a teammate standing still" src/separate-units.sh \
     's/!(\${v}walking_\([ij]\) \&\& !\${v}walking_[ij])/true/' 'units lockstep'
 mutant bug "a standing monster can be walked through" src/separate-units.sh \
-    's/\${v}anchored_\([ij]\) || !(!\${v}walking_[ij] \&\& \${v}walking_[ij])/true/' 'units lockstep'
+    's/\${v}anchored_\([ij]\) || \${!units}\[\${v}[ij]\]\.boss || !(!\${v}walking_[ij] \&\& \${v}walking_[ij])/true/' 'units lockstep'
 mutant bug "villagers are pushed" src/separate-units.sh \
     's/\${!units}\[\${v}\([ij]\)\]\.kind == UnitKind::Villager || //'
 mutant bug "working pawns are pushed" src/separate-units.sh \

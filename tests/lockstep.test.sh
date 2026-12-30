@@ -135,6 +135,7 @@ cat << EOF
 
 use macroquad::prelude::*;
 use std::collections::BTreeMap;
+use std::ops::RangeInclusive;
 
 EOF
 
@@ -797,12 +798,15 @@ fn raids_are_the_same_on_every_machine() {
         world.greed[0] = NIGHTS[0].lure + 2 * RAID_GREED;
         let start = world.start[0];
         finished_hall(&mut world, 0, start + vec2(0.0, -200.0));
-        let units = world.units.len();
-        run_turns(&mut world, BTreeMap::new(), 300);
+        let next_id = world.next_id;
+        // 10 s: out on the march (in 30, they'd have brought the hall down
+        // and gone home)
+        run_turns(&mut world, BTreeMap::new(), 100);
         assert!(world.raided[0].is_some(), "the first night's raid didn't come");
         let raiders: Vec<&Unit> = world.units.iter().filter(|unit| unit.raiding.is_some()).collect();
         assert_eq!(raiders.len() as u32, DEFAULT_MAP.raids[0].count + 2);
-        assert_eq!(world.units.len(), units + raiders.len());
+        // the raid's monsters are all it added
+        assert_eq!((world.next_id - next_id) as usize, raiders.len());
         assert!(raiders.iter().any(|unit| (unit.pos - unit.post).length() > 200.0), "the raiders didn't set out");
         checksum_of(&world)
     };
@@ -2190,7 +2194,9 @@ fn the_maps_rival_script_plays_out_from_every_start() {
             building.owner == 1 && BUILDING_INFO[building.kind as usize].upgrades[..building.level].iter().any(|upgrade| upgrade.shoots)
         });
         for building in archers {
-            let nearest = world.units.iter().filter(|unit| unit.owner == MONSTERS).map(|unit| unit.pos.distance(building.pos)).fold(f32::MAX, f32::min);
+            let rect = footprint(building);
+            let edge = |at: Vec2| at.distance(at.clamp(vec2(rect.x, rect.y), vec2(rect.right(), rect.bottom())));
+            let nearest = world.units.iter().filter(|unit| unit.owner == MONSTERS).map(|unit| edge(unit.pos)).fold(f32::MAX, f32::min);
             assert!(nearest > ARCHER_RANGE, "seed {seed}: the rival's {:?} can shoot a monster {nearest} px away", building.kind);
         }
         assert_eq!(world.monsters_killed, [0, 0], "seed {seed}: the rival's script killed monsters");
@@ -2207,6 +2213,244 @@ fn the_maps_rival_script_plays_out_from_every_start() {
                 .fold(f32::MAX, f32::min);
             assert!(nearest > ALERT_RADIUS, "seed {seed}: the rival's {:?} wakes a lair {nearest} px away", building.kind);
             assert_eq!(building.wounds, 0, "seed {seed}: the rival's {:?} was attacked", building.kind);
+        }
+    }
+}
+
+// ---- balance: set fights on the real maps ----
+//
+// Slow (tests/mutate.sh's RN_SLOW skips every balance_ test): they play
+// fights for the tuning, each printing how it went (cargo test balance --
+// --nocapture) and holding the numbers inside their bands.
+
+// which of a lair's monsters a bout is against
+#[derive(Clone, Copy, PartialEq)]
+enum Against {
+    Lair,   // all of them, its boss among them
+    NoBoss, // all but the map's boss
+    Boss,   // the boss alone
+}
+
+// how a bout went
+#[derive(Debug)]
+struct Bout {
+    won: bool,   // every monster in it dead
+    secs: f32,   // how long it took (to the win, the loss or 3 minutes)
+    lost: usize, // warriors dead
+    left: usize, // monsters still standing
+}
+
+// count warriors of player 0's, at the map's entrance nearest the lair,
+// attack-moving on it: until one side is gone, or 3 minutes have passed
+fn bout(map: &'static Map, lair: usize, against: Against, count: usize) -> Bout {
+    let mut world = new_game_on(map, 7);
+    world.units.retain(|unit| {
+        unit.owner == MONSTERS
+            && unit.lair == lair
+            && match against {
+                Against::Lair => true,
+                Against::NoBoss => !unit.boss,
+                Against::Boss => unit.boss,
+            }
+    });
+    let home = map.lairs[lair].pos;
+    let start = *map.entrances.iter().min_by(|a, b| a.distance(home).total_cmp(&b.distance(home))).unwrap();
+    let mut ids = vec![];
+    for i in 0..count {
+        let id = world.next_id;
+        let pos = start + vec2((i % 3) as f32 * 30.0 - 30.0, (i / 3) as f32 * 30.0 - 30.0);
+        world.units.push(Unit { id, owner: 0, kind: UnitKind::Warrior, pos, target: pos, ..NEW_PAWN });
+        world.next_id += 1;
+        ids.push(id);
+    }
+    let monsters = |world: &World| world.units.iter().filter(|unit| unit.owner == MONSTERS).count();
+    let alive = |world: &World| world.units.iter().filter(|unit| ids.contains(&unit.id)).count();
+    let mut confirmed = BTreeMap::new();
+    confirmed.insert(0, [vec![Command::AttackMove { units: ids.clone(), x: home.x as i32, y: home.y as i32 }], vec![]]);
+    run_turns(&mut world, confirmed, 10);
+    let mut turns = 10;
+    while monsters(&world) > 0 && alive(&world) > 0 && turns < 1800 {
+        run_turns(&mut world, BTreeMap::new(), 10);
+        turns += 10;
+    }
+    Bout {
+        won: monsters(&world) == 0,
+        secs: (turns * TICKS_PER_TURN) as f32 * TICK_SECS,
+        lost: count - alive(&world),
+        left: monsters(&world),
+    }
+}
+
+fn report(name: &str, count: usize, bout: &Bout) {
+    let how = if bout.won { "won" } else { "lost" };
+    println!("balance: {name}, {count} warriors: {how} in {:.0} s, {} warriors lost, {} monsters left", bout.secs, bout.lost, bout.left);
+}
+
+// each lair (and each boss alone) beats a few warriors, and falls to a
+// few more, who lose no more than so many of theirs
+#[test]
+fn balance_lairs() {
+    // the fight, the most warriors that lose it, the fewest that win it,
+    // and how many of those it can cost
+    let fights: [(&str, &'static Map, usize, Against, usize, usize, RangeInclusive<usize>); 8] = [
+        ("Winter's Edge, the goblins' camp", &DEFAULT_MAP, 0, Against::Lair, 1, 2, 0..=1),
+        ("Winter's Edge, the bears' cave", &DEFAULT_MAP, 2, Against::Lair, 2, 3, 1..=2),
+        ("Winter's Edge, the heart without the Troll", &DEFAULT_MAP, 1, Against::NoBoss, 2, 3, 1..=2),
+        ("Winter's Edge, the Troll", &DEFAULT_MAP, 1, Against::Boss, 4, 6, 1..=3),
+        ("The Outer Gates, the gnomes' village", &OUTER_GATES, 0, Against::Lair, 1, 2, 0..=1),
+        ("The Outer Gates, the skull circle", &OUTER_GATES, 1, Against::Lair, 3, 4, 0..=2),
+        ("The Outer Gates, the den without the Minotaur", &OUTER_GATES, 2, Against::NoBoss, 2, 3, 1..=2),
+        ("The Outer Gates, the Minotaur", &OUTER_GATES, 2, Against::Boss, 6, 9, 2..=5),
+    ];
+    for (name, map, lair, against, loses, wins, costs) in fights {
+        let lost = bout(map, lair, against, loses);
+        report(name, loses, &lost);
+        let won = bout(map, lair, against, wins);
+        report(name, wins, &won);
+        assert!(!lost.won, "{name}: {loses} warriors won");
+        assert!(won.won, "{name}: {wins} warriors lost");
+        assert!(costs.contains(&won.lost), "{name}: {wins} warriors won losing {}, not {costs:?}", won.lost);
+    }
+}
+
+// how a night went for player 0's town
+#[derive(Debug)]
+struct Siege {
+    raiders: usize,      // how many came
+    houses_lost: usize,  // of its three
+    hall_stands: bool,   // its hall
+    warriors_lost: usize,
+    raiders_left: usize, // still about at the end
+}
+
+// player 0's town, alone on the map (player 1 has nothing), at the night's
+// first tick: a hall at level 2 at its start, a manned tower, three houses
+// and count warriors, with this greed since dusk. Played to the end of the
+// night, or until the raiders are all dead, with player 0 defending as a
+// player would: every second its idle warriors are sent together at the
+// raider nearest the town, within 700 px of it.
+fn siege(map: &'static Map, night: usize, greed: u32, count: usize) -> Siege {
+    let mut world = new_game_on(map, 7);
+    world.units.retain(|unit| unit.owner == MONSTERS);
+    world.buildings.clear();
+    let start = world.start[0];
+    let hall = finished_hall(&mut world, 0, start + vec2(0.0, -200.0));
+    world.buildings.iter_mut().for_each(|building| building.level = 1);
+    finished(&mut world, 0, BuildingKind::Tower, start + vec2(220.0, -60.0));
+    world.buildings.last_mut().unwrap().level = 1;
+    let mut houses = vec![];
+    for at in [vec2(-260.0, -60.0), vec2(-260.0, 120.0), vec2(0.0, 160.0)] {
+        houses.push(finished(&mut world, 0, BuildingKind::House, start + at));
+    }
+    let mut ids = vec![];
+    for i in 0..count {
+        let id = world.next_id;
+        let pos = start + vec2((i % 3) as f32 * 30.0 - 30.0, (i / 3) as f32 * 30.0 + 20.0);
+        world.units.push(Unit { id, owner: 0, kind: UnitKind::Warrior, pos, target: pos, ..NEW_PAWN });
+        world.next_id += 1;
+        ids.push(id);
+    }
+    world.ticks = NIGHTS[night].from;
+    run_turns(&mut world, BTreeMap::new(), 1);
+    world.greed[0] = greed;
+    let raiders = |world: &World| world.units.iter().filter(|unit| unit.raiding.is_some()).count();
+    let end = NIGHTS[night].to;
+    while world.ticks < end && (world.ticks < NIGHTS[night].from + 120 || raiders(&world) > 0) {
+        let idle: Vec<u32> = world.units.iter().filter(|unit| ids.contains(&unit.id) && unit.foe.is_none()).map(|unit| unit.id).collect();
+        let near = world
+            .units
+            .iter()
+            .filter(|unit| unit.raiding.is_some() && unit.pos.distance(start) < 700.0)
+            .min_by(|a, b| a.pos.distance(start).total_cmp(&b.pos.distance(start)));
+        let commands = match near {
+            Some(raider) if !idle.is_empty() => vec![Command::Attack { units: idle, target: raider.id }],
+            _ => vec![],
+        };
+        run_turns(&mut world, orders(commands), 10);
+    }
+    Siege {
+        raiders: world.raided.iter().flatten().count(),
+        houses_lost: houses.iter().filter(|id| !world.buildings.iter().any(|building| building.id == **id)).count(),
+        hall_stands: world.buildings.iter().any(|building| building.id == hall),
+        warriors_lost: count - world.units.iter().filter(|unit| ids.contains(&unit.id)).count(),
+        raiders_left: raiders(&world),
+    }
+}
+
+fn tell(name: &str, night: usize, how: &str, count: usize, siege: &Siege) {
+    println!(
+        "balance: {name}, night {}, {how}, {count} warriors: {} raids came, {} houses lost, hall {}, {} warriors lost, {} raiders left",
+        night + 1,
+        siege.raiders,
+        siege.houses_lost,
+        if siege.hall_stands { "stands" } else { "fell" },
+        siege.warriors_lost,
+        siege.raiders_left
+    );
+}
+
+// the nights: a lean player is never raided on Winter's Edge, and holds
+// The Outer Gates' raids that always come with a hall, a tower and a few
+// warriors (2, then 4, then 9 for the Minotaur's night), losing at most a
+// house. A greedy player with no warriors loses houses every night.
+#[test]
+fn balance_nights() {
+    for (name, map, defense) in [("Winter's Edge", &DEFAULT_MAP, [0, 0, 0]), ("The Outer Gates", &OUTER_GATES, [2, 4, 9])] {
+        for night in 0..NIGHTS.len() {
+            let lure = NIGHTS[night].lure;
+            let lean = siege(map, night, lure, defense[night]);
+            tell(name, night, "lean", defense[night], &lean);
+            assert!(lean.hall_stands && lean.houses_lost <= 1, "{name}, night {}: a lean town fell: {lean:?}", night + 1);
+            assert_eq!(lean.raiders_left, 0, "{name}, night {}: the raiders outlasted a lean town", night + 1);
+            if defense[night] == 0 {
+                assert_eq!(lean.raiders, 0, "{name}, night {}: a lean player was raided", night + 1);
+            }
+            let greedy = siege(map, night, lure + 2 * RAID_GREED, 0);
+            tell(name, night, "greedy", 0, &greedy);
+            assert!(greedy.houses_lost >= 1, "{name}, night {}: a greedy town with no warriors lost no houses", night + 1);
+        }
+    }
+}
+
+// the offline rival, following its script on The Outer Gates, lives
+// through all three nights' raids that always come (player 0 has nothing
+// for them, so every raid ends up at the rival's), from every start
+#[test]
+fn balance_the_rival_outlasts_the_outer_gates() {
+    for seed in 0..4 {
+        let mut world = new_game_on(&OUTER_GATES, seed);
+        let mut turn = 0;
+        let mut worst = (usize::MAX, 0);
+        let dawn = NIGHTS.last().unwrap().to;
+        while world.ticks < dawn && world.out[1].is_none() {
+            run_rival(&mut world, OUTER_GATES.rival_script, turn, 100);
+            turn += 100;
+            let rival = |kind: BuildingKind| world.buildings.iter().filter(|building| building.owner == 1 && building.kind == kind).count();
+            worst = (worst.0.min(rival(BuildingKind::House)), worst.1.max(world.units.iter().filter(|unit| unit.raiding.is_some()).count()));
+        }
+        let halls = world.buildings.iter().filter(|building| building.owner == 1 && building.kind == BuildingKind::MainHall).count();
+        println!("balance: the rival on The Outer Gates, seed {seed}: out {:?}, {halls} halls, fewest houses {}, most raiders at once {}", world.out[1], worst.0, worst.1);
+        assert!(world.out[1].is_none() && halls == 1, "seed {seed}: the rival fell to the raids");
+    }
+}
+
+// the same for more warriors and both ways, only to print (cargo test
+// balance_nights_report -- --ignored --nocapture, BALANCE_MAP to choose)
+#[test]
+#[ignore]
+fn balance_nights_report() {
+    let only = std::env::var("BALANCE_MAP").ok();
+    for (name, map) in [("Winter's Edge", &DEFAULT_MAP), ("The Outer Gates", &OUTER_GATES)] {
+        if only.as_ref().is_some_and(|only| !name.contains(only.as_str())) {
+            continue;
+        }
+        for night in 0..NIGHTS.len() {
+            let lure = NIGHTS[night].lure;
+            for (how, greed) in [("lean", lure), ("greedy", lure + 2 * RAID_GREED)] {
+                for count in [0, 2, 4, 6, 9] {
+                    tell(name, night, how, count, &siege(map, night, greed, count));
+                }
+            }
         }
     }
 }
@@ -2292,6 +2536,29 @@ fn monsters_stand_at_their_lairs() {
         run_turns(&mut world, BTreeMap::new(), 50);
         assert_eq!(monsters(&world), expected, "{}: monsters wandered off", map.name);
     }
+}
+
+// The stuck Troll (a playtest): set on a pawn it can't reach (walled in
+// by trees), it still turns on the warrior hitting it, and fights back.
+#[test]
+fn a_monster_fights_back_at_whoever_hits_it_while_its_foe_is_out_of_reach() {
+    let pocket = vec2(27.5, 18.5) * TILE;
+    let troll = pocket + vec2(-170.0, 0.0);
+    let mut world = world_with(&POCKET_GROUND, &[
+        (MONSTERS, UnitKind::Troll, troll),
+        (0, UnitKind::Pawn, pocket),
+        (0, UnitKind::Warrior, troll + vec2(-250.0, 160.0)),
+    ]);
+    // the pawn (nearer) wakes the Troll and is its foe; then the warrior
+    // comes at it from the south-west
+    run_turns(&mut world, BTreeMap::new(), 5);
+    assert_eq!(world.units[0].foe, Some(1), "the Troll didn't set on the walled-in pawn");
+    let mut confirmed = BTreeMap::new();
+    confirmed.insert(0, [vec![Command::Attack { units: vec![2], target: 0 }], vec![]]);
+    run_turns(&mut world, confirmed, 60);
+    let warrior = world.units.iter().find(|unit| unit.id == 2);
+    assert!(warrior.is_none_or(|unit| unit.wounds > 0), "the Troll never fought back at the warrior hitting it");
+    assert!(world.units[0].wounds > 0, "the warrior never hit the Troll");
 }
 
 // Winter's Edge's boss: the Troll, in the heart of the forest (lair 1),
@@ -2723,6 +2990,17 @@ const WALL_ROWS: [&str; 48] = {
 };
 const WALL_GROUND: Map = Map { tiles: &WALL_ROWS, ..OPEN_GROUND };
 
+// open ground with a pocket in it: one open tile (column 27, row 18)
+// walled in by trees, which no one can walk into or out of
+const POCKET_ROWS: [&str; 48] = {
+    let mut rows = OPEN_ROWS;
+    rows[17] = "TT........................TTT.................................TT";
+    rows[18] = "TT........................T.T.................................TT";
+    rows[19] = "TT........................TTT.................................TT";
+    rows
+};
+const POCKET_GROUND: Map = Map { tiles: &POCKET_ROWS, ..OPEN_GROUND };
+
 // a world on map with only these units, ids from 0
 fn world_with(map: &Map, units: &[(usize, UnitKind, Vec2)]) -> World {
     let mut world = new_world_on(map, 3);
@@ -2863,20 +3141,22 @@ fn an_attack_sets_only_your_warriors_on_a_monster() {
     assert_eq!((world.units[0].foe, world.units[0].marching), (None, true), "a Move didn't end the warrior's fight");
 }
 
-// a fight on the default map: a warrior sent into the goblins' camp, by
-// its entrance from the west, clears it, the same way on every machine
+// a fight on the default map: three warriors sent into the goblins' camp, by
+// its entrance from the west, clear it, the same way on every machine
 #[test]
-fn a_warrior_clears_the_goblins_camp() {
+fn three_warriors_clear_the_goblins_camp() {
     let camp = DEFAULT_MAP.lairs[0].pos;
     let goblins = DEFAULT_MAP.lairs[0].monsters.len() as u32;
     let start = || {
         let mut world = new_world_on(&DEFAULT_MAP, 7);
         let id = world.next_id;
-        let at = camp + vec2(-200.0, 120.0);
-        world.units.push(Unit { id, owner: 0, kind: UnitKind::Warrior, pos: at, target: at, ..NEW_PAWN });
-        world.next_id += 1;
+        for i in 0..3 {
+            let at = camp + vec2(-200.0, 120.0 + 40.0 * i as f32);
+            world.units.push(Unit { id: id + i, owner: 0, kind: UnitKind::Warrior, pos: at, target: at, ..NEW_PAWN });
+        }
+        world.next_id += 3;
         let first = world.units.iter().find(|unit| unit.owner == MONSTERS && unit.lair == 0).unwrap().id;
-        (world, orders(vec![Command::Attack { units: vec![id], target: first }]), id)
+        (world, orders(vec![Command::Attack { units: vec![id, id + 1, id + 2], target: first }]), id)
     };
     let (mut a, confirmed, id) = start();
     let (mut b, confirmed_b, _) = start();
@@ -2885,8 +3165,9 @@ fn a_warrior_clears_the_goblins_camp() {
     assert_eq!(checksum_of(&a), checksum_of(&b), "the fight played out differently");
     assert!(a.units.iter().all(|unit| unit.owner != MONSTERS || unit.lair != 0), "goblins are left in the camp");
     assert_eq!(a.monsters_killed, [goblins, 0]);
-    let warrior = a.units.iter().find(|unit| unit.id == id).expect("the warrior died");
-    assert!(warrior.wounds > 0, "the goblins never fought back");
+    let warriors: Vec<&Unit> = a.units.iter().filter(|unit| (id..id + 3).contains(&unit.id)).collect();
+    assert!(!warriors.is_empty(), "the warriors all died");
+    assert!(warriors.len() < 2 || warriors.iter().any(|unit| unit.wounds > 0), "the goblins never fought back");
     // the other lairs slept through it
     assert!(a.units.iter().filter(|unit| unit.owner == MONSTERS).all(|unit| unit.wounds == 0 && unit.foe.is_none()));
 }

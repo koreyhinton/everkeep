@@ -487,8 +487,9 @@ cat << 'EOF'
     }
 
     // how each kind of unit fights: one entry per UnitKind, in its order
-    // (UNIT_INFO[kind as usize]). Starting numbers, to tune: one warrior
-    // can just clear the goblins' camp, and the bears take a few.
+    // (UNIT_INFO[kind as usize]). Tuned in PR 5d against both maps: two
+    // warriors clear the goblins' camp, three the bears' cave, about six the
+    // Troll and nine the Minotaur (the balance_ tests in lockstep hold them).
     struct UnitInfo {
         max_hp: u32,
         damage: u32,   // a strike's; 0 for a kind that doesn't fight
@@ -508,16 +509,16 @@ cat << 'EOF'
         UnitInfo { max_hp: 60, damage: 0, reach: 0.0, cooldown: 0, missile: None, windup: 0, splash: 0.0 },     // Pawn
         UnitInfo { max_hp: 60, damage: 0, reach: 0.0, cooldown: 0, missile: None, windup: 0, splash: 0.0 },     // Villager
         UnitInfo { max_hp: 200, damage: 20, reach: 60.0, cooldown: 40, missile: None, windup: 0, splash: 0.0 }, // Warrior
-        UnitInfo { max_hp: 50, damage: 6, reach: 60.0, cooldown: 60, missile: None, windup: 0, splash: 0.0 },   // TorchGoblin
-        UnitInfo { max_hp: 60, damage: 8, reach: 70.0, cooldown: 60, missile: None, windup: 0, splash: 0.0 },   // SpearGoblin
-        UnitInfo { max_hp: 40, damage: 6, reach: 240.0, cooldown: 75, missile: Some(ProjectileKind::Bone), windup: 0, splash: 0.0 }, // Gnoll
-        UnitInfo { max_hp: 300, damage: 25, reach: 64.0, cooldown: 75, missile: None, windup: 0, splash: 0.0 }, // Bear
+        UnitInfo { max_hp: 170, damage: 18, reach: 60.0, cooldown: 60, missile: None, windup: 0, splash: 0.0 },   // TorchGoblin
+        UnitInfo { max_hp: 200, damage: 22, reach: 70.0, cooldown: 60, missile: None, windup: 0, splash: 0.0 },   // SpearGoblin
+        UnitInfo { max_hp: 130, damage: 20, reach: 240.0, cooldown: 75, missile: Some(ProjectileKind::Bone), windup: 0, splash: 0.0 }, // Gnoll
+        UnitInfo { max_hp: 400, damage: 30, reach: 64.0, cooldown: 75, missile: None, windup: 0, splash: 0.0 }, // Bear
         // the boss: a big hit, wound up for a second (dodged by getting out
         // of reach), splashing, then a long recovery (its cooldown)
         UnitInfo { max_hp: 1500, damage: 80, reach: 90.0, cooldown: 90, missile: None, windup: 60, splash: 64.0 }, // Troll
-        UnitInfo { max_hp: 40, damage: 5, reach: 260.0, cooldown: 60, missile: Some(ProjectileKind::Acorn), windup: 0, splash: 0.0 }, // SlingshotGnome
+        UnitInfo { max_hp: 130, damage: 16, reach: 260.0, cooldown: 60, missile: Some(ProjectileKind::Acorn), windup: 0, splash: 0.0 }, // SlingshotGnome
         // its hex explodes where it lands, splashing (fly.sh)
-        UnitInfo { max_hp: 70, damage: 15, reach: 280.0, cooldown: 120, missile: Some(ProjectileKind::Hex), windup: 0, splash: 56.0 }, // HexShaman
+        UnitInfo { max_hp: 150, damage: 25, reach: 280.0, cooldown: 120, missile: Some(ProjectileKind::Hex), windup: 0, splash: 56.0 }, // HexShaman
         // a heavy brute, with plain blows
         UnitInfo { max_hp: 4000, damage: 45, reach: 80.0, cooldown: 70, missile: None, windup: 0, splash: 0.0 }, // Minotaur
     ];

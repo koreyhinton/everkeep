@@ -166,8 +166,9 @@ cat << 'EOF'
             RivalStep { turn: 600, order: RivalOrder::Upgrade(BuildingKind::MainHall) },
         ],
         // what comes out of the forest each night after a greedy player
-        // (placeholders, to tune in play): lairs 0, 1 and 2 are the goblins'
-        // camp, the heart of the forest and the bears' cave
+        // (tuned in PR 5d; the balance_ tests in lockstep hold them): lairs
+        // 0, 1 and 2 are the goblins' camp, the heart of the forest and the
+        // bears' cave
         raids: &[
             Raid { night: 0, lair: 0, count: 2, boss: false, always: false },
             Raid { night: 1, lair: 0, count: 3, boss: false, always: false },

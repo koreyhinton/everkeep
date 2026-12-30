@@ -17,9 +17,12 @@ cat << EOF
     //   take the nearest pawn or warrior in MONSTER_SIGHT, or with none,
     //   the building that shot it, else the nearest building in
     //   MONSTER_SIGHT. Villagers are never fought. A monster fighting a
-    //   building turns on a pawn or warrior that hits it.
-    // - A monster past LEASH from its post gives up and goes back, fighting
-    //   nothing on the way. One with no foe left goes back too.
+    //   building, or a unit out of its reach, turns on a pawn or warrior
+    //   that hits it.
+    // - A monster past LEASH from its post gives up and goes back, picking
+    //   no fights on the way, but fighting back at a pawn or warrior that
+    //   hits it from within its reach, for as long as it stays there. One
+    //   with no foe left goes back too.
     // - A raider (raiding a player, from update-raids.sh) is always
     //   bothered, has no leash and never goes back. Its foes are the
     //   nearest pawn or warrior in MONSTER_SIGHT, else the building that
@@ -111,6 +114,16 @@ cat << EOF
             ${v}unit.foe = Some(${v}hitter);
             ${v}unit.chase_at = vec2(f32::MAX, f32::MAX);
         }
+        // and a monster whose foe is out of its reach (say, somewhere it
+        // can't get to) turns on the pawn or warrior hitting it
+        let ${v}foe_far = ${v}unit
+            .foe
+            .and_then(|id| ${v}snap.iter().find(|other| other.0 == id))
+            .is_some_and(|other| (other.3 - ${v}unit.pos).length() > ${v}info.reach);
+        if let (true, true, Some(${v}hitter)) = (${v}monster, ${v}foe_far, ${v}hitter) {
+            ${v}unit.foe = Some(${v}hitter);
+            ${v}unit.chase_at = vec2(f32::MAX, f32::MAX);
+        }
         if ${v}warrior && ${v}unit.marching && ${v}unit.path.is_empty() && (${v}unit.target - ${v}unit.pos).length() < 1.0 {
             ${v}unit.marching = false;
         }
@@ -185,6 +198,24 @@ cat << EOF
             ${v}unit.chase_at = ${v}unit.post;
             ${v}unit.path.clear();
             ${v}unit.repath = true;
+        }
+        // on its way home a monster still fights back: a pawn or warrior
+        // hitting it from within its reach is its foe while it stays in
+        // reach (it stands and strikes), then it goes on home
+        if ${v}monster && ${v}unit.returning {
+            let ${v}in_reach = |id: u32| ${v}snap.iter().any(|other| other.0 == id && (other.3 - ${v}unit.pos).length() <= ${v}info.reach);
+            if let Some(${v}back) = ${v}hitter.filter(|id| ${v}in_reach(*id)) {
+                ${v}unit.foe = Some(${v}back);
+            }
+            if !${v}unit.foe.is_some_and(|id| ${v}in_reach(id)) {
+                ${v}unit.foe = None;
+                if (${v}unit.target - ${v}unit.post).length() > 1.0 {
+                    ${v}unit.target = ${v}unit.post;
+                    ${v}unit.chase_at = ${v}unit.post;
+                    ${v}unit.path.clear();
+                    ${v}unit.repath = true;
+                }
+            }
         }
         if ${v}warrior && !${v}unit.marching && ${v}unit.foe.is_none() {
             let ${v}hitter = ${v}unit.hit_by.filter(|id| ${v}snap.iter().any(|other| other.0 == *id && other.1 == MONSTERS));

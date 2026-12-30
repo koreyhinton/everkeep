@@ -231,6 +231,8 @@ fn a_warrior_walks_into_reach_and_kills_a_monster() {
     ]);
     set_on(&mut f.units[0], 1);
     let warrior = &UNIT_INFO[UnitKind::Warrior as usize];
+    // two blows from dead
+    f.units[1].wounds = UNIT_INFO[UnitKind::Gnoll as usize].max_hp - 2 * warrior.damage;
     let mut first_blow = None;
     let mut blows = vec![];
     for t in 0..600 {
@@ -261,27 +263,61 @@ fn a_warrior_walks_into_reach_and_kills_a_monster() {
 // goblins and a spear goblin) beats it, just, and the bears are too much
 // for one
 #[test]
-fn one_warrior_beats_the_goblins_but_not_the_bears() {
-    let camp = |kinds: &[UnitKind]| {
-        let mut units = vec![unit(0, 0, UnitKind::Warrior, vec2(800.0, 1000.0))];
+fn the_goblins_beat_one_warrior_and_the_bears_two() {
+    let camp = |warriors: u32, kinds: &[UnitKind]| {
+        let mut units = vec![];
+        for i in 0..warriors {
+            units.push(unit(i, 0, UnitKind::Warrior, vec2(800.0, 1000.0 + 40.0 * i as f32)));
+        }
         for (i, kind) in kinds.iter().enumerate() {
-            units.push(unit(i as u32 + 1, MONSTERS, *kind, vec2(1000.0 + 60.0 * (i % 2) as f32, 960.0 + 50.0 * i as f32)));
+            units.push(unit(warriors + i as u32, MONSTERS, *kind, vec2(1000.0 + 60.0 * (i % 2) as f32, 960.0 + 50.0 * i as f32)));
         }
         let mut f = fight(units);
-        set_on(&mut f.units[0], 1);
+        for i in 0..warriors as usize {
+            set_on(&mut f.units[i], warriors);
+        }
         ticks(&mut f, 60 * 60);
         f
     };
-    let goblins = camp(&[UnitKind::TorchGoblin, UnitKind::TorchGoblin, UnitKind::SpearGoblin]);
-    assert_eq!(goblins.units.len(), 1, "goblins are left");
-    assert_eq!(goblins.killed[0], 3);
-    assert!(get(&goblins, 0).unwrap().wounds > 0, "the goblins never hit back");
-    let bears = camp(&[UnitKind::Bear, UnitKind::Bear]);
-    assert!(get(&bears, 0).is_none(), "one warrior beat two bears");
+    let goblins = [UnitKind::TorchGoblin, UnitKind::TorchGoblin, UnitKind::SpearGoblin];
+    let alone = camp(1, &goblins);
+    assert!(get(&alone, 0).is_none(), "one warrior beat the goblins' camp");
+    let three = camp(3, &goblins);
+    assert!(three.units.iter().all(|unit| unit.owner == 0), "three warriors didn't beat the goblins' camp");
+    assert_eq!(three.killed[0], 3);
+    assert!(three.units.iter().any(|unit| unit.wounds > 0), "the goblins never hit back");
+    let bears = camp(2, &[UnitKind::Bear, UnitKind::Bear]);
+    assert!(bears.units.iter().all(|unit| unit.owner == MONSTERS), "two warriors beat two bears");
     assert_eq!(bears.killed, [0, 0], "a monster's kill counted for a player");
 }
 
 // pawns and villagers don't fight back
+// a monster whose foe is out of its reach turns on the warrior (or pawn)
+// hitting it; one with its foe in reach keeps it
+#[test]
+fn a_monster_turns_on_its_hitter_while_its_foe_is_out_of_reach() {
+    for (foe_gap, turns) in [(200.0, true), (50.0, false)] {
+        let mut troll = unit(0, MONSTERS, UnitKind::Troll, vec2(1000.0, 1000.0));
+        troll.foe = Some(1);
+        troll.hit_by = Some(2);
+        let mut units = vec![
+            troll,
+            unit(1, 0, UnitKind::Pawn, vec2(1000.0 + foe_gap, 1000.0)),
+            unit(2, 0, UnitKind::Warrior, vec2(940.0, 1040.0)),
+        ];
+        choose(&mut units);
+        let expected = if turns { Some(2) } else { Some(1) };
+        assert_eq!(units[0].foe, expected, "its foe {foe_gap} px away");
+    }
+    // a hit from another monster's side never counts
+    let mut troll = unit(0, MONSTERS, UnitKind::Troll, vec2(1000.0, 1000.0));
+    troll.foe = Some(1);
+    troll.hit_by = Some(2);
+    let mut units = vec![troll, unit(1, 0, UnitKind::Pawn, vec2(1200.0, 1000.0)), unit(2, MONSTERS, UnitKind::Bear, vec2(940.0, 1040.0))];
+    choose(&mut units);
+    assert_eq!(units[0].foe, Some(1));
+}
+
 #[test]
 fn pawns_dont_fight() {
     let mut f = fight(vec![
@@ -305,6 +341,8 @@ fn a_marching_warrior_fights_only_once_it_arrives() {
     f.units[0].marching = true;
     f.units[0].target = vec2(1100.0, 1000.0);
     f.units[1].hit_by = Some(7);
+    // a few blows from dead
+    f.units[1].wounds = UNIT_INFO[UnitKind::TorchGoblin as usize].max_hp - 40;
     let mut hit_marching = false;
     let mut fought = false;
     for _ in 0..300 {
@@ -375,6 +413,37 @@ fn a_monster_past_its_leash_goes_home() {
     let goblin = get(&f, 1).unwrap();
     assert!(!goblin.returning, "the goblin never got home");
     assert!((goblin.pos - post).length() <= 2.0 * UNIT_RADIUS, "the goblin stopped at {:?}", goblin.pos);
+}
+
+// going home, a monster hit from within its reach stands and fights back,
+// and goes on home once its hitter is out of its reach
+#[test]
+fn a_monster_going_home_fights_back_in_its_reach() {
+    let post = vec2(1000.0, 1000.0);
+    let mut bear = unit(1, MONSTERS, UnitKind::Bear, post + vec2(LEASH + 10.0, 0.0));
+    bear.post = post;
+    bear.returning = true;
+    bear.target = post;
+    bear.hit_by = Some(0);
+    let mut units = vec![unit(0, 0, UnitKind::Warrior, bear.pos + vec2(40.0, 0.0)), bear];
+    choose(&mut units);
+    assert_eq!(units[1].foe, Some(0), "the bear didn't turn on the warrior hitting it");
+    assert!(units[1].striking && units[1].returning, "it should strike, and still be going home");
+    // the warrior steps out of its reach: on home it goes
+    units[0].pos = units[1].pos + vec2(200.0, 0.0);
+    choose(&mut units);
+    assert!(units[1].foe.is_none() && !units[1].striking, "it kept fighting out of its reach");
+    assert_eq!(units[1].target, post, "it isn't headed home");
+    assert!(units[1].repath, "it needs a path home");
+    // one in its reach that isn't hitting it is left alone, back within
+    // its leash too
+    units[1].pos = post + vec2(200.0, 0.0);
+    units[0].pos = units[1].pos + vec2(40.0, 0.0);
+    units[1].hit_by = None;
+    units[1].repath = false;
+    choose(&mut units);
+    assert!(units[1].foe.is_none() && !units[1].striking, "a monster going home picked a fight");
+    assert!(units[1].returning, "it gave up going home");
 }
 
 // with its foe dead and no one else in sight, a monster goes home
@@ -636,20 +705,22 @@ fn a_bone_follows_its_target() {
     assert!(get(&f, 0).unwrap().wounds > 0, "the bone didn't hit");
 }
 
-// a guard tower's archer shoots the nearest monster within ARCHER_RANGE
-// (never a player's unit), an arrow from where it stands at the monster's
+// a guard tower's archer shoots the nearest monster within ARCHER_RANGE of
+// its footprint (never a player's unit), an arrow from where it stands at the monster's
 // body, then reloads for ARCHER_COOLDOWN ticks; with no monster left in
 // range it stops aiming
 #[test]
 fn a_guard_tower_shoots_the_nearest_monster_in_range() {
+    assert_eq!(TOWER_HITBOX, Rect::new(-56.0, -96.0, 112.0, 96.0), "the distances below are for this footprint");
     let at = vec2(1000.0, 1000.0);
     let mut buildings = vec![building(9, BuildingKind::Tower, at, 1)];
     let mut units = vec![
         unit(0, 1, UnitKind::Warrior, at + vec2(50.0, 0.0)),
         unit(1, MONSTERS, UnitKind::TorchGoblin, at + vec2(300.0, 0.0)),
         unit(2, MONSTERS, UnitKind::Bear, at + vec2(0.0, 200.0)),
-        unit(3, MONSTERS, UnitKind::Gnoll, at + vec2(-250.0, 0.0)),
-        unit(4, MONSTERS, UnitKind::Gnoll, at + vec2(-ARCHER_RANGE - 20.0, 0.0)),
+        // 56 px to the footprint's sides, and the bear 200 px off its foot
+        unit(3, MONSTERS, UnitKind::Gnoll, at + vec2(-280.0, 0.0)),
+        unit(4, MONSTERS, UnitKind::Gnoll, at + vec2(-56.0 - ARCHER_RANGE - 20.0, 0.0)),
     ];
     let shots = volley(&mut buildings, &units);
     assert_eq!(shots.len(), 1, "a guard tower's one archer shot {} arrows", shots.len());
@@ -674,6 +745,24 @@ fn a_guard_tower_shoots_the_nearest_monster_in_range() {
 // only archers that shoot do: a guard tower's (not a tower with no archer
 // yet), and a hall's at levels 2 and 3, one arrow each; the upgraded
 // fieldhouse's archer is a trainer
+// an archer's range is from its building's footprint, as a monster's
+// reach is to it: a gnoll throwing at a hall's side from its own reach is
+// in the hall's range, though far from the hall's middle
+#[test]
+fn a_buildings_range_is_from_its_footprint() {
+    let at = vec2(1000.0, 1000.0);
+    let gnoll = &UNIT_INFO[UnitKind::Gnoll as usize];
+    let side = at + vec2(HALL_HITBOX.right() + gnoll.reach, -50.0);
+    assert!(side.distance(at) > ARCHER_RANGE, "the gnoll should be out of range of the hall's middle");
+    let mut buildings = vec![building(9, BuildingKind::MainHall, at, 1)];
+    let units = vec![unit(1, MONSTERS, UnitKind::Gnoll, side)];
+    assert_eq!(volley(&mut buildings, &units).len(), 1, "the hall's archer didn't shoot the gnoll at its side");
+    // and no further than ARCHER_RANGE from it
+    let mut buildings = vec![building(9, BuildingKind::MainHall, at, 1)];
+    let units = vec![unit(1, MONSTERS, UnitKind::Gnoll, at + vec2(HALL_HITBOX.right() + ARCHER_RANGE + 5.0, -50.0))];
+    assert!(volley(&mut buildings, &units).is_empty(), "the hall shot out of its range");
+}
+
 #[test]
 fn guard_towers_and_halls_shoot_but_not_fieldhouses() {
     let at = vec2(1000.0, 1000.0);
@@ -716,6 +805,7 @@ fn a_towers_arrows_wake_the_lair_and_kill() {
     f.units[0].pos = vec2(3000.0, 3000.0);
     f.units[1].pos = at + vec2(310.0, 0.0);
     f.units[1].post = f.units[1].pos;
+    f.units[1].wounds = f.units[1].wounds.max(UNIT_INFO[UnitKind::TorchGoblin as usize].max_hp - 40);
     ticks(&mut f, 60 * 10);
     assert!(get(&f, 1).is_none(), "the tower didn't kill the goblin");
     assert_eq!(f.killed, [1, 0], "the tower's kill isn't counted for its owner");

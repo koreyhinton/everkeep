@@ -161,8 +161,21 @@ cat << 'EOF'
             RivalStep { turn: 600, order: RivalOrder::Upgrade(BuildingKind::Tower) },
             RivalStep { turn: 600, order: RivalOrder::Upgrade(BuildingKind::MainHall) },
             RivalStep { turn: 600, order: RivalOrder::Upgrade(BuildingKind::MainHall) },
+            // warriors for the nights, as the gold comes in, ten by the
+            // Minotaur's (16 min)
+            RivalStep { turn: 4800, order: RivalOrder::Train(UnitKind::Warrior) },
+            RivalStep { turn: 6000, order: RivalOrder::Train(UnitKind::Warrior) },
+            RivalStep { turn: 6000, order: RivalOrder::Train(UnitKind::Warrior) },
+            RivalStep { turn: 7800, order: RivalOrder::Train(UnitKind::Warrior) },
+            RivalStep { turn: 7800, order: RivalOrder::Train(UnitKind::Warrior) },
+            RivalStep { turn: 7800, order: RivalOrder::Train(UnitKind::Warrior) },
+            RivalStep { turn: 8700, order: RivalOrder::Train(UnitKind::Warrior) },
+            RivalStep { turn: 8700, order: RivalOrder::Train(UnitKind::Warrior) },
+            RivalStep { turn: 8700, order: RivalOrder::Train(UnitKind::Warrior) },
         ],
-        // placeholders, to tune in play (PR 5d): lairs 0, 1 and 2 are the
+        // tuned in PR 5d (the balance_ tests in lockstep hold them): a lean
+        // town with a level-2 hall and a manned tower holds them with 2,
+        // then 4, then 9 warriors. Lairs 0, 1 and 2 are the
         // gnomes' village, the skull circle and the den. Each night some
         // always come; more come after a greedy player; and on the last
         // night the den's raid brings the Minotaur
@@ -170,11 +183,11 @@ cat << 'EOF'
             Raid { night: 0, lair: 0, count: 2, boss: false, always: true },
             Raid { night: 0, lair: 1, count: 1, boss: false, always: false },
             Raid { night: 1, lair: 0, count: 2, boss: false, always: true },
-            Raid { night: 1, lair: 1, count: 2, boss: false, always: true },
+            Raid { night: 1, lair: 1, count: 1, boss: false, always: true },
             Raid { night: 1, lair: 2, count: 2, boss: false, always: false },
-            Raid { night: 2, lair: 0, count: 3, boss: false, always: true },
-            Raid { night: 2, lair: 1, count: 2, boss: false, always: true },
-            Raid { night: 2, lair: 2, count: 3, boss: true, always: true },
+            Raid { night: 2, lair: 0, count: 2, boss: false, always: true },
+            Raid { night: 2, lair: 1, count: 1, boss: false, always: true },
+            Raid { night: 2, lair: 2, count: 1, boss: true, always: true },
         ],
         // the Minotaur, in the den, until the last night's raid brings it
         boss: Some(Boss { lair: 2, kind: UnitKind::Minotaur, offset: Vec2::new(0.0, 110.0), name: "The Minotaur" }),

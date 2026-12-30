@@ -16,7 +16,8 @@ cat << EOF
     //   to one standing still (it slides past, pushing that one aside), and
     //   between the two sides, one standing still doesn't give way to a
     //   walking one (it can't be walked through). Two that are both walking,
-    //   or both standing, share it.
+    //   or both standing, share it. A boss never gives way to the other
+    //   side: the players' units always do.
     // - How far: the other side's overlap is pushed apart all at once, the
     //   same side's by TEAM_PUSH of it a tick.
     // - Never into a blocked cell or out of the world: a push that would
@@ -42,13 +43,13 @@ cat << EOF
                 let ${v}walking_j = ${!units}[${v}j].dir != Vec2::ZERO;
                 let ${v}yields_i = !${v}anchored_i
                     && if ${v}enemies {
-                        ${v}anchored_j || !(!${v}walking_i && ${v}walking_j)
+                        !${!units}[${v}i].boss && (${v}anchored_j || ${!units}[${v}j].boss || !(!${v}walking_i && ${v}walking_j))
                     } else {
                         !(${v}walking_i && !${v}walking_j)
                     };
                 let ${v}yields_j = !${v}anchored_j
                     && if ${v}enemies {
-                        ${v}anchored_i || !(!${v}walking_j && ${v}walking_i)
+                        !${!units}[${v}j].boss && (${v}anchored_i || ${!units}[${v}i].boss || !(!${v}walking_j && ${v}walking_i))
                     } else {
                         !(${v}walking_j && !${v}walking_i)
                     };

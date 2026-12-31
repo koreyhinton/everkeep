@@ -93,6 +93,10 @@ export ${v}defeat_Buildings=world.buildings
 export ${v}defeat_Out=world.out
 export ${v}defeat_HadHall=world.had_hall
 export ${v}defeat_Ticks=world.ticks
+export ${v}simnight_Ticks=world.ticks
+export ${v}simnight_Next=_sim_next_night
+export ${v}raids_Last=${v}simnight_Last
+export ${v}obj_Last=${v}simnight_Last
 export ${v}raids_Units=world.units
 export ${v}raids_Raids="playing().raids"
 export ${v}raids_Lairs="playing().lairs"
@@ -300,6 +304,8 @@ fn run_turns_with_rival(
         ` ./strike.sh ${v}strike_ `
         ` ./update-buildings.sh ${v}bld_ `
         ` ./update-defeat.sh ${v}defeat_ `
+        world.ticks += 1;
+        ` ./which-night.sh ${v}simnight_ `
         ` ./update-raids.sh ${v}raids_ `
         ` ./update-objectives.sh ${v}obj_ `
         watch(world);
@@ -738,10 +744,19 @@ fn the_checksum_covers_the_raids() {
     greedy.greed[1] = 9;
     assert_ne!(checksum_of(&greedy), before, "greed isn't in the checksum");
     let mut raided = new_world(42);
-    raided.raided = vec![None, Some((5, 1))];
-    let mut other = new_world(42);
-    other.raided = vec![None, Some((5, 0))];
-    assert_ne!(checksum_of(&raided), checksum_of(&other), "a raid's target isn't in the checksum");
+    let sent = RaidSent { night: 0, row: 1, tick: 5, target: 1 };
+    raided.raided = vec![sent];
+    assert_ne!(checksum_of(&raided), before, "a raid that came isn't in the checksum");
+    for (what, changed) in [
+        ("target", RaidSent { target: 0, ..sent }),
+        ("tick", RaidSent { tick: 6, ..sent }),
+        ("row", RaidSent { row: 0, ..sent }),
+        ("night", RaidSent { night: 3, ..sent }),
+    ] {
+        let mut other = new_world(42);
+        other.raided = vec![changed];
+        assert_ne!(checksum_of(&raided), checksum_of(&other), "a raid's {what} isn't in the checksum");
+    }
     let mut raider = new_world(42);
     raider.units[0].raiding = Some(1);
     assert_ne!(checksum_of(&raider), before, "a raider isn't in the checksum");
@@ -858,7 +873,7 @@ fn raids_are_the_same_on_every_machine() {
         // 10 s: out on the march (in 30, they'd have brought the hall down
         // and gone home)
         run_turns(&mut world, BTreeMap::new(), 100);
-        assert!(world.raided[0].is_some(), "the first night's raid didn't come");
+        assert!(world.raided.iter().any(|sent| sent.row == 0), "the first night's raid didn't come");
         let raiders: Vec<&Unit> = world.units.iter().filter(|unit| unit.raiding.is_some()).collect();
         assert_eq!(raiders.len() as u32, DEFAULT_MAP.raids[0].count + 2);
         // the raid's monsters are all it added
@@ -869,13 +884,32 @@ fn raids_are_the_same_on_every_machine() {
     assert_eq!(play(), play(), "raids aren't deterministic");
 }
 
+// two sims through the fourth night (past the script) on The Outer Gates
+// agree, and its raids came: the last night's, each one bigger
+#[test]
+fn the_nights_past_the_script_stay_in_lockstep() {
+    let fourth = NIGHTS.last().unwrap().from + NIGHT_EVERY;
+    let play = || {
+        let mut world = new_game_on(&OUTER_GATES, 9);
+        world.ticks = fourth - 10;
+        run_turns(&mut world, BTreeMap::new(), 30);
+        world
+    };
+    let (a, b) = (play(), play());
+    assert_eq!(checksum_of(&a), checksum_of(&b), "two sims split in the fourth night");
+    let tonight: Vec<&RaidSent> = a.raided.iter().filter(|sent| sent.night == NIGHTS.len()).collect();
+    let repeated = OUTER_GATES.raids.iter().filter(|raid| raid.night == NIGHTS.len() - 1 && raid.always).count();
+    assert_eq!(tonight.len(), repeated, "the last night's raids didn't all come again: {tonight:?}");
+    assert!(tonight.iter().all(|sent| sent.tick == fourth));
+}
+
 // a new game starts the clock and the raids over
 #[test]
 fn a_new_game_starts_the_raids_over() {
     let mut world = new_world_on(&DEFAULT_MAP, 3);
     world.ticks = NIGHTS[1].from;
     world.greed = [9, 4];
-    world.raided = vec![Some((5, 0))];
+    world.raided = vec![RaidSent { night: 0, row: 0, tick: 5, target: 0 }];
     world.out = [Some(4), None];
     world.had_hall = [true, true];
     let map = &DEFAULT_MAP;
@@ -2192,7 +2226,7 @@ fn the_maps_rival_script_plays_out() {
         assert_ne!(world.objectives[1] & OBJ_BUY_VILLAGER, 0, "the rival's villagers don't count for its objectives");
         assert_ne!(world.objectives[1] & OBJ_TRAIN_WARRIOR, 0, "the rival's warrior doesn't count for its objectives");
         assert!(world.units.iter().filter(|unit| unit.owner == 0).count() == 1, "the rival's script touched player 0");
-        assert!(world.raided.iter().all(|raid| raid.is_none()), "the rival's script drew a raid");
+        assert!(world.raided.is_empty(), "the rival's script drew a raid");
         (turn, checksum_of(&world))
     };
     for map in MAPS {
@@ -2379,15 +2413,16 @@ struct Siege {
     raiders_left: usize, // still about at the end
 }
 
-// player 0's town, alone on the map (player 1 has nothing), at the night's
-// first tick: a hall at level 2 at its start, a manned tower, three houses
+// player 0's town, alone on the map (player 1 has nothing; past the
+// script, the map's boss has fallen, on the last scripted night), at the
+// night's first tick: a hall at level 2 at its start, a manned tower, three houses
 // and count warriors, with this greed since dusk. Played to the end of the
 // night, or until the raiders are all dead, with player 0 defending as a
 // player would: every second its idle warriors are sent together at the
 // raider nearest the town, within 700 px of it.
 fn siege(map: &'static Map, night: usize, greed: u32, count: usize) -> Siege {
     let mut world = new_game_on(map, 7);
-    world.units.retain(|unit| unit.owner == MONSTERS);
+    world.units.retain(|unit| unit.owner == MONSTERS && !(unit.boss && night >= NIGHTS.len()));
     world.buildings.clear();
     let start = world.start[0];
     let hall = finished_hall(&mut world, 0, start + vec2(0.0, -200.0));
@@ -2406,12 +2441,12 @@ fn siege(map: &'static Map, night: usize, greed: u32, count: usize) -> Siege {
         world.next_id += 1;
         ids.push(id);
     }
-    world.ticks = NIGHTS[night].from;
+    world.ticks = nth_night(night).from - 1;
     run_turns(&mut world, BTreeMap::new(), 1);
     world.greed[0] = greed;
     let raiders = |world: &World| world.units.iter().filter(|unit| unit.raiding.is_some()).count();
-    let end = NIGHTS[night].to;
-    while world.ticks < end && (world.ticks < NIGHTS[night].from + 120 || raiders(&world) > 0) {
+    let end = nth_night(night).to;
+    while world.ticks < end && (world.ticks < nth_night(night).from + 120 || raiders(&world) > 0) {
         let idle: Vec<u32> = world.units.iter().filter(|unit| ids.contains(&unit.id) && unit.foe.is_none()).map(|unit| unit.id).collect();
         let near = world
             .units
@@ -2425,7 +2460,7 @@ fn siege(map: &'static Map, night: usize, greed: u32, count: usize) -> Siege {
         run_turns(&mut world, orders(commands), 10);
     }
     Siege {
-        raiders: world.raided.iter().flatten().count(),
+        raiders: world.raided.len(),
         houses_lost: houses.iter().filter(|id| !world.buildings.iter().any(|building| building.id == **id)).count(),
         hall_stands: world.buildings.iter().any(|building| building.id == hall),
         warriors_lost: count - world.units.iter().filter(|unit| ids.contains(&unit.id)).count(),
@@ -2447,13 +2482,14 @@ fn tell(name: &str, night: usize, how: &str, count: usize, siege: &Siege) {
 
 // the nights: a lean player is never raided on Winter's Edge, and holds
 // The Outer Gates' raids that always come with a hall, a tower and a few
-// warriors (2, then 4, then 9 for the Minotaur's night), losing at most a
-// house. A greedy player with no warriors loses houses every night.
+// warriors (2, then 4, then 9 for the Minotaur's night; past the script, 6
+// and then 9 with the Minotaur fallen), losing at most a house. A greedy
+// player with no warriors loses houses every night.
 #[test]
 fn balance_nights() {
-    for (name, map, defense) in [("Winter's Edge", &DEFAULT_MAP, [0, 0, 0]), ("The Outer Gates", &OUTER_GATES, [2, 4, 9])] {
-        for night in 0..NIGHTS.len() {
-            let lure = NIGHTS[night].lure;
+    for (name, map, defense) in [("Winter's Edge", &DEFAULT_MAP, [0, 0, 0, 0, 0]), ("The Outer Gates", &OUTER_GATES, [2, 4, 9, 6, 9])] {
+        for night in 0..NIGHTS.len() + 2 {
+            let lure = nth_night(night).lure;
             let lean = siege(map, night, lure, defense[night]);
             tell(name, night, "lean", defense[night], &lean);
             assert!(lean.hall_stands && lean.houses_lost <= 1, "{name}, night {}: a lean town fell: {lean:?}", night + 1);
@@ -2490,6 +2526,119 @@ fn balance_the_rival_outlasts_the_outer_gates() {
     }
 }
 
+// night n's times and lure, past the script too (which-night.sh's rule:
+// one every NIGHT_EVERY after the last of NIGHTS, each lure LURE_STEP up)
+fn nth_night(n: usize) -> Night {
+    let last = NIGHTS.len() - 1;
+    if n <= last {
+        NIGHTS[n]
+    } else {
+        let k = (n - last) as u32;
+        let from = NIGHTS[last].from + k * NIGHT_EVERY;
+        Night { from, to: from + NIGHT_TICKS, lure: NIGHTS[last].lure + k * LURE_STEP }
+    }
+}
+
+// a player's economy at a moment: gold, villagers, warriors (and those in
+// training at a barracks), and their finished buildings (halls, houses,
+// barracks, towers)
+#[derive(Debug, Clone, Copy)]
+struct Purse {
+    gold: u32,
+    villagers: usize,
+    warriors: usize,
+    training: usize,
+    halls: usize,
+    houses: usize,
+    barracks: usize,
+    towers: usize,
+}
+
+fn purse(world: &World, player: usize) -> Purse {
+    let units = |kind: UnitKind| world.units.iter().filter(|unit| unit.owner == player && unit.kind == kind).count();
+    let built = |kind: BuildingKind| {
+        world.buildings.iter().filter(|building| building.owner == player && building.kind == kind && building.built >= BUILDING_INFO[kind as usize].build_ticks).count()
+    };
+    Purse {
+        gold: world.gold[player],
+        villagers: units(UnitKind::Villager),
+        warriors: units(UnitKind::Warrior),
+        training: world.buildings.iter().filter(|building| building.owner == player && building.kind == BuildingKind::Barracks && building.training > 0).count(),
+        halls: built(BuildingKind::MainHall),
+        houses: built(BuildingKind::House),
+        barracks: built(BuildingKind::Barracks),
+        towers: built(BuildingKind::Tower),
+    }
+}
+
+// a lean player's build on a map: its rival's script without the
+// warriors (the hall, houses, barracks, tower and upgrades where the map
+// puts them), but with its hall at level 2 as siege's town has it (one
+// upgrade), its houses filled (2 more villagers), then warriors back to
+// back, so every coin past the build goes on them
+fn lean_build(map: &Map) -> &'static [RivalStep] {
+    let mut hall_upgrades = 0;
+    let mut steps: Vec<RivalStep> = vec![];
+    for step in map.rival_script.iter() {
+        let keep = match step.order {
+            RivalOrder::Train(UnitKind::Warrior) => false,
+            RivalOrder::Upgrade(BuildingKind::MainHall) => {
+                hall_upgrades += 1;
+                hall_upgrades == 1
+            }
+            _ => true,
+        };
+        if keep {
+            steps.push(RivalStep { turn: step.turn, order: step.order });
+        }
+    }
+    let last = steps.last().map_or(0, |step| step.turn);
+    for _ in 0..2 {
+        steps.push(RivalStep { turn: last, order: RivalOrder::Train(UnitKind::Villager) });
+    }
+    for _ in 0..40 {
+        steps.push(RivalStep { turn: last, order: RivalOrder::Train(UnitKind::Warrior) });
+    }
+    Box::leak(steps.into_boxed_slice())
+}
+
+// the economy: a lean player (lean_build, played as the rival, player 1;
+// player 0 has nothing, so on The Outer Gates every raid is after it)
+// from the start to each night's dusk, the scripted ones and two after,
+// its purse printed at each. It stays under every night's lure, lives
+// through The Outer Gates' raids, and has the warriors a town with its
+// defenses needs each Outer Gates night (balance_nights_report: 1, 4 and 9)
+// by that night's dusk (one in training counts: it's ready before the
+// raiders reach town).
+// (Past the script its purse can stall: a step counts as done only while
+// it has what the step asks for, so a tower lost in a raid sends the script
+// back to rebuild it, and with no pawn left it waits there, banking gold.)
+#[test]
+fn balance_economy() {
+    for (name, map, needs) in [("Winter's Edge", &DEFAULT_MAP, [0, 0, 0]), ("The Outer Gates", &OUTER_GATES, [1, 4, 9])] {
+        let script = lean_build(map);
+        let mut world = new_game_on(map, 2);
+        world.units.retain(|unit| unit.owner != 0);
+        let mut turn = 0;
+        for n in 0..NIGHTS.len() + 2 {
+            let dusk = nth_night(n).from;
+            while world.ticks < dusk && world.out[1].is_none() {
+                run_rival(&mut world, script, turn, 10);
+                turn += 10;
+            }
+            let lean = purse(&world, 1);
+            println!("balance: economy, {name}, dusk of night {} (lure {}): {lean:?}, out {:?}", n + 1, nth_night(n).lure, world.out[1]);
+            if n < NIGHTS.len() {
+                assert!(world.out[1].is_none(), "{name}: the lean player fell before night {}", n + 1);
+                assert!(lean.villagers as u32 <= nth_night(n).lure, "{name}: the lean player is greedy at night {}'s dusk", n + 1);
+                // one in training is ready before the raiders reach town
+                let ready = lean.warriors + lean.training;
+                assert!(ready >= needs[n], "{name}: the lean player has {ready} warriors at night {}'s dusk, short of {}", n + 1, needs[n]);
+            }
+        }
+    }
+}
+
 // the same for more warriors and both ways, only to print (cargo test
 // balance_nights_report -- --ignored --nocapture, BALANCE_MAP to choose)
 #[test]
@@ -2500,10 +2649,10 @@ fn balance_nights_report() {
         if only.as_ref().is_some_and(|only| !name.contains(only.as_str())) {
             continue;
         }
-        for night in 0..NIGHTS.len() {
-            let lure = NIGHTS[night].lure;
+        for night in 0..NIGHTS.len() + 3 {
+            let lure = nth_night(night).lure;
             for (how, greed) in [("lean", lure), ("greedy", lure + 2 * RAID_GREED)] {
-                for count in [0, 2, 4, 6, 9] {
+                for count in [0, 1, 2, 4, 6, 9] {
                     tell(name, night, how, count, &siege(map, night, greed, count));
                 }
             }
@@ -2649,7 +2798,7 @@ fn the_minotaur_waits_in_its_den_until_the_last_night() {
     assert_eq!(minotaur.post, minotaur.pos);
     assert_eq!(minotaur.raiding, None);
     assert!((minotaur.pos - OUTER_GATES.lairs[2].pos).length() < 200.0, "the Minotaur stands outside its den at {:?}", minotaur.pos);
-    assert_eq!(OUTER_GATES.objective, Objective::Survive);
+    assert_eq!(OUTER_GATES.objective, Objective::Survive(3));
     let last = NIGHTS.len() - 1;
     let bringing: Vec<&Raid> = OUTER_GATES.raids.iter().filter(|raid| raid.boss).collect();
     assert_eq!(bringing.len(), 1, "one raid brings the Minotaur");
@@ -2667,7 +2816,7 @@ fn a_lean_town_is_still_raided_every_night() {
         run_turns(&mut world, BTreeMap::new(), 1);
         assert_eq!(world.greed, [0, 0], "night {night}: someone's greedy");
         for (i, raid) in OUTER_GATES.raids.iter().enumerate() {
-            let came = world.raided[i].is_some();
+            let came = world.raided.iter().any(|sent| sent.row == i);
             assert_eq!(came, raid.night == night && raid.always, "night {night}, raid {i}");
         }
         let raiders = world.units.iter().filter(|unit| unit.raiding.is_some()).count();

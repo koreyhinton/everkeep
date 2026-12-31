@@ -29,8 +29,7 @@ cat << EOF
     ${!world}.next_id = 0;
     ${!world}.objectives = [0; 2];
     ${!world}.monsters_killed = [0; 2];
-    // no raids yet: the clock starts, and update-raids.sh sizes raided to
-    // the map's raids
+    // no raids yet: the clock starts
     ${!world}.ticks = 0;
     ${!world}.greed = [0; 2];
     ${!world}.raided.clear();

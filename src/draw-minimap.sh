@@ -79,10 +79,10 @@ cat << EOF
     }
     // a ring pulsing at each lair a raid has just come from (for
     // RAID_WARNING_TICKS, like draw-raid-warning.sh's banner)
-    for (${v}raid, ${v}sent) in ${!raids}.iter().zip(${!raided}.iter()) {
-        let ${v}lair = ${!lairs}.get(${v}raid.lair);
-        if let (Some((${v}tick, _)), Some(${v}lair)) = (${v}sent, ${v}lair) {
-            if ${!ticks}.saturating_sub(*${v}tick) < RAID_WARNING_TICKS {
+    for ${v}sent in ${!raided}.iter() {
+        let ${v}lair = ${!raids}.get(${v}sent.row).and_then(|raid| ${!lairs}.get(raid.lair));
+        if let Some(${v}lair) = ${v}lair {
+            if ${!ticks}.saturating_sub(${v}sent.tick) < RAID_WARNING_TICKS {
                 let ${v}pulse = (${!ticks} % 30) as f32 / 30.0;
                 draw_circle_lines(
                     ${v}map.x + ${v}lair.pos.x * ${v}scale,

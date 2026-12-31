@@ -12,8 +12,9 @@
 #
 #   strike.sh             Units Buildings MonstersKilled Projectiles
 #   update-fights.sh      Units Buildings
-#   update-raids.sh       Units Raids Lairs Ticks Greed Raided Rng NextId Grid
-#   update-objectives.sh  Units Buildings Objectives MonstersKilled
+#   which-night.sh        Ticks Last Next
+#   update-raids.sh       Units Raids Lairs Ticks Last Greed Raided Rng NextId Grid
+#   update-objectives.sh  Units Buildings Objectives MonstersKilled Last
 #                         Objective Ticks Out
 #   boss-watch.sh         Units Light Ticks BossWoke BossShown BossLast
 #                         BossFell
@@ -32,6 +33,10 @@ export ${v}strike_MonstersKilled=killed
 export ${v}strike_Projectiles=projectiles
 export ${v}fights_Units=units
 export ${v}fights_Buildings=buildings
+export ${v}night_Ticks=world.ticks
+export ${v}night_Next=_next_night
+export ${v}raids_Last=${v}night_Last
+export ${v}obj_Last=${v}night_Last
 export ${v}raids_Units=world.units
 export ${v}raids_Raids=raids
 export ${v}raids_Lairs=LAIRS
@@ -345,7 +350,10 @@ fn raid_world() -> World {
     world
 }
 
+// a tick of the sim's clock, and the night's raids (as main.sh)
 fn raid_tick(world: &mut World, raids: &[Raid]) {
+    world.ticks += 1;
+    ` ./which-night.sh ${v}night_ `
     ` ./update-raids.sh ${v}raids_ `
 }
 
@@ -368,7 +376,7 @@ fn a_raid_without_its_boss_leaves_it_home() {
     let raids = [Raid { night: 0, lair: 1, count: 1, boss: false, always: false }];
     let mut world = raid_world();
     raid_tick(&mut world, &raids);
-    assert!(world.raided[0].is_some(), "the raid didn't come");
+    assert_eq!(world.raided.len(), 1, "the raid didn't come");
     assert_eq!(world.units.iter().find(|unit| unit.boss).unwrap().raiding, None, "the boss raided");
 }
 
@@ -378,13 +386,14 @@ fn a_raid_brings_only_its_own_lairs_boss() {
     let raids = [Raid { night: 0, lair: 0, count: 1, boss: true, always: false }];
     let mut world = raid_world();
     raid_tick(&mut world, &raids);
-    assert!(world.raided[0].is_some(), "the raid didn't come");
+    assert_eq!(world.raided.len(), 1, "the raid didn't come");
     assert_eq!(world.units.iter().find(|unit| unit.boss).unwrap().raiding, None, "another lair's raid brought the boss");
 }
 
 // ---- the map's objective ----
 
 fn objectives(world: &mut World, objective: Objective) {
+    ` ./which-night.sh ${v}night_ `
     ` ./update-objectives.sh ${v}obj_ `
 }
 
@@ -443,24 +452,41 @@ fn a_lair_never_fought_isnt_cleared() {
     assert_eq!(final_done(&world), [false, false]);
 }
 
-// surviving: once the last night is over, for each player still in
+// surviving: once its number of nights is over, for each player still in,
+// whether those nights are all scripted (3) or not (4, past NIGHTS)
 #[test]
-fn surviving_is_done_after_the_last_night() {
+fn surviving_is_done_after_its_nights() {
     let last = NIGHTS.last().unwrap().to;
     let mut world = lairs_world();
     world.ticks = last - 1;
-    objectives(&mut world, Objective::Survive);
-    assert_eq!(final_done(&world), [false, false], "survived before the last night was over");
+    objectives(&mut world, Objective::Survive(3));
+    assert_eq!(final_done(&world), [false, false], "survived before the third night was over");
     world.ticks = last;
     objectives(&mut world, Objective::ClearAll);
     assert_eq!(final_done(&world), [false, false], "the last night over clears the forest");
+    objectives(&mut world, Objective::Survive(4));
+    assert_eq!(final_done(&world), [false, false], "surviving 4 nights was done after 3");
     world.out = [None, Some(100)];
-    objectives(&mut world, Objective::Survive);
+    objectives(&mut world, Objective::Survive(3));
     assert_eq!(final_done(&world), [true, false], "only the player still in survived");
+    // the fourth night, past the script: one NIGHT_EVERY after the third
+    let fourth = NIGHTS.last().unwrap().from + NIGHT_EVERY + NIGHT_TICKS;
+    let mut world = lairs_world();
+    world.ticks = fourth - 1;
+    objectives(&mut world, Objective::Survive(4));
+    assert_eq!(final_done(&world), [false, false], "survived before the fourth night was over");
+    world.ticks = fourth;
+    objectives(&mut world, Objective::Survive(4));
+    assert_eq!(final_done(&world), [true, true], "the fourth night over wasn't survived");
+    // a single night: done at the first dawn
+    let mut world = lairs_world();
+    world.ticks = NIGHTS[0].to;
+    objectives(&mut world, Objective::Survive(1));
+    assert_eq!(final_done(&world), [true, true], "the first night over wasn't survived");
     // and clearing every monster doesn't do it
     let mut world = NEW_WORLD;
     world.monsters_killed = [3, 0];
-    objectives(&mut world, Objective::Survive);
+    objectives(&mut world, Objective::Survive(3));
     assert_eq!(final_done(&world), [false, false], "a cleared map survived early");
 }
 
@@ -590,11 +616,12 @@ fn a_boss_raids_warning_names_it() {
     let raids = [Raid { night: 0, lair: 1, count: 1, boss: false, always: false }, Raid { night: 0, lair: 1, count: 1, boss: true, always: false }];
     let mut world = NEW_WORLD;
     world.ticks = 1000;
-    world.raided = vec![Some((1000, 0)), None];
+    let sent = |row, target| RaidSent { night: 0, row, tick: 1000, target };
+    world.raided = vec![sent(0, 0)];
     assert_eq!(raid_warning(&world, &raids, BOSS), vec!["Monsters are coming for your village!".to_string()]);
-    world.raided = vec![Some((1000, 0)), Some((1000, 0))];
+    world.raided = vec![sent(0, 0), sent(1, 0)];
     assert_eq!(raid_warning(&world, &raids, BOSS), vec!["The Troll is coming for your village!".to_string()]);
-    world.raided = vec![None, Some((1000, 1))];
+    world.raided = vec![sent(1, 1)];
     assert_eq!(raid_warning(&world, &raids, BOSS), vec!["The Troll is raiding the other village.".to_string()]);
     assert_eq!(raid_warning(&world, &raids, None), vec!["Monsters are raiding the other village.".to_string()]);
 }

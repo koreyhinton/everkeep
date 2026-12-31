@@ -9,7 +9,8 @@
 # music-mix.sh (the crossfade between the battle's music and the night's).
 # The HUD's line for it is hud.test.sh's and phone.test.sh's.
 #
-#   night-state.sh  Ticks Greed Units Me -> Darkness Night Upkeep
+#   which-night.sh  Ticks -> Last Next
+#   night-state.sh  Ticks Last Next Greed Units Me -> Darkness Night Upkeep
 #   draw-night.sh   Darkness
 #   music-mix.sh    Mix Night DeltaT
 
@@ -19,6 +20,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../src" || exit 1
 
 v=mn_
 # maps
+export ${v}which_Ticks=ticks
+export ${v}nightstate_Last=${v}which_Last
+export ${v}nightstate_Next=${v}which_Next
 export ${v}nightstate_Ticks=ticks
 export ${v}nightstate_Greed=greed
 export ${v}nightstate_Units=units
@@ -83,8 +87,16 @@ fn seen_as(ticks: u32, greed: [u32; 2], villagers: u32, me: usize) -> Seen {
 // the villagers owned by owner
 fn seen_with(ticks: u32, greed: [u32; 2], villagers: u32, owner: usize, me: usize) -> Seen {
     let units: Vec<Unit> = (0..villagers).map(|id| Unit { id, owner, kind: UnitKind::Villager, ..NEW_PAWN }).collect();
+    ` ./which-night.sh ${v}which_ `
     ` ./night-state.sh ${v}nightstate_ `
     Seen { darkness: ${v}nightstate_Darkness, night: ${v}nightstate_Night, upkeep: ${v}nightstate_Upkeep }
+}
+
+// where a tick is in the nights (which-night.sh): the latest night begun,
+// and the next
+fn which(ticks: u32) -> (Option<(usize, Night)>, (usize, Night)) {
+    ` ./which-night.sh ${v}which_ `
+    (${v}which_Last, ${v}which_Next)
 }
 
 fn seen(ticks: u32, greed: u32, villagers: u32) -> Seen {
@@ -123,8 +135,14 @@ fn the_view_darkens_before_a_night_and_lightens_after() {
     let after = seen(DAWN + NIGHT_FADE_TICKS / 2, 0, 0).darkness;
     assert!((after - 0.5).abs() < 0.01, "halfway out of the fade it's {after}");
     assert_eq!(seen(DAWN + NIGHT_FADE_TICKS, 0, 0).darkness, 0.0, "it stayed dark into the dawn");
-    let last = NIGHTS[NIGHTS.len() - 1].to;
-    assert_eq!(seen(last + NIGHT_FADE_TICKS + 600, 0, 0).darkness, 0.0, "it's dark after the last night");
+    // past the script too: dark through the fourth night, light in its dawn
+    let fourth = NIGHTS[NIGHTS.len() - 1].from + NIGHT_EVERY;
+    assert_eq!(seen(fourth + 60, 0, 0).darkness, 1.0, "the fourth night isn't dark");
+    let before = seen(fourth - NIGHT_FADE_TICKS / 2, 0, 0).darkness;
+    assert!((before - 0.5).abs() < 0.01, "halfway into the fourth night's fade it's {before}");
+    let after = seen(fourth + NIGHT_TICKS + NIGHT_FADE_TICKS / 2, 0, 0).darkness;
+    assert!((after - 0.5).abs() < 0.01, "halfway out of the fourth night's fade it's {after}");
+    assert_eq!(seen(fourth + NIGHT_TICKS + NIGHT_FADE_TICKS, 0, 0).darkness, 0.0, "it stayed dark into the fourth dawn");
 }
 
 #[test]
@@ -171,11 +189,44 @@ fn before_a_night_it_reads_villagers_against_that_nights_lure() {
     assert_eq!(theirs.upkeep.map(|upkeep| upkeep.0), Some(false), "the other player's villagers counted");
 }
 
+// the scripted nights exactly, then one every NIGHT_EVERY after the last,
+// NIGHT_TICKS long, each lure LURE_STEP higher; the latest begun and the
+// next, with their indexes
 #[test]
-fn nothing_after_the_last_night() {
-    let last = NIGHTS[NIGHTS.len() - 1].to;
-    assert!(seen(last, 99, 99).upkeep.is_none());
-    assert!(seen(last - 1, 0, 0).upkeep.is_some());
+fn the_nights_go_on_after_the_script() {
+    assert_eq!(which(0), (None, (0, NIGHTS[0])), "before the first night");
+    assert_eq!(which(NIGHTS[0].from - 1).0, None);
+    for (n, night) in NIGHTS.iter().enumerate() {
+        assert_eq!(which(night.from).0, Some((n, *night)), "night {n}'s first tick");
+        assert_eq!(which(night.to - 1).0, Some((n, *night)), "night {n}'s last tick");
+        // its dawn: still the latest begun, and the next is after it
+        assert_eq!(which(night.to).0, Some((n, *night)), "night {n}'s dawn");
+        assert_eq!(which(night.to).1.0, n + 1);
+    }
+    let last = NIGHTS[NIGHTS.len() - 1];
+    for k in 1..=4u32 {
+        let n = NIGHTS.len() - 1 + k as usize;
+        let expected = Night { from: last.from + k * NIGHT_EVERY, to: last.from + k * NIGHT_EVERY + NIGHT_TICKS, lure: last.lure + k * LURE_STEP };
+        assert_eq!(which(expected.from).0, Some((n, expected)), "night {n}");
+        assert_eq!(which(expected.from - 1).1, (n, expected), "the night before night {n}'s dusk");
+        assert_eq!(which(expected.to - 1).0, Some((n, expected)));
+    }
+    // the rhythm is the script's: 4 minutes of night, then 1 of dawn
+    assert_eq!(NIGHT_TICKS, NIGHTS[0].to - NIGHTS[0].from);
+    assert_eq!(NIGHT_EVERY, NIGHTS[1].from - NIGHTS[0].from);
+}
+
+// there's always a night to count down to, after the script too
+#[test]
+fn the_hud_counts_down_past_the_script() {
+    let last = NIGHTS[NIGHTS.len() - 1];
+    assert_eq!(text(&seen(last.to, 99, 0)), "Lean · night in 1:00");
+    // the fourth night's lure is LURE_STEP higher than the last
+    let lure = last.lure + LURE_STEP;
+    assert_eq!(seen(last.to + 60, 0, lure).upkeep.map(|upkeep| upkeep.0), Some(false));
+    assert_eq!(seen(last.to + 60, 0, lure + 1).upkeep.map(|upkeep| upkeep.0), Some(true));
+    assert_eq!(text(&seen(last.from + NIGHT_EVERY, 0, 0)), "Lean · dawn in 4:00");
+    assert!(seen(last.from + 20 * NIGHT_EVERY + 5, 0, 0).night, "the twenty-third night isn't night");
 }
 
 #[test]

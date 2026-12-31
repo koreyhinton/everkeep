@@ -120,6 +120,7 @@ tests_for() {
         src/separate-units.sh | src/block-enemies.sh) echo units ;;
         src/update-objectives.sh) echo lockstep boss ;;
         src/update-raids.sh) echo raids boss ;;
+        src/which-night.sh) echo nights raids boss ;;
         src/boss-watch.sh | src/draw-boss.sh) echo boss ;;
         src/draw-raid-warning.sh) echo boss rts_flow ;;
         src/night-state.sh | src/draw-night.sh | src/music-mix.sh) echo nights ;;
@@ -159,7 +160,7 @@ for snippet in hud-layout update-hud update-placement update-select update-order
     join-reply draw-menu-buttons draw-code draw-notice update-fights strike outcome end-buttons \
     draw-outcome placing-scroll shoot fly draw-projectiles draw-damage leave-blocked update-raids draw-raid-warning \
     night-state draw-night music-mix update-defeat solo-switch draw-fallen boss-watch draw-boss draw-boss-death \
-    map-buttons key-scroll watch-attacks draw-attack-warning horn-wav; do
+    map-buttons key-scroll watch-attacks draw-attack-warning horn-wav which-night; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
 mutant missing "winters-edge.sh not written" src/maps/winters-edge.sh \
@@ -409,7 +410,7 @@ mutant bug "The Outer Gates' first night waits for greed" src/maps/outer-gates.s
 mutant bug "The Outer Gates has no boss" src/maps/outer-gates.sh \
     's/boss: Some(Boss { lair: 2, kind: UnitKind::Minotaur,.*$/boss: None,/' lockstep
 mutant bug "The Outer Gates is won by clearing it" src/maps/outer-gates.sh \
-    's/objective: Objective::Survive,/objective: Objective::ClearAll,/' lockstep
+    's/objective: Objective::Survive(3),/objective: Objective::ClearAll,/' lockstep
 mutant bug "The Outer Gates' north and south gates are shut" src/maps/outer-gates.sh \
     's/FFFFFFFFFFFFFFFFFFFFFFFFFFF..FFFFF/FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF/' lockstep
 mutant bug "The Outer Gates' west and east walls are open" src/maps/outer-gates.sh \
@@ -545,13 +546,15 @@ mutant bug "clearing a lair needs every lair cleared" src/update-objectives.sh \
 mutant bug "a lair no one fought is cleared" src/update-objectives.sh \
     's/Objective::ClearLair(\${v}lair) => \${v}killed \&\& /Objective::ClearLair(${v}lair) => /'
 mutant bug "surviving is clearing" src/update-objectives.sh \
-    's/Objective::Survive => false,/Objective::Survive => ${v}killed,/'
+    's/Objective::Survive(_) => false,/Objective::Survive(_) => ${v}killed,/'
 mutant bug "no one ever survives" src/update-objectives.sh \
-    's/if \${!objective} == Objective::Survive \&\& \${v}dawned {/if false {/'
+    's/if \${v}outlasted {/if false {/'
 mutant bug "every map is survived" src/update-objectives.sh \
-    's/if \${!objective} == Objective::Survive \&\& \${v}dawned {/if ${v}dawned {/'
+    's/        _ => false,/        _ => true,/'
 mutant bug "surviving is done as the last night falls" src/update-objectives.sh \
     's/\${!ticks} >= night.to/${!ticks} >= night.from/'
+mutant bug "surviving counts a night short" src/update-objectives.sh \
+    's/n + 1 > \${v}nights || (n + 1 == \${v}nights/n + 2 > ${v}nights || (n + 2 == ${v}nights/'
 mutant bug "an out player survives" src/update-objectives.sh \
     's/if \${!out}\[\${v}player\].is_none() {/if true {/'
 mutant bug "the map's boss isn't placed" src/world-reset.sh \
@@ -631,7 +634,7 @@ mutant bug "it's never night for the music" src/night-state.sh \
 mutant bug "Gluttonous at night at the lure" src/night-state.sh \
     's/\${!greed}\[\${!me}\] > \${v}dark.lure/${!greed}[${!me}] >= ${v}dark.lure/'
 mutant bug "Gluttonous by day at the lure" src/night-state.sh \
-    's/\${v}villagers > \${v}dark.lure/${v}villagers >= ${v}dark.lure/'
+    's/\${v}villagers > \${v}coming.lure/${v}villagers >= ${v}coming.lure/'
 mutant bug "at night it reads villagers now, not greed" src/night-state.sh \
     's/let \${v}greedy = \${!greed}\[\${!me}\] > /let ${v}greedy = ${!units}.iter().filter(|unit| unit.owner == ${!me} \&\& unit.kind == UnitKind::Villager).count() as u32 > /'
 mutant bug "at night it reads the other player's greed" src/night-state.sh \
@@ -641,9 +644,13 @@ mutant bug "by day it reads greed" src/night-state.sh \
 mutant bug "by day every player's villagers count" src/night-state.sh \
     's/unit.owner == \${!me} && unit.kind == UnitKind::Villager/unit.kind == UnitKind::Villager/'
 mutant bug "by day it's always the first night's lure" src/night-state.sh \
-    's/let \${v}greedy = \${v}villagers > \${v}dark.lure;/let ${v}greedy = ${v}villagers > NIGHTS[0].lure;/'
-mutant bug "the HUD still shows a state after the last night" src/night-state.sh \
-    's/let mut \${!upkeep}: Option<(bool, String)> = None;/let mut ${!upkeep}: Option<(bool, String)> = Some((false, String::new()));/'
+    's/let \${v}greedy = \${v}villagers > \${v}coming.lure;/let ${v}greedy = ${v}villagers > NIGHTS[0].lure;/'
+mutant bug "past the script the HUD counts to the last scripted night" src/night-state.sh \
+    's/let \${v}coming = \${!next}\.1;/let ${v}coming = NIGHTS[${!next}.0.min(NIGHTS.len() - 1)];/'
+mutant bug "the view doesn't darken before a night" src/night-state.sh \
+    's/\.into_iter()\.chain(\[\${v}coming\])/.into_iter()/'
+mutant bug "the nights past the script aren't dark" src/night-state.sh \
+    's/for \${v}dark in \${!last}\.map(|last| last\.1)/for ${v}dark in ${!last}.filter(|last| last.0 < NIGHTS.len()).map(|last| last.1)/'
 mutant bug "the countdown rounds down" src/night-state.sh \
     's/left.div_ceil(60)/left \/ 60/'
 mutant bug "the night's tint covers the HUD" src/draw-night.sh \
@@ -687,9 +694,9 @@ mutant bug "a raid's size ignores greed" src/update-raids.sh \
 mutant bug "a cleared lair still raids" src/update-raids.sh \
     's/ \&\& unit\.raiding\.is_none());/);/'
 mutant bug "a raid comes every tick" src/update-raids.sh \
-    's/ \&\& \${!raided}\[\${v}i\]\.is_none()//'
+    's/ \&\& !\${v}sent//'
 mutant bug "a raid comes in every night" src/update-raids.sh \
-    's/\${v}raid\.night == \${v}n \&\& //'
+    's/\${v}raid\.night == \${v}row_night \&\& //'
 mutant bug "a tie always picks player 0" src/update-raids.sh \
     's/((\${v}z ^ (\${v}z >> 31)) % 2) as usize/0/'
 mutant bug "a raid goes after the less greedy" src/update-raids.sh \
@@ -701,9 +708,29 @@ mutant bug "raiders come out far from their lair" src/update-raids.sh \
 mutant bug "raiders are all one kind" src/update-raids.sh \
     's/\.get(\${v}k % /.get(0 * ${v}k % /'
 mutant bug "raids come at dawn" src/update-raids.sh \
-    's/ \&\& \${!ticks} < night\.to//'
-mutant bug "the sim's clock doesn't tick" src/update-raids.sh \
-    '/\${!ticks} += 1;/d'
+    's/let \${v}night = \${!last}\.filter(|(_, night)| \${!ticks} < night\.to);/let ${v}night = ${!last};/'
+mutant bug "the last night's raids don't come again" src/update-raids.sh \
+    's/let \${v}row_night = \${v}n\.min(\${v}scripted);/let ${v}row_night = ${v}n;/'
+mutant bug "every night's raids come again" src/update-raids.sh \
+    's/let \${v}due = \${v}raid\.night == \${v}row_night/let ${v}due = (${v}raid.night == ${v}row_night || ${v}n > ${v}scripted)/'
+mutant bug "repeated raids don't grow" src/update-raids.sh \
+    's/\${v}raid\.count + \${v}extra + /${v}raid.count + /'
+mutant bug "repeated greed-only raids always come" src/update-raids.sh \
+    's/let \${v}drawn = \${v}raid\.always ||/let ${v}drawn = ${v}n > ${v}scripted || ${v}raid.always ||/'
+mutant bug "a raid is recorded under its row's night" src/update-raids.sh \
+    's/RaidSent { night: \${v}n,/RaidSent { night: ${v}row_night,/'
+mutant bug "no nights after the script" src/which-night.sh \
+    's/Some(\${v}scripted + ((\${!ticks} - \${v}final_night\.from) \/ NIGHT_EVERY) as usize)/Some(${v}scripted)/'
+mutant bug "the nights past the script come at the wrong rhythm" src/which-night.sh \
+    's/let \${v}from = \${v}final_night\.from + \${v}k \* NIGHT_EVERY;/let ${v}from = ${v}final_night.from + ${v}k * NIGHT_EVERY + 600;/'
+mutant bug "the lure doesn't rise past the script" src/which-night.sh \
+    's/lure: \${v}final_night\.lure + \${v}k \* LURE_STEP/lure: ${v}final_night.lure/'
+mutant bug "the nights past the script last until the next" src/which-night.sh \
+    's/to: \${v}from + NIGHT_TICKS,/to: ${v}from + NIGHT_EVERY,/'
+mutant bug "the next night is the latest begun" src/which-night.sh \
+    's/let \${v}coming = \${v}begun\.map_or(0, |n| n + 1);/let ${v}coming = ${v}begun.unwrap_or(0);/'
+mutant bug "a scripted night is taken for the one before" src/which-night.sh \
+    's/NIGHTS\.iter()\.rposition(|night| \${!ticks} >= night\.from)/NIGHTS.iter().position(|night| ${!ticks} >= night.from)/'
 mutant bug "a raider has a leash" src/update-fights.sh \
     's/let \${v}leashed = \${v}monster \&\& !\${v}raider \&\& /let ${v}leashed = ${v}monster \&\& /'
 mutant bug "a raider waits to be bothered" src/update-fights.sh \
@@ -733,13 +760,13 @@ mutant bug "a raider doesn't march" src/update-fights.sh \
 mutant bug "every raid's warning is for you" src/draw-raid-warning.sh \
     's/match (\${v}boss, \*\${v}target == \${!me}) {/match (${v}boss, true) {/'
 mutant bug "a raid's warning never ends" src/draw-raid-warning.sh \
-    's/\.filter(|(_, tick, _)| \${!ticks}\.saturating_sub(\*tick) < RAID_WARNING_TICKS)/.filter(|_| true)/'
+    's/\.filter(|sent| \${!ticks}\.saturating_sub(sent\.tick) < RAID_WARNING_TICKS)/.filter(|_| true)/'
 mutant bug "the minimap's raid ring never ends" src/draw-minimap.sh \
-    's/if \${!ticks}\.saturating_sub(\*\${v}tick) < RAID_WARNING_TICKS {/if true {/'
+    's/if \${!ticks}\.saturating_sub(\${v}sent\.tick) < RAID_WARNING_TICKS {/if true {/'
 mutant bug "the raid ring is drawn at the minimap's corner" src/draw-minimap.sh \
     's/\${v}map\.x + \${v}lair\.pos\.x \* \${v}scale,/${v}map.x,/'
 mutant bug "raids aren't in the checksum" src/world-checksum.sh \
-    '/\${v}words\.extend(\[\${v}raid\.map_or/d'
+    '/\${v}words\.extend(\[\${v}raid\.night as u32/d'
 mutant bug "raiders aren't in the checksum" src/world-checksum.sh \
     '/\${v}unit\.raiding\.map_or/d'
 mutant bug "the sim's age isn't in the checksum" src/world-checksum.sh \

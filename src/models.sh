@@ -94,20 +94,24 @@ cat << 'EOF'
 
     // how a map's final objective is done, for both players: every monster
     // dead, every monster of one lair dead (its raiders too), or each player
-    // still in (not out) once the last of NIGHTS is over. (Winter's Edge
-    // clears all; the others are for maps to come, and the tests'.)
+    // still in (not out) once this many nights are over (which-night.sh's
+    // schedule, so past the scripted NIGHTS too). (Winter's Edge clears
+    // all, The Outer Gates survives 3; ClearLair is for maps to come, and
+    // the tests'.)
     #[derive(Clone, Copy, Debug, PartialEq)]
     #[allow(dead_code)]
     enum Objective {
         ClearAll,
         ClearLair(usize),
-        Survive,
+        Survive(usize),
     }
 
     // a raid: new monsters from a lair, after the greedier player, if one
     // goes over the night's lure (update-raids.sh). night is an index into
     // NIGHTS, lair one into the map's lairs, and count its size before the
-    // greed bonus (a monster more per RAID_GREED villagers over the lure)
+    // greed bonus (a monster more per RAID_GREED villagers over the lure).
+    // The rows of the last of NIGHTS come again every night after it, each
+    // one bigger than the time before.
     #[derive(Clone, Copy, Debug, PartialEq)]
     struct Raid {
         night: usize,
@@ -117,6 +121,17 @@ cat << 'EOF'
         // it comes at its night's start whatever the greed (a map whose
         // objective is to survive needs raids a lean player can't avoid)
         always: bool,
+    }
+
+    // a raid that's come (World::raided): its night (counted from the first,
+    // past NIGHTS too), its row in the map's raids, the tick it came and its
+    // target
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    struct RaidSent {
+        night: usize,
+        row: usize,
+        tick: u32,
+        target: usize,
     }
 
     // a night, when raids can come: its first tick and the tick it ends
@@ -131,14 +146,20 @@ cat << 'EOF'
 
     // ticks in a minute of play
     const MINUTE_TICKS: u32 = 3600;
-    // the standard nights, the same on every map of this size (placeholder
-    // numbers, to tune in play): 6-10, 11-15 and 16-20 minutes, with a
-    // dawn of a minute between each two
+    // the scripted nights, the same on every map of this size: 7-11, 12-16
+    // and 17-21 minutes, with a dawn of a minute between each two (the
+    // first at 7, so a lean player who builds a town's defenses can also
+    // train its first warrior by then). Then the
+    // nights go on (which-night.sh): one every NIGHT_EVERY after the last,
+    // NIGHT_TICKS long, its lure LURE_STEP higher than the one before.
     const NIGHTS: [Night; 3] = [
-        Night { from: 6 * MINUTE_TICKS, to: 10 * MINUTE_TICKS, lure: 8 },
-        Night { from: 11 * MINUTE_TICKS, to: 15 * MINUTE_TICKS, lure: 12 },
-        Night { from: 16 * MINUTE_TICKS, to: 20 * MINUTE_TICKS, lure: 16 },
+        Night { from: 7 * MINUTE_TICKS, to: 11 * MINUTE_TICKS, lure: 8 },
+        Night { from: 12 * MINUTE_TICKS, to: 16 * MINUTE_TICKS, lure: 12 },
+        Night { from: 17 * MINUTE_TICKS, to: 21 * MINUTE_TICKS, lure: 16 },
     ];
+    const NIGHT_EVERY: u32 = 5 * MINUTE_TICKS;
+    const NIGHT_TICKS: u32 = NIGHTS[0].to - NIGHTS[0].from;
+    const LURE_STEP: u32 = 4;
     // a raid gets one more monster for every this many villagers its target
     // is over the lure (rounded down): enough to punish greed, not so many
     // that a village with no army yet is wiped out
@@ -1218,12 +1239,12 @@ cat << 'EOF'
         rng: u64,                 // the sim's random numbers (RNG_GAMMA), from the seed
         start: [Vec2; 2],         // per player: where their pawn started (the rival builds around it)
         monsters_killed: [u32; 2], // per player: the monsters their warriors and archers have killed
-        // the raids (update-raids.sh): the sim's age, each player's most
-        // villagers this night, and for each of the map's raids the tick it
-        // came and its target (None until then)
+        // the raids (update-raids.sh): the sim's age (counted up a tick at a
+        // time just before which-night.sh), each player's most villagers
+        // this night, and each raid that's come, in order
         ticks: u32,
         greed: [u32; 2],
-        raided: Vec<Option<(u32, usize)>>,
+        raided: Vec<RaidSent>,
         // defeat (update-defeat.sh): per player, the tick they went out
         // (None while they play on), and whether they've had a finished hall
         out: [Option<u32>; 2],

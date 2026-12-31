@@ -12,10 +12,8 @@ cat << EOF
     // whether its row in the map's Raids brings the map's Boss (named)
     let ${v}fresh: Vec<(usize, usize)> = ${!raided}
         .iter()
-        .enumerate()
-        .filter_map(|(i, raid)| raid.map(|(tick, target)| (i, tick, target)))
-        .filter(|(_, tick, _)| ${!ticks}.saturating_sub(*tick) < RAID_WARNING_TICKS)
-        .map(|(i, _, target)| (i, target))
+        .filter(|sent| ${!ticks}.saturating_sub(sent.tick) < RAID_WARNING_TICKS)
+        .map(|sent| (sent.row, sent.target))
         .collect();
     if let Some((${v}i, ${v}target)) = ${v}fresh.last() {
         let ${v}boss = ${!boss}.filter(|_| ${!raids}.get(*${v}i).is_some_and(|raid| raid.boss));

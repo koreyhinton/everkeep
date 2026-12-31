@@ -139,7 +139,11 @@ export ${v}defeat_Buildings=world.buildings
 export ${v}defeat_Out=world.out
 export ${v}defeat_HadHall=world.had_hall
 export ${v}defeat_Ticks=world.ticks
+export ${v}simnight_Ticks=world.ticks
+export ${v}simnight_Next=_sim_next_night
 export ${v}raids_Units=world.units
+export ${v}raids_Last=${v}simnight_Last
+export ${v}obj_Last=${v}simnight_Last
 export ${v}raids_Raids=map.raids
 export ${v}raids_Lairs=map.lairs
 export ${v}raids_Ticks=world.ticks
@@ -358,6 +362,9 @@ export ${v}drawhud_Moving=world.moving
 export ${v}drawhud_Attacking=world.attacking
 export ${v}drawhud_Me=world.me
 export ${v}drawhud_Upkeep=${v}nightstate_Upkeep
+export ${v}looknight_Ticks=world.ticks
+export ${v}nightstate_Last=${v}looknight_Last
+export ${v}nightstate_Next=${v}looknight_Next
 export ${v}nightstate_Ticks=world.ticks
 export ${v}nightstate_Greed=world.greed
 export ${v}nightstate_Units=world.units
@@ -929,6 +936,9 @@ cat << EOF
                         ` ./strike.sh ${v}strike_ `
                         ` ./update-buildings.sh ${v}bld_ `
                         ` ./update-defeat.sh ${v}defeat_ `
+                        // the sim's clock, and where it is in the nights
+                        world.ticks += 1;
+                        ` ./which-night.sh ${v}simnight_ `
                         ` ./update-raids.sh ${v}raids_ `
                         ` ./update-objectives.sh ${v}obj_ `
                         tick += 1;
@@ -1046,6 +1056,7 @@ cat << EOF
             // Local: how the night looks and what the HUD says about it,
             // from sim state (the darkness, whether it's night, and this
             // player's Lean or Gluttonous with its countdown)
+            ` ./which-night.sh ${v}looknight_ `
             ` ./night-state.sh ${v}nightstate_ `
 
             // Local: the story's music on the menus and under the king's

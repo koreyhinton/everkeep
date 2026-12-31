@@ -423,6 +423,8 @@ cat << 'EOF'
     // the HUD is a strip along the bottom of the screen; the minimap sits in
     // its bottom-left
     const HUD_H: f32 = 120.0;
+    // the height of a HUD button's progress bar (draw-hud.sh)
+    const HUD_BAR_H: f32 = 5.0;
     // the HUD's text (gold, what's selected) starts right of the minimap, and
     // keeps at least HUD_TEXT_W of room left of the buttons
     const HUD_TEXT_LEFT: f32 = 8.0 + (HUD_H - 16.0) * WORLD_W / WORLD_H + 20.0;
@@ -1041,6 +1043,9 @@ cat << 'EOF'
         label: &'static str,
         action: HudAction,
         enabled: bool, // greyed out (and clicks do nothing) when false
+        // how far a greyed-out button has come to being ready (0 to 1),
+        // drawn as a bar along its bottom; None when it isn't on its way
+        progress: Option<f32>,
     }
 
     struct Unit {

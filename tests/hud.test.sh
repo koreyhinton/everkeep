@@ -675,4 +675,196 @@ fn the_hud_shows_the_nights_state_by_the_gold() {
     let draws = shown(None);
     assert!(!draws.iter().any(|draw| draw.text.contains(" in ")), "a night's state was shown after the last night");
 }
+
+// the progress bar along the bottom of the button with this label: how far
+// it's filled (0 to 1), or None with no bar
+fn bar(draws: &[Draw], label: &str) -> Option<f32> {
+    let at = button(draws, label);
+    let rect = draws
+        .iter()
+        .find(|draw| draw.kind == "rect" && draw.rect.contains(vec2(at.0, at.1)) && draw.rect.w < SCREEN_W)
+        .unwrap_or_else(|| panic!("no button rect under {label:?}"))
+        .rect;
+    let track = draws.iter().find(|draw| {
+        draw.kind == "rect"
+            && draw.color == Color::from_rgba(45, 45, 45, 255)
+            && draw.rect.x == rect.x
+            && draw.rect.w == rect.w
+            && draw.rect.y > rect.y
+            && (draw.rect.y + draw.rect.h - (rect.y + rect.h)).abs() < 0.01
+    })?;
+    let fill = draws.iter().find(|draw| {
+        draw.kind == "rect" && draw.color == Color::from_rgba(70, 145, 155, 255) && draw.rect.x == rect.x && draw.rect.y == track.rect.y && draw.rect.h == track.rect.h
+    })?;
+    Some(fill.rect.w / rect.w)
+}
+
+fn near(got: Option<f32>, want: f32) -> bool {
+    got.is_some_and(|got| (got - want).abs() < 0.01)
+}
+
+// short of gold, a button's bar fills steadily until the tribute that
+// reaches its cost comes in: the villagers pay in rounds, each at its own
+// turn, and the bar is the share gone of the time the whole cost takes at
+// their income. With no villager paying (none, or its house gone) the gold
+// never comes, and an enabled button has no bar
+#[test]
+fn a_button_short_of_gold_fills_until_the_tribute_comes() {
+    let mut world = new_world();
+    world.buildings.push(my_hall(1));
+    world.gold[0] = PAWN_COST / 2;
+    assert_eq!(bar(&look(&mut world), "Train Pawn"), None, "a bar with no income");
+
+    let mut house = my_house(2);
+    house.selected = false;
+    world.buildings.push(house);
+    let mut paid = villager(3, 2);
+    paid.tribute = TRIBUTE_TURNS / 2;
+    world.units.push(paid);
+    // 25 gold short: three tributes, the last two rounds after the first
+    let whole = PAWN_COST as f32 / TRIBUTE as f32 * TRIBUTE_TURNS as f32;
+    let want = 1.0 - (TRIBUTE_TURNS / 2 + 2 * TRIBUTE_TURNS) as f32 / whole;
+    let got = bar(&look(&mut world), "Train Pawn");
+    assert!(near(got, want), "25 gold short the bar is at {got:?}, not {want}");
+
+    // a coin short with the tribute due next turn: all but full
+    world.gold[0] = PAWN_COST - 1;
+    world.units[1].tribute = 1;
+    let want = 1.0 - 1.0 / whole;
+    let got = bar(&look(&mut world), "Train Pawn");
+    assert!(near(got, want), "a turn from the gold the bar is at {got:?}, not {want}");
+
+    world.units[1].home = Some(99);
+    assert_eq!(bar(&look(&mut world), "Train Pawn"), None, "a homeless villager's tribute counted as income");
+    world.units[1].home = Some(2);
+
+    world.gold[0] = START_GOLD;
+    assert_eq!(bar(&look(&mut world), "Train Pawn"), None, "an enabled button has a bar");
+}
+
+// the bar isn't full until the gold is in: villagers each a quarter of the
+// way to their tribute don't add up to it, since none pays for 3/4 of a
+// round; and they pay soonest first, whatever order they're in
+#[test]
+fn the_gold_bar_waits_for_the_tribute_that_reaches_the_cost() {
+    let mut world = new_world();
+    world.buildings.push(my_hall(1));
+    let mut house = my_house(2);
+    house.selected = false;
+    world.buildings.push(house);
+    for i in 0..4 {
+        let mut paying = villager(10 + i, 2);
+        paying.tribute = TRIBUTE_TURNS * 3 / 4;
+        world.units.push(paying);
+    }
+    world.gold[0] = PAWN_COST - TRIBUTE;
+    let whole = PAWN_COST as f32 / (4.0 * TRIBUTE as f32) * TRIBUTE_TURNS as f32;
+    let want = 1.0 - (TRIBUTE_TURNS * 3 / 4) as f32 / whole;
+    let got = bar(&look(&mut world), "Train Pawn");
+    assert!(near(got, want), "a tribute 3/4 of a round away shows {got:?}, not {want}");
+
+    // the one due soonest pays first, wherever it is in the list
+    world.units[4].tribute = 1;
+    let want = 1.0 - 1.0 / whole;
+    let got = bar(&look(&mut world), "Train Pawn");
+    assert!(near(got, want), "with a tribute due next turn the bar is at {got:?}, not {want}");
+}
+
+// with the gold, a busy building's button fills as it trains or upgrades
+#[test]
+fn a_busy_buildings_button_fills_as_it_trains() {
+    let mut world = new_world();
+    world.buildings.push(my_hall(1));
+    world.buildings[0].training = PAWN_TRAIN_TICKS / 4;
+    let got = bar(&look(&mut world), "Train Pawn");
+    assert!(near(got, 0.75), "a pawn three quarters trained shows {got:?}");
+
+    world.buildings[0].training = 0;
+    world.buildings[0].upgrading = HALL_2_TICKS / 4;
+    let got = bar(&look(&mut world), "Train Pawn");
+    assert!(near(got, 0.75), "an upgrade three quarters done shows {got:?}");
+}
+
+// waiting on both, the bar is the slower one's
+#[test]
+fn the_bar_follows_the_slowest_wait() {
+    let mut world = new_world();
+    world.buildings.push(my_hall(1));
+    let mut house = my_house(2);
+    house.selected = false;
+    world.buildings.push(house);
+    let mut paid = villager(3, 2);
+    paid.tribute = TRIBUTE_TURNS;
+    world.units.push(paid);
+
+    // a tenth of the gold, coming slowly (the fifth tribute, half a round
+    // in: a tenth of the whole cost's time gone), and a pawn nearly trained
+    world.gold[0] = PAWN_COST / 10;
+    world.units[1].tribute = TRIBUTE_TURNS / 2;
+    world.buildings[0].training = PAWN_TRAIN_TICKS / 10;
+    let got = bar(&look(&mut world), "Train Pawn");
+    assert!(near(got, 0.1), "the slow gold's bar is at {got:?}");
+
+    // a coin short, and a long upgrade half done
+    world.gold[0] = PAWN_COST - 1;
+    world.buildings[0].training = 0;
+    world.buildings[0].upgrading = HALL_2_TICKS / 2;
+    let got = bar(&look(&mut world), "Train Pawn");
+    assert!(near(got, 0.5), "the long upgrade's bar is at {got:?}");
+}
+
+// a Build button fills as the building it needs goes up; with none started,
+// or while placing, it has no bar
+#[test]
+fn a_build_button_fills_as_what_it_needs_goes_up() {
+    let mut world = new_world();
+    world.units[0].selected = true;
+    assert_eq!(bar(&look(&mut world), "Build Village House"), None, "a bar with no hall started");
+
+    let mut hall = my_hall(1);
+    hall.selected = false;
+    hall.built = HALL_BUILD_TICKS / 4;
+    world.buildings.push(hall);
+    let got = bar(&look(&mut world), "Build Village House");
+    assert!(near(got, 0.25), "a house waiting on a hall a quarter up shows {got:?}");
+
+    world.placing = Some(BuildingKind::MainHall);
+    assert_eq!(bar(&look(&mut world), "Build Village House"), None, "a bar while placing");
+}
+
+// an upgrade fills as the level it needs is upgraded; with that upgrade not
+// started it has no bar
+#[test]
+fn an_upgrade_fills_as_the_level_it_needs_comes() {
+    let mut world = new_world();
+    let mut tower = Building { id: 1, owner: 0, kind: BuildingKind::Tower, pos: vec2(600.0, 300.0), hitbox: BUILDING_INFO[BuildingKind::Tower as usize].hitbox, ..NEW_BUILDING };
+    tower.built = BUILDING_INFO[BuildingKind::Tower as usize].build_ticks;
+    tower.selected = true;
+    world.buildings.push(tower);
+    let mut fieldhouse = Building { id: 2, owner: 0, kind: BuildingKind::Fieldhouse, pos: vec2(900.0, 300.0), hitbox: BUILDING_INFO[BuildingKind::Fieldhouse as usize].hitbox, ..NEW_BUILDING };
+    fieldhouse.built = BUILDING_INFO[BuildingKind::Fieldhouse as usize].build_ticks;
+    world.buildings.push(fieldhouse);
+    assert_eq!(bar(&look(&mut world), "Man Tower"), None, "a bar with the fieldhouse's upgrade not started");
+
+    world.buildings[1].upgrading = FIELDHOUSE_UPGRADE_TICKS / 2;
+    let got = bar(&look(&mut world), "Man Tower");
+    assert!(near(got, 0.5), "a tower waiting on a fieldhouse half upgraded shows {got:?}");
+}
+
+// a full house, or one coming down, has no room coming: no bar
+#[test]
+fn a_full_or_sold_house_has_no_bar() {
+    let mut world = new_world();
+    world.buildings.push(my_house(1));
+    for i in 0..HOUSE_VILLAGERS as u32 {
+        world.units.push(villager(10 + i, 1));
+    }
+    world.gold[0] = 0;
+    assert_eq!(bar(&look(&mut world), "Buy Villager"), None, "a full house has a bar");
+
+    world.units.truncate(2);
+    assert!(bar(&look(&mut world), "Buy Villager").is_some(), "a house with room, short of gold, has no bar");
+    world.buildings[0].selling = 1;
+    assert_eq!(bar(&look(&mut world), "Buy Villager"), None, "a house coming down has a bar");
+}
 EOF

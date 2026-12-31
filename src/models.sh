@@ -145,6 +145,15 @@ cat << 'EOF'
     const RAID_GREED: u32 = 3;
     // how long a raid's warning shows (draw-raid-warning.sh, draw-minimap.sh)
     const RAID_WARNING_TICKS: u32 = 5 * 60;
+    // being attacked (watch-attacks.sh, local): a hit on one of this
+    // player's buildings or units pings the minimap there for
+    // ATTACK_PING_TICKS after its last hit (hits within ATTACK_MERGE px share
+    // a ping), and an attack after ATTACK_QUIET_TICKS without one sounds the
+    // horn and shows a banner for ATTACK_BANNER_TICKS
+    const ATTACK_PING_TICKS: u32 = 5 * 60;
+    const ATTACK_MERGE: f32 = 200.0;
+    const ATTACK_QUIET_TICKS: u32 = 20 * 60;
+    const ATTACK_BANNER_TICKS: u32 = 4 * 60;
     // how long the banner says the other village has fallen
     // (draw-fallen.sh)
     const FALLEN_BANNER_TICKS: u32 = 6 * 60;
@@ -409,6 +418,9 @@ cat << 'EOF'
     // can be brought up to place on (placing-scroll.sh)
     const PLACING_EDGE: f32 = 24.0;
     const PLACING_SCROLL: f32 = 600.0;
+    // an arrow key or W, A, S or D held pans the view this many px a second
+    // that way (key-scroll.sh)
+    const KEY_SCROLL: f32 = 600.0;
 
     // a unit sees this far from its feet, and a hall from its footprint
     const SIGHT_RANGE: f32 = 300.0;
@@ -1221,6 +1233,15 @@ cat << 'EOF'
         stats_open: bool,         // local: the stats panel is showing
         outcome_seen: bool,       // local: the end screen has shown (Continue plays on without it)
         following: bool,          // local: the view is centering the selected units walking (update-scroll.sh)
+        panning: bool,            // local: a key is panning the view this frame (key-scroll.sh), so it follows no one
+        // local, this player being attacked (watch-attacks.sh): each of its
+        // buildings' and units' wounds as last seen (id, wounds), the
+        // minimap's pings (where, and the tick of its last hit), the tick of
+        // the last hit, and the tick the alarm (banner and horn) last went off
+        seen_wounds: Vec<(u32, u32)>,
+        attacks: Vec<(Vec2, u32)>,
+        attack_last: Option<u32>,
+        attack_alarm: Option<u32>,
         // local, the map's boss as this player has seen it (boss-watch.sh):
         // the tick it was first seen awake (for its banner), whether its big
         // bar shows (awake and in sight), where it stood (and its facing and
@@ -1271,6 +1292,11 @@ cat << 'EOF'
         stats_open: false,
         outcome_seen: false,
         following: false,
+        panning: false,
+        seen_wounds: Vec::new(),
+        attacks: Vec::new(),
+        attack_last: None,
+        attack_alarm: None,
         boss_woke: None,
         boss_shown: false,
         boss_last: None,

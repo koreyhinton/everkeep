@@ -64,7 +64,7 @@
 #                        their village falls.
 #   update-raids.sh      Units Raids Lairs Ticks Greed Raided Rng NextId
 #                        Grid: the night's raids, a tick (frame) at a time.
-#   update-scroll.sh     Units View Me DeltaT Following ViewSize ViewAim ViewShown: scrolls the view (the world position
+#   update-scroll.sh     Units View Me DeltaT Following ViewSize ViewAim ViewShown Panning: scrolls the view (the world position
 #                        of the screen's top-left) to follow selected units
 #                        walking on screen.
 #   find-path.sh, apply-path.sh: the paths for units given new orders, as
@@ -149,6 +149,9 @@ export ${v}place_Outbox=world.outbox
 export ${v}place_View=world.view
 export ${v}place_PlacingOk=world.placing_ok
 export ${v}placescroll_Placing=world.placing
+export ${v}keyscroll_View=world.view
+export ${v}keyscroll_DeltaT=t
+export ${v}keyscroll_Panning=world.panning
 export ${v}placescroll_View=world.view
 export ${v}placescroll_DeltaT=t
 export ${v}place_Units=world.units
@@ -254,6 +257,7 @@ export ${v}scroll_Following=world.following
 export ${v}scroll_ViewSize=world.view_size
 export ${v}scroll_ViewAim=world.view_aim
 export ${v}scroll_ViewShown=world.view_shown
+export ${v}scroll_Panning=world.panning
 export ${v}world_Units=world.units
 export ${v}world_Buildings=world.buildings
 export ${v}world_View=world.view
@@ -296,6 +300,16 @@ export ${v}minimap_Raids=DEFAULT_MAP.raids
 export ${v}minimap_Lairs=DEFAULT_MAP.lairs
 export ${v}minimap_Raided=world.raided
 export ${v}minimap_Ticks=world.ticks
+export ${v}minimap_Attacks=world.attacks
+export ${v}attacks_Units=world.units
+export ${v}attacks_Buildings=world.buildings
+export ${v}attacks_Me=world.me
+export ${v}attacks_Ticks=world.ticks
+export ${v}attacks_SeenWounds=world.seen_wounds
+export ${v}attacks_Attacks=world.attacks
+export ${v}attacks_AttackLast=world.attack_last
+export ${v}attacks_AttackAlarm=world.attack_alarm
+export ${v}attacks_Horn=attack_horn
 export ${v}raidwarn_Raided=world.raided
 export ${v}raidwarn_Ticks=world.ticks
 export ${v}raidwarn_Me=world.me
@@ -436,9 +450,22 @@ fn is_mouse_button_released(button: MouseButton) -> bool {
     }
 }
 
-// no keys: A (Attack) is hud.test.sh's
+// no key presses: Q (Attack) is hud.test.sh's
 fn is_key_pressed(_key: KeyCode) -> bool {
     false
+}
+
+thread_local! {
+    // the keys held down (none, unless a test holds some)
+    static KEYS: RefCell<Vec<KeyCode>> = const { RefCell::new(Vec::new()) };
+}
+
+fn is_key_down(key: KeyCode) -> bool {
+    KEYS.with(|keys| keys.borrow().contains(&key))
+}
+
+fn hold_keys(keys: &[KeyCode]) {
+    KEYS.with(|held| *held.borrow_mut() = keys.to_vec());
 }
 
 thread_local! {
@@ -658,6 +685,7 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
         }
         ` ./update-placement.sh ${v}place_ `
         ` ./placing-scroll.sh ${v}placescroll_ `
+        ` ./key-scroll.sh ${v}keyscroll_ `
         let was_moving = world.moving || world.attacking;
         ` ./update-orders.sh ${v}orders_ `
         if !was_moving {
@@ -704,6 +732,10 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     // as main.sh: this player's fog, after the sim, before the draw
     let mut light: Vec<f32> = vec![];
     ` ./update-fog.sh ${v}fog_ `
+    // as main.sh: this player being hit, for the minimap's pings
+    let mut attack_horn: bool;
+    ` ./watch-attacks.sh ${v}attacks_ `
+    let _ = attack_horn;
     // as main.sh: the stats, while the panel is open
     let mut stats = [Stats::default(); 2];
     if world.stats_open {
@@ -2272,5 +2304,62 @@ fn placing_at_the_bottom_edge_scrolls_the_view_down() {
     play(&mut world, left_click((on_screen.x, on_screen.y)));
     assert!(world.placing.is_none(), "the click on the scrolled-up spot didn't place");
     assert!(world.buildings.iter().any(|building| (building.pos - goal).length() < 1.0), "the hall isn't where the HUD was: {:?}", world.buildings.iter().map(|b| b.pos).collect::<Vec<_>>());
+}
+// a spot under the HUD comes up with the keys too: placing, with the mouse
+// kept on the map, Down (or S) pans the view down until the spot is above
+// the HUD, then a click places it there
+#[test]
+fn placing_under_the_hud_with_the_keys() {
+    let hud_top = SCREEN_H - HUD_H;
+    let mouse = (SCREEN_W / 2.0, hud_top - 100.0);
+    for key in [KeyCode::Down, KeyCode::S] {
+        let mut world = World::new();
+        world.units[0].selected = true;
+        world.placing = Some(BuildingKind::MainHall);
+        let goal = vec2(mouse.0, SCREEN_H - 20.0);
+        let mut frames = 0;
+        hold_keys(&[key]);
+        while goal.y - world.view.y > mouse.1 && frames < 120 {
+            frame(&mut world, hover(mouse));
+            frames += 1;
+        }
+        hold_keys(&[]);
+        let on_screen = goal - world.view;
+        assert!(on_screen.y <= mouse.1, "{key:?} didn't bring the spot under the HUD up ({on_screen:?})");
+        assert!(world.placing.is_some(), "panning ended placing");
+        // the spot is under the mouse, give or take a frame's pan
+        play(&mut world, left_click((on_screen.x, on_screen.y)));
+        assert!(world.placing.is_none(), "the click on the panned-up spot didn't place");
+        assert!(
+            world.buildings.iter().any(|building| (building.pos - goal).length() < 1.0),
+            "{key:?}: the hall isn't where the HUD was: {:?}",
+            world.buildings.iter().map(|building| building.pos).collect::<Vec<_>>()
+        );
+    }
+}
+// a hit on one of this player's buildings pings the minimap where it
+// stands: a red dot there (watch-attacks.sh, drawn by draw-minimap.sh),
+// until ATTACK_PING_TICKS after the hit
+#[test]
+fn a_hit_building_pings_the_minimap() {
+    let mut world = World::new();
+    let at = vec2(1500.0, 1200.0);
+    let hitbox = BUILDING_INFO[BuildingKind::House as usize].hitbox;
+    world.buildings.push(Building { id: 50, owner: 0, kind: BuildingKind::House, pos: at, hitbox, built: HOUSE_BUILD_TICKS, ..NEW_BUILDING });
+    let minimap = minimap_rect(&mut world);
+    let red_dot = |draws: &[Draw]| {
+        let spot = on_minimap(minimap, at);
+        in_phase(draws, "minimap").into_iter().any(|draw| {
+            draw.kind == "circle" && draw.color.r > 0.9 && draw.color.g < 0.2 && draw.rect.center().distance(vec2(spot.0, spot.1)) < 2.0
+        })
+    };
+    let draws = frame(&mut world, hover((SCREEN_W / 2.0, SCREEN_H / 2.0)));
+    assert!(!red_dot(&draws), "the minimap pinged before any hit");
+    world.buildings.iter_mut().find(|building| building.id == 50).unwrap().wounds += 20;
+    let draws = frame(&mut world, hover((SCREEN_W / 2.0, SCREEN_H / 2.0)));
+    assert!(red_dot(&draws), "the hit house didn't ping the minimap");
+    world.ticks += ATTACK_PING_TICKS;
+    let draws = frame(&mut world, hover((SCREEN_W / 2.0, SCREEN_H / 2.0)));
+    assert!(!red_dot(&draws), "the ping outlasted ATTACK_PING_TICKS");
 }
 EOF

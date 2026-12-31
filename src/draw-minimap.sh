@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units Buildings View Minimap Tiles Me Light FogTexture Entrances Raids Lairs Raided Ticks
+. ${NSMAP}/bind ${v} Units Buildings View Minimap Tiles Me Light FogTexture Entrances Raids Lairs Raided Ticks Attacks
 
 cat << EOF
 
@@ -93,6 +93,14 @@ cat << EOF
                 );
             }
         }
+    }
+    // where this player is being attacked (watch-attacks.sh's pings): a red
+    // dot with a ring pulsing out from it, faster than a lair's
+    for (${v}at, _) in ${!attacks}.iter() {
+        let ${v}pulse = (${!ticks} % 20) as f32 / 20.0;
+        let ${v}spot = vec2(${v}map.x + ${v}at.x * ${v}scale, ${v}map.y + ${v}at.y * ${v}scale);
+        draw_circle(${v}spot.x, ${v}spot.y, 2.5, Color::from_rgba(255, 30, 30, 255));
+        draw_circle_lines(${v}spot.x, ${v}spot.y, 3.0 + 8.0 * ${v}pulse, 2.0, Color::from_rgba(255, 30, 30, (255.0 * (1.0 - ${v}pulse)) as u8));
     }
     // the view's outline, on whole pixels: draw_rectangle_lines draws each
     // side thickness / 2 inside the rect, so a thinner or fractional side can

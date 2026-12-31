@@ -39,13 +39,13 @@ jobs:
       run: ./test.sh
 
   # each mutant breaks or removes one piece of the game; a test must fail on
-  # it. Each shard runs every 4th mutant.
+  # it. Each shard runs every 8th mutant.
   mutants:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
     - name: checkout everkeep using actions/checkout@v4
       uses: actions/checkout@v4
@@ -65,6 +65,6 @@ jobs:
         workspaces: everkeep
         shared-key: everkeep
         save-if: false
-    - name: run mutation tests, shard ${{ matrix.shard }} of 4
+    - name: run mutation tests, shard ${{ matrix.shard }} of 8
       working-directory: ./everkeep
-      run: ./tests/mutate.sh --shard ${{ matrix.shard }}/4
+      run: ./tests/mutate.sh --shard ${{ matrix.shard }}/8

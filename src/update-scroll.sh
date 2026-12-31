@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units View Me DeltaT Following ViewSize ViewAim ViewShown
+. ${NSMAP}/bind ${v} Units View Me DeltaT Following ViewSize ViewAim ViewShown Panning
 
 cat << EOF
 
@@ -18,7 +18,8 @@ cat << EOF
     // walk their rounds on their own (and can't be selected), so following
     // them would pull the view about while the player waits. Units off
     // screen aren't followed, so looking elsewhere (with the minimap)
-    // doesn't snap back to them.
+    // doesn't snap back to them. While a key pans the view (Panning, from
+    // key-scroll.sh) it follows no one.
     //
     // A resized window (in or out of full screen) keeps the middle of the
     // map area on the same spot of the world. The view works from ViewAim,
@@ -62,7 +63,7 @@ cat << EOF
     if ${v}in_band {
         ${!following} = true;
     }
-    if ${v}followed.is_empty() {
+    if ${v}followed.is_empty() || ${!panning} {
         ${!following} = false;
     }
     if ${!following} {

@@ -86,8 +86,9 @@ cat << EOF
         }
     }
 
-    // the buttons, from hud-buttons.sh; greyed out when disabled. A label
-    // fits its button's width and height.
+    // the buttons, from hud-buttons.sh; greyed out when disabled, with a
+    // progress bar along the bottom of one on its way. A label fits its
+    // button's width and height.
     for ${v}button in ${!hud_buttons}.iter() {
         let ${v}rect = ${v}button.rect;
         let ${v}color = if ${v}button.enabled {
@@ -96,6 +97,13 @@ cat << EOF
             Color::from_rgba(90, 90, 90, 255)
         };
         draw_rectangle(${v}rect.x, ${v}rect.y, ${v}rect.w, ${v}rect.h, ${v}color);
+        // how far it's come, along its bottom in the enabled color
+        if let Some(${v}progress) = ${v}button.progress {
+            let ${v}bar_h = HUD_BAR_H.min(${v}rect.h / 4.0);
+            let ${v}bar_y = ${v}rect.y + ${v}rect.h - ${v}bar_h;
+            draw_rectangle(${v}rect.x, ${v}bar_y, ${v}rect.w, ${v}bar_h, Color::from_rgba(45, 45, 45, 255));
+            draw_rectangle(${v}rect.x, ${v}bar_y, ${v}rect.w * ${v}progress.clamp(0.0, 1.0), ${v}bar_h, Color::from_rgba(70, 145, 155, 255));
+        }
         let ${v}label_size = (26.0 * (${v}rect.w - 12.0) / measure_text(${v}button.label, None, 26, 1.0).width).min(26.0).min(${v}rect.h - 8.0);
         let ${v}dims = measure_text(${v}button.label, None, ${v}label_size as u16, 1.0);
         draw_text(

@@ -1353,9 +1353,9 @@ mutant bug "the checksum ignores a house's picture" src/world-checksum.sh \
 mutant bug "the checksum ignores villagers" src/world-checksum.sh \
     '/\${v}unit\.\(tool\|chore\|carrying\|tribute\)/d'
 mutant bug "Build Village House needs no hall" src/hud-buttons.sh \
-    's/ \&\& \${v}needs_met,/,/'
+    's/\${!placing}\.is_none() \&\& \${v}needs_met;/${!placing}.is_none();/'
 mutant bug "a full house sells villagers" src/hud-buttons.sh \
-    's/ \&\& \${v}living < HOUSE_VILLAGERS,/,/'
+    's/ \&\& \${v}living < HOUSE_VILLAGERS;/;/'
 mutant bug "Buy Villager isn't greyed out while training" src/hud-buttons.sh \
     's/ \&\& \${v}house\.training == 0 \&\& / \&\& /'
 mutant bug "Buy Villager shows on an unfinished house" src/hud-buttons.sh \
@@ -1416,9 +1416,9 @@ mutant bug "a sold house's yard stays" src/update-buildings.sh \
 mutant bug "a building keeps going up while coming down" src/update-buildings.sh \
     's/ \&\& \${v}building\.selling == 0 {/ {/'
 mutant bug "Sell isn't greyed out while training" src/hud-buttons.sh \
-    's/\${v}sold\.training == 0 && \${v}sold\.upgrading == 0));/${v}sold.upgrading == 0));/'
+    's/\${v}sold\.training == 0 \&\& \${v}sold\.upgrading == 0, None));/${v}sold.upgrading == 0, None));/'
 mutant bug "Train Pawn isn't greyed out while coming down" src/hud-buttons.sh \
-    's/ \&\& \${v}hall\.selling == 0,/,/'
+    's/ \&\& \${v}hall\.selling == 0;/;/'
 mutant bug "Sell orders nothing" src/update-hud.sh \
     's/=> \${!outbox}\.push(Command::SellBuilding { building: \${v}sold }),/=> {}/'
 mutant bug "a house's villagers add no take-down time" src/apply-command.sh \
@@ -1683,7 +1683,7 @@ mutant bug "the rival counts every building's upgrades together" src/rival-order
 mutant bug "the rival's tower goes where its warrior stands" src/maps/winters-edge.sh \
     's/Tower, Vec2::new(950\.0, 330\.0)/Tower, Vec2::new(650.0, 440.0)/' all
 mutant bug "no upgrade button" src/hud-buttons.sh \
-    '/HudAction::Upgrade(\${v}sold\.id)/d'
+    's/\.filter(|_| \${v}sold\.built >= \${v}info\.build_ticks)/.filter(|_| false)/'
 mutant bug "the upgrade button shows on an unfinished building" src/hud-buttons.sh \
     's/\.filter(|_| \${v}sold\.built >= \${v}info\.build_ticks)//'
 mutant bug "the upgrade button isn't greyed out without the gold" src/hud-buttons.sh \
@@ -1693,7 +1693,7 @@ mutant bug "the upgrade button isn't greyed out while busy" src/hud-buttons.sh \
 mutant bug "Man Tower isn't greyed out without an upgraded fieldhouse" src/hud-buttons.sh \
     's/ \&\& \${v}idle \&\& \${v}needs_met/ \&\& ${v}idle/'
 mutant bug "Sell isn't greyed out while upgrading" src/hud-buttons.sh \
-    's/\${v}sold\.training == 0 \&\& \${v}sold\.upgrading == 0)/${v}sold.training == 0)/'
+    's/\${v}sold\.training == 0 \&\& \${v}sold\.upgrading == 0, None)/${v}sold.training == 0, None)/'
 mutant bug "Train Pawn isn't greyed out while the hall upgrades" src/hud-buttons.sh \
     's/ \&\& \${v}hall\.upgrading == 0//'
 mutant bug "the upgrade button orders nothing" src/update-hud.sh \
@@ -1874,6 +1874,42 @@ mutant bug "Train Warrior orders nothing" src/update-hud.sh \
     's/=> \${!outbox}\.push(Command::TrainWarrior { barracks: \${v}barracks }),/=> {}/'
 mutant bug "the HUD doesn't count warriors" src/draw-hud.sh \
     's/"1 Warrior"\.to_string()/"Nothing selected".to_string()/; s/format!("{} Warriors", \${v}warriors)/"Nothing selected".to_string()/'
+
+# ---- the HUD buttons' progress bars (hud-buttons.sh, draw-hud.sh) ----
+mutant bug "the gold bar waits only for the first round of tributes" src/hud-buttons.sh \
+    's/+ \${v}round \* TRIBUTE_TURNS) as f32;/+ 0 * ${v}round * TRIBUTE_TURNS) as f32;/'
+mutant bug "the gold bar takes the villagers in their order, not soonest first" src/hud-buttons.sh \
+    '/^    \${v}tributes\.sort();$/d'
+mutant bug "the gold bar waits a tribute too many" src/hud-buttons.sh \
+    's/\.div_ceil(TRIBUTE) as usize - 1;/.div_ceil(TRIBUTE) as usize;/'
+mutant bug "the gold bar fills by the gold, not the time" src/hud-buttons.sh \
+    's/(1\.0 - \${v}turns \* \${v}income \/ cost as f32)\.clamp(0\.0, 1\.0)/(${!gold} as f32 \/ cost as f32).clamp(0.0, 1.0)/'
+mutant bug "the bar follows the fastest wait" src/hud-buttons.sh \
+    's/if slowest\.is_none_or(|slowest| wait\.0 > slowest\.0)/if slowest.is_none_or(|slowest| wait.0 < slowest.0)/'
+mutant bug "no bar short of gold" src/hud-buttons.sh \
+    's/Some((\${v}turns, (1\.0/Some((f32::INFINITY, (1.0/'
+mutant bug "a bar with no income" src/hud-buttons.sh \
+    '0,/Some((f32::INFINITY, 0\.0))/ s/Some((f32::INFINITY, 0\.0))/Some((1.0e9, 0.0))/'
+mutant bug "a bar while what it needs isn't started" src/hud-buttons.sh \
+    's/\.fold((f32::INFINITY, 0\.0), |closest, wait| if wait\.0 < closest\.0 { wait } else { closest })/.fold((1.0e9, 0.0), |closest, wait| if wait.0 < closest.0 { wait } else { closest })/'
+mutant bug "a bar on a full house" src/hud-buttons.sh \
+    's/let \${v}full_wait = Some((f32::INFINITY, 0\.0))\.filter(|_| \${v}living >= HOUSE_VILLAGERS);/let ${v}full_wait: Option<(f32, f32)> = None;/'
+mutant bug "a bar while placing" src/hud-buttons.sh \
+    's/let \${v}placing_wait = \${!placing}\.map(|_| (f32::INFINITY, 0\.0));/let ${v}placing_wait: Option<(f32, f32)> = None;/'
+mutant bug "a bar on a building coming down" src/hud-buttons.sh \
+    's/if building\.selling > 0 {/if false {/'
+mutant bug "training's bar runs backwards" src/hud-buttons.sh \
+    's/1\.0 - building\.training as f32 \/ \${v}total as f32/building.training as f32 \/ ${v}total as f32/'
+mutant bug "an upgrade's bar runs backwards" src/hud-buttons.sh \
+    's/1\.0 - building\.upgrading as f32 \/ \${v}total as f32/building.upgrading as f32 \/ ${v}total as f32/'
+mutant bug "a Build button ignores what it needs going up" src/hud-buttons.sh \
+    's/vec!\[\${v}gold_wait(BUILDING_INFO\[\${v}kind as usize\]\.cost), \${v}placing_wait, \${v}need_wait\]/vec![${v}gold_wait(BUILDING_INFO[${v}kind as usize].cost), ${v}placing_wait]/'
+mutant bug "an upgrade ignores the level it needs coming" src/hud-buttons.sh \
+    's/&& building\.level + 1 == \${v}level/\&\& building.level == ${v}level/'
+mutant bug "the progress bar isn't drawn" src/draw-hud.sh \
+    's/if let Some(\${v}progress) = \${v}button\.progress {/if let Some(${v}progress) = ${v}button.progress.filter(|_| false) {/'
+mutant bug "the progress bar is always full" src/draw-hud.sh \
+    's/\${v}rect\.w \* \${v}progress\.clamp(0\.0, 1\.0)/${v}rect.w/'
 mutant bug "the HUD doesn't say a barracks is training" src/draw-hud.sh \
     's/format!("{} (training a warrior)", /format!("{} (training a pawn)", /'
 

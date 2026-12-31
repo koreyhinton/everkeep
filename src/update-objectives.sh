@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units Buildings Objectives MonstersKilled Objective Ticks Out
+. ${NSMAP}/bind ${v} Units Buildings Objectives MonstersKilled Objective Ticks Last Out
 
 cat << EOF
 
@@ -52,20 +52,24 @@ cat << EOF
     // monster left (ClearAll), or none of one lair's, its raiders too
     // (ClearLair), and at least one killed (so a map without monsters is
     // never won). The monsters are everyone's, so it completes for both
-    // players. Surviving: once the last night is over (Ticks), for each
-    // player still in (not Out).
+    // players. Surviving: once its number of nights is over (Ticks past the
+    // end of the last of them, by which-night.sh's Last), for each player
+    // still in (not Out).
     let ${v}killed = ${!monsters_killed}.iter().sum::<u32>() > 0;
     let ${v}cleared = match ${!objective} {
         Objective::ClearAll => ${v}killed && !${!units}.iter().any(|unit| unit.owner == MONSTERS),
         Objective::ClearLair(${v}lair) => ${v}killed && !${!units}.iter().any(|unit| unit.owner == MONSTERS && unit.lair == ${v}lair),
-        Objective::Survive => false,
+        Objective::Survive(_) => false,
     };
     if ${v}cleared {
         ${!objectives}[0] |= OBJ_MAP_FINAL;
         ${!objectives}[1] |= OBJ_MAP_FINAL;
     }
-    let ${v}dawned = NIGHTS.last().is_some_and(|night| ${!ticks} >= night.to);
-    if ${!objective} == Objective::Survive && ${v}dawned {
+    let ${v}outlasted = match ${!objective} {
+        Objective::Survive(${v}nights) => ${!last}.is_some_and(|(n, night)| n + 1 > ${v}nights || (n + 1 == ${v}nights && ${!ticks} >= night.to)),
+        _ => false,
+    };
+    if ${v}outlasted {
         for ${v}player in 0..2usize {
             if ${!out}[${v}player].is_none() {
                 ${!objectives}[${v}player] |= OBJ_MAP_FINAL;

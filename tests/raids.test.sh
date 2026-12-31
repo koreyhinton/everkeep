@@ -3,12 +3,13 @@
 # Prints the unit tests for raids as one Rust file (test.sh writes it to
 # tests/raids.rs).
 #
-# Only update-raids.sh, a tick at a time, on a world of villagers and lair
+# Only update-raids.sh (after which-night.sh, as main.sh), a tick at a time, on a world of villagers and lair
 # monsters with an open grid, and a small raid script of its own. The sim's
 # loop with it in it is lockstep.test.sh's; the raiders' fighting is
 # combat.test.sh's.
 #
-#   update-raids.sh  Units Raids Lairs Ticks Greed Raided Rng NextId Grid
+#   which-night.sh   Ticks Last Next
+#   update-raids.sh  Units Raids Lairs Ticks Last Greed Raided Rng NextId Grid
 
 : "${NSMAP:?set NSMAP (see test.sh)}"
 
@@ -16,6 +17,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../src" || exit 1
 
 v=mn_
 # maps
+export ${v}night_Ticks=world.ticks
+export ${v}night_Next=_next_night
+export ${v}raids_Last=${v}night_Last
 export ${v}raids_Units=world.units
 export ${v}raids_Raids=raids
 export ${v}raids_Lairs=lairs
@@ -89,8 +93,18 @@ fn villagers(world: &mut World, owner: usize, count: usize) {
     }
 }
 
+// a tick: the sim's clock, where it is in the nights, and the raids (as
+// main.sh)
 fn step_on(world: &mut World, raids: &[Raid], lairs: &[Lair]) {
+    world.ticks += 1;
+    ` ./which-night.sh ${v}night_ `
     ` ./update-raids.sh ${v}raids_ `
+}
+
+// for each row of a script, when it first came and after whom (None if
+// it hasn't)
+fn came(world: &World, raids: &[Raid]) -> Vec<Option<(u32, usize)>> {
+    (0..raids.len()).map(|row| world.raided.iter().find(|sent| sent.row == row).map(|sent| (sent.tick, sent.target))).collect()
 }
 
 fn step(world: &mut World, ticks: u32) {
@@ -111,7 +125,7 @@ fn a_player_at_the_lure_draws_no_raid() {
     step(&mut world, 600);
     assert!(raiders(&world).is_empty(), "a raid came for a player at the lure");
     assert_eq!(world.next_id, next_id);
-    assert_eq!(world.raided, vec![None; RAIDS.len()]);
+    assert!(world.raided.is_empty());
 }
 
 // one villager over the lure draws the night's raids, at their counts
@@ -120,7 +134,7 @@ fn one_villager_over_the_lure_draws_the_nights_raids() {
     let mut world = new_world();
     villagers(&mut world, 0, NIGHTS[0].lure as usize + 1);
     step(&mut world, 1);
-    assert_eq!(world.raided, vec![Some((NIGHTS[0].from, 0)), Some((NIGHTS[0].from, 0)), None]);
+    assert_eq!(came(&world, RAIDS), vec![Some((NIGHTS[0].from, 0)), Some((NIGHTS[0].from, 0)), None]);
     assert_eq!(raiders(&world).iter().filter(|unit| unit.lair == 0).count(), 2);
     assert_eq!(raiders(&world).iter().filter(|unit| unit.lair == 1).count(), 1);
 }
@@ -199,13 +213,13 @@ fn greed_is_the_nights_most() {
     villagers(&mut world, 0, 3);
     step(&mut world, 60);
     assert_eq!(world.greed[0], peak, "selling a house lowered the night's greed");
-    assert_eq!(world.raided[1], None);
+    assert_eq!(came(&world, RAIDS)[1], None);
     // a monster back in the second lair: its raid comes, sized by the peak
     let pos = LAIRS[1].pos;
     world.units.push(Unit { id: world.next_id, owner: MONSTERS, kind: UnitKind::Bear, pos, target: pos, lair: 1, post: pos, ..NEW_PAWN });
     world.next_id += 1;
     step(&mut world, 1);
-    assert_eq!(world.raided[1].map(|raid| raid.1), Some(0));
+    assert_eq!(came(&world, RAIDS)[1].map(|raid| raid.1), Some(0));
     let count = raiders(&world).iter().filter(|unit| unit.lair == 1).count() as u32;
     assert_eq!(count, 1 + 2, "a raid later in the night wasn't sized by the peak");
 }
@@ -244,7 +258,7 @@ fn greed_starts_over_at_dusk() {
     villagers(&mut world, 0, 5);
     step(&mut world, 1);
     assert_eq!(world.greed[0], 5, "the last night's greed carried over");
-    assert_eq!(world.raided[2], None, "the second night's raid came for the first night's greed");
+    assert_eq!(came(&world, RAIDS)[2], None, "the second night's raid came for the first night's greed");
 }
 
 #[test]
@@ -277,7 +291,7 @@ fn a_tie_is_picked_by_the_sims_random_numbers() {
         }
         assert_eq!(a.raided, b.raided, "two sims picked different targets");
         assert_ne!(a.rng, seed, "a tie didn't use the random numbers");
-        targets.push(a.raided[0].unwrap().1);
+        targets.push(a.raided[0].target);
     }
     assert!(targets.contains(&0) && targets.contains(&1), "a tie always picks the same player: {targets:?}");
 }
@@ -292,9 +306,9 @@ fn a_cleared_lair_sends_no_raid() {
     world.next_id += 1;
     villagers(&mut world, 0, NIGHTS[0].lure as usize + 1);
     step(&mut world, 1);
-    assert_eq!(world.raided[0], None, "a cleared lair sent a raid");
+    assert_eq!(came(&world, RAIDS)[0], None, "a cleared lair sent a raid");
     assert_eq!(raiders(&world).iter().filter(|unit| unit.lair == 0).count(), 1);
-    assert!(world.raided[1].is_some(), "the other lair's raid should still come");
+    assert!(came(&world, RAIDS)[1].is_some(), "the other lair's raid should still come");
 }
 
 #[test]
@@ -332,13 +346,13 @@ fn a_raid_that_always_comes_needs_no_greed() {
     villagers(&mut world, 0, 2);
     villagers(&mut world, 1, 5);
     step_always(&mut world, 1);
-    assert_eq!(world.raided, vec![Some((NIGHTS[0].from, 1)), None]);
+    assert_eq!(came(&world, ALWAYS), vec![Some((NIGHTS[0].from, 1)), None]);
     assert_eq!(raiders(&world).len(), 2);
     assert!(raiders(&world).iter().all(|unit| unit.lair == 0 && unit.raiding == Some(1)));
     // once: the rest of the night brings no more
     let next_id = world.next_id;
     step_always(&mut world, 600);
-    assert_eq!(world.raided, vec![Some((NIGHTS[0].from, 1)), None]);
+    assert_eq!(came(&world, ALWAYS), vec![Some((NIGHTS[0].from, 1)), None]);
     assert_eq!(world.next_id, next_id);
 }
 
@@ -361,7 +375,7 @@ fn a_raid_that_always_comes_picks_between_lean_players() {
         world.rng = seed;
         step_always(&mut world, 1);
         assert_ne!(world.rng, seed, "a tie didn't use the random numbers");
-        targets.push(world.raided[0].expect("the raid didn't come").1);
+        targets.push(world.raided.first().expect("the raid didn't come").target);
     }
     assert!(targets.contains(&0) && targets.contains(&1), "a tie always picks the same player: {targets:?}");
 }
@@ -372,21 +386,112 @@ fn a_raid_that_always_comes_needs_its_lair_and_its_night() {
     let mut world = new_world();
     world.units.retain(|unit| unit.lair != 0);
     step_always(&mut world, 1);
-    assert_eq!(world.raided, vec![None, None], "a cleared lair sent a raid");
+    assert!(world.raided.is_empty(), "a cleared lair sent a raid");
     for ticks in [NIGHTS[0].from - 20, NIGHTS[0].to, NIGHTS[1].from] {
         let mut world = new_world();
         world.ticks = ticks;
         step_always(&mut world, 10);
-        assert_eq!(world.raided, vec![None, None], "a raid came at tick {ticks}");
+        assert!(world.raided.is_empty(), "a raid came at tick {ticks}");
     }
 }
 
+// each raid that comes is recorded with its night and row; none before
 #[test]
-fn raids_size_their_record_to_the_script() {
+fn a_raid_is_recorded_with_its_night_and_row() {
     let mut world = new_world();
+    villagers(&mut world, 0, NIGHTS[0].lure as usize + 1);
     world.ticks = 0;
     step(&mut world, 1);
-    assert_eq!(world.raided.len(), RAIDS.len());
-    assert_eq!(world.ticks, 1, "the clock didn't tick");
+    assert!(world.raided.is_empty(), "a raid recorded before the first night");
+    world.ticks = NIGHTS[0].from - 1;
+    step(&mut world, 1);
+    assert_eq!(
+        world.raided,
+        vec![RaidSent { night: 0, row: 0, tick: NIGHTS[0].from, target: 0 }, RaidSent { night: 0, row: 1, tick: NIGHTS[0].from, target: 0 }]
+    );
+}
+
+// ---- the nights past the script ----
+
+// the last scripted night's raids: one always coming, one only for greed
+// (a row of an earlier night, which never comes again)
+const FINAL: &[Raid] = &[
+    Raid { night: 0, lair: 1, count: 1, boss: false, always: true },
+    Raid { night: 2, lair: 0, count: 2, boss: false, always: true },
+    Raid { night: 2, lair: 1, count: 1, boss: false, always: false },
+];
+
+// the start of the night this many past the script (1 is the first after
+// the last of NIGHTS)
+fn past(k: u32) -> u32 {
+    NIGHTS.last().unwrap().from + k * NIGHT_EVERY
+}
+
+fn step_final(world: &mut World, ticks: u32) {
+    for _ in 0..ticks {
+        step_on(world, FINAL, LAIRS);
+    }
+}
+
+// each night past the script, the last night's raid that always comes
+// comes again, once, k more each time; the earlier night's row doesn't
+#[test]
+fn the_last_nights_raids_come_again_each_one_bigger() {
+    let mut world = new_world();
+    for k in 1..=3u32 {
+        world.ticks = past(k) - 1;
+        let next_id = world.next_id;
+        step_final(&mut world, 1);
+        let new: Vec<&Unit> = world.units.iter().filter(|unit| unit.id >= next_id).collect();
+        assert_eq!(new.len() as u32, 2 + k, "night {} past the script brought {} raiders", k, new.len());
+        assert!(new.iter().all(|unit| unit.lair == 0 && unit.raiding.is_some()));
+        let tonight: Vec<&RaidSent> = world.raided.iter().filter(|sent| sent.night == NIGHTS.len() - 1 + k as usize).collect();
+        assert_eq!(tonight.len(), 1, "night {} past the script: {tonight:?}", k);
+        assert_eq!((tonight[0].row, tonight[0].tick), (1, past(k)));
+        // once a night
+        let next_id = world.next_id;
+        step_final(&mut world, 600);
+        assert_eq!(world.next_id, next_id, "a repeated raid came twice in a night");
+    }
+    assert!(world.raided.iter().all(|sent| sent.row != 0), "an earlier night's row came again");
+}
+
+// a greed-only row of the last night still needs greed over that night's
+// lure, which rises LURE_STEP a night; over it, it comes, k bigger
+#[test]
+fn a_repeated_greed_only_raid_still_needs_greed() {
+    let lure = NIGHTS.last().unwrap().lure + LURE_STEP;
+    let mut world = new_world();
+    villagers(&mut world, 0, lure as usize);
+    world.ticks = past(1) - 1;
+    step_final(&mut world, 600);
+    assert!(world.raided.iter().all(|sent| sent.row != 2), "a greed-only raid came for a player at the risen lure");
+    let mut world = new_world();
+    villagers(&mut world, 0, lure as usize + 1);
+    world.ticks = past(1) - 1;
+    let next_id = world.next_id;
+    step_final(&mut world, 1);
+    assert!(world.raided.iter().any(|sent| sent.row == 2), "a greed-only raid didn't come for one over the lure");
+    let bears = world.units.iter().filter(|unit| unit.id >= next_id && unit.lair == 1).count();
+    assert_eq!(bears, 1 + 1, "the repeated greed-only raid isn't one bigger");
+}
+
+// a cleared lair never sends its repeated raids
+#[test]
+fn a_cleared_lair_sends_no_repeated_raids() {
+    let mut world = new_world();
+    world.units.retain(|unit| unit.lair != 0);
+    world.ticks = past(2) - 1;
+    step_final(&mut world, 10);
+    assert!(world.raided.iter().all(|sent| sent.row != 1), "a cleared lair's raid came again");
+}
+
+// in a dawn past the script, nothing comes
+#[test]
+fn nothing_comes_in_a_dawn_past_the_script() {
+    let mut world = new_world();
+    world.ticks = past(1) + NIGHT_TICKS - 1;
+    step_final(&mut world, NIGHT_EVERY - NIGHT_TICKS);
+    assert!(world.raided.is_empty(), "a raid came in a dawn: {:?}", world.raided);
 }
 EOF

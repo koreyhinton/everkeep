@@ -162,7 +162,7 @@ cat << 'EOF'
             RivalStep { turn: 600, order: RivalOrder::Upgrade(BuildingKind::MainHall) },
             RivalStep { turn: 600, order: RivalOrder::Upgrade(BuildingKind::MainHall) },
             // warriors for the nights, as the gold comes in, ten by the
-            // Minotaur's (16 min)
+            // Minotaur's (17 min)
             RivalStep { turn: 4800, order: RivalOrder::Train(UnitKind::Warrior) },
             RivalStep { turn: 6000, order: RivalOrder::Train(UnitKind::Warrior) },
             RivalStep { turn: 6000, order: RivalOrder::Train(UnitKind::Warrior) },
@@ -191,8 +191,8 @@ cat << 'EOF'
         ],
         // the Minotaur, in the den, until the last night's raid brings it
         boss: Some(Boss { lair: 2, kind: UnitKind::Minotaur, offset: Vec2::new(0.0, 110.0), name: "The Minotaur" }),
-        // still standing after the last night
-        objective: Objective::Survive,
+        // still standing after 3 nights
+        objective: Objective::Survive(3),
     };
 
 EOF

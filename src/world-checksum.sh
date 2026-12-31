@@ -33,7 +33,7 @@ cat << EOF
         ${!world}.had_hall[1] as u32,
     ];
     for ${v}raid in ${!world}.raided.iter() {
-        ${v}words.extend([${v}raid.map_or(u32::MAX, |raid| raid.0), ${v}raid.map_or(u32::MAX, |raid| raid.1 as u32)]);
+        ${v}words.extend([${v}raid.night as u32, ${v}raid.row as u32, ${v}raid.tick, ${v}raid.target as u32]);
     }
     for ${v}unit in ${!world}.units.iter() {
         ${v}words.extend([

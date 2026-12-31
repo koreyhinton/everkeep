@@ -62,7 +62,8 @@
 #                        train, a tick (frame) at a time.
 #   update-defeat.sh     Units Buildings Out HadHall Ticks: who's out, and
 #                        their village falls.
-#   update-raids.sh      Units Raids Lairs Ticks Greed Raided Rng NextId
+#   which-night.sh       Ticks -> Last Next (for the raids, and the night's look)
+#   update-raids.sh      Units Raids Lairs Ticks Last Greed Raided Rng NextId
 #                        Grid: the night's raids, a tick (frame) at a time.
 #   update-scroll.sh     Units View Me DeltaT Following ViewSize ViewAim ViewShown Panning: scrolls the view (the world position
 #                        of the screen's top-left) to follow selected units
@@ -91,7 +92,7 @@
 #   draw-hud.sh          Units Buildings Gold Placing Me HudButtons Upkeep:
 #                        "Gold: <n>", the buttons (clicking a label's text hits
 #                        its button) and the selection.
-#   night-state.sh       Ticks Greed Units Me -> Darkness Night Upkeep: the
+#   night-state.sh       Ticks Last Next Greed Units Me -> Darkness Night Upkeep: the
 #                        night's look and the HUD's Lean or Gluttonous.
 #   draw-night.sh        Darkness: the night's tint over the map area.
 #   draw-raid-warning.sh Raided Ticks Me: the banner while a raid has just
@@ -213,6 +214,9 @@ export ${v}defeat_Buildings=world.buildings
 export ${v}defeat_Out=world.out
 export ${v}defeat_HadHall=world.had_hall
 export ${v}defeat_Ticks=world.ticks
+export ${v}simnight_Ticks=world.ticks
+export ${v}simnight_Next=_sim_next_night
+export ${v}raids_Last=${v}simnight_Last
 export ${v}raids_Units=world.units
 export ${v}raids_Raids=DEFAULT_MAP.raids
 export ${v}raids_Lairs=DEFAULT_MAP.lairs
@@ -324,6 +328,9 @@ export ${v}drawhud_Attacking=world.attacking
 export ${v}drawhud_Me=world.me
 export ${v}drawhud_HudButtons=hud_buttons
 export ${v}drawhud_Upkeep=${v}nightstate_Upkeep
+export ${v}looknight_Ticks=world.ticks
+export ${v}nightstate_Last=${v}looknight_Last
+export ${v}nightstate_Next=${v}looknight_Next
 export ${v}nightstate_Ticks=world.ticks
 export ${v}nightstate_Greed=world.greed
 export ${v}nightstate_Units=world.units
@@ -726,6 +733,8 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     ` ./strike.sh ${v}strike_ `
     ` ./update-buildings.sh ${v}bld_ `
     ` ./update-defeat.sh ${v}defeat_ `
+    world.ticks += 1;
+    ` ./which-night.sh ${v}simnight_ `
     ` ./update-raids.sh ${v}raids_ `
     ` ./update-scroll.sh ${v}scroll_ `
 
@@ -750,6 +759,7 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     PHASE.with(|phase| *phase.borrow_mut() = "fog");
     ` ./draw-fog.sh ${v}fogdraw_ `
     // as main.sh: the night's look and the HUD's word on it, from sim state
+    ` ./which-night.sh ${v}looknight_ `
     ` ./night-state.sh ${v}nightstate_ `
     PHASE.with(|phase| *phase.borrow_mut() = "night");
     ` ./draw-night.sh ${v}drawnight_ `
@@ -1615,8 +1625,7 @@ fn a_raid_shows_a_warning_and_a_ring_on_the_minimap() {
     let shown = |target: usize, age: u32| {
         let mut world = World::new();
         world.ticks = 1000 + age - 1;
-        world.raided = vec![None; DEFAULT_MAP.raids.len()];
-        world.raided[2] = Some((1000, target));
+        world.raided = vec![RaidSent { night: 1, row: 2, tick: 1000, target }];
         let minimap = minimap_rect(&mut World::new());
         let draws = frame(&mut world, hover(mid));
         let texts: Vec<String> = in_phase(&draws, "raid").iter().filter(|draw| draw.kind == "text").map(|draw| draw.text.clone()).collect();

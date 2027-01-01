@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units Buildings Objectives MonstersKilled Objective Ticks Last Out
+. ${NSMAP}/bind ${v} Units Buildings Objectives MonstersKilled Objective Ticks Last Out HadHall
 
 cat << EOF
 
@@ -54,7 +54,8 @@ cat << EOF
     // never won). The monsters are everyone's, so it completes for both
     // players. Surviving: once its number of nights is over (Ticks past the
     // end of the last of them, by which-night.sh's Last), for each player
-    // still in (not Out).
+    // still in (not Out) who has had a finished hall (HadHall): a player who
+    // never built one, a pawn hidden away, hasn't survived anything.
     let ${v}killed = ${!monsters_killed}.iter().sum::<u32>() > 0;
     let ${v}cleared = match ${!objective} {
         Objective::ClearAll => ${v}killed && !${!units}.iter().any(|unit| unit.owner == MONSTERS),
@@ -71,7 +72,7 @@ cat << EOF
     };
     if ${v}outlasted {
         for ${v}player in 0..2usize {
-            if ${!out}[${v}player].is_none() {
+            if ${!out}[${v}player].is_none() && ${!had_hall}[${v}player] {
                 ${!objectives}[${v}player] |= OBJ_MAP_FINAL;
             }
         }

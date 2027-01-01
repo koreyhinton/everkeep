@@ -186,6 +186,7 @@ export ${v}obj_MonstersKilled=world.monsters_killed
 export ${v}obj_Objective=map.objective
 export ${v}obj_Ticks=world.ticks
 export ${v}obj_Out=world.out
+export ${v}obj_HadHall=world.had_hall
 export ${v}outcome_Objectives=world.objectives
 export ${v}outcome_Out=world.out
 export ${v}outcome_Me=world.me

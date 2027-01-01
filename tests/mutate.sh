@@ -562,7 +562,9 @@ mutant bug "surviving is done as the last night falls" src/update-objectives.sh 
 mutant bug "surviving counts a night short" src/update-objectives.sh \
     's/n + 1 > \${v}nights || (n + 1 == \${v}nights/n + 2 > ${v}nights || (n + 2 == ${v}nights/'
 mutant bug "an out player survives" src/update-objectives.sh \
-    's/if \${!out}\[\${v}player\].is_none() {/if true {/'
+    's/if \${!out}\[\${v}player\].is_none() \&\& \${!had_hall}\[\${v}player\] {/if ${!had_hall}[${v}player] {/'
+mutant bug "a player who never built a hall survives" src/update-objectives.sh \
+    's/if \${!out}\[\${v}player\].is_none() \&\& \${!had_hall}\[\${v}player\] {/if ${!out}[${v}player].is_none() {/'
 mutant bug "the map's boss isn't placed" src/world-reset.sh \
     's/if let Some(\${v}boss) = \${!map}.boss {/if let Some(${v}boss) = None::<Boss> {/'
 mutant bug "the map's boss isn't marked" src/world-reset.sh \

@@ -68,7 +68,11 @@ cat << EOF
                 }
                 // a house: one of three pictures, and a yard with a tree,
                 // a gold stone and a sheep in three of its four slots
-                // (shuffled); the tree and the stone block the ground
+                // (shuffled), or, on a plot (a house of the player's
+                // NEIGHBOR_GAP to its left or right, exactly), its
+                // neighbor's picture (the older one's, with one each side),
+                // and its yard in a row in front of it (ROW_YARD_SLOTS,
+                // shuffled); the tree and the stone block the ground
                 if *${v}kind == BuildingKind::House {
                     // its six random picks, in order: the picture, the
                     // slot shuffle (3), the tree's and the stone's pictures
@@ -79,8 +83,14 @@ cat << EOF
                         ${v}z = (${v}z ^ (${v}z >> 27)).wrapping_mul(RNG_MIX2);
                         *${v}pick = ${v}z ^ (${v}z >> 31);
                     }
-                    ${v}building.variant = (${v}picks[0] % 3) as u8;
-                    let mut ${v}slots = YARD_SLOTS;
+                    let ${v}plot_neighbor = ${!buildings}.iter().find(|building| {
+                        building.owner == ${!player}
+                            && building.kind == BuildingKind::House
+                            && (building.pos == ${v}pos + vec2(NEIGHBOR_GAP, 0.0) || building.pos == ${v}pos - vec2(NEIGHBOR_GAP, 0.0))
+                    });
+                    let ${v}on_plot = ${v}plot_neighbor.is_some();
+                    ${v}building.variant = ${v}plot_neighbor.map_or((${v}picks[0] % 3) as u8, |neighbor| neighbor.variant);
+                    let mut ${v}slots: Vec<Vec2> = if ${v}on_plot { ROW_YARD_SLOTS.to_vec() } else { YARD_SLOTS.to_vec() };
                     for ${v}i in (1..${v}slots.len()).rev() {
                         let ${v}j = (${v}picks[${v}slots.len() - ${v}i] % (${v}i as u64 + 1)) as usize;
                         ${v}slots.swap(${v}i, ${v}j);

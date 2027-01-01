@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units Buildings Gold Placing Moving Attacking Me HudButtons Upkeep
+. ${NSMAP}/bind ${v} Units Buildings Gold Placing Moving Attacking Me Neighbors HudButtons Upkeep
 
 cat << EOF
 
@@ -43,8 +43,14 @@ cat << EOF
         } else if ${v}building.upgrading > 0 {
             format!("{} (upgrading)", ${v}name)
         } else if ${v}building.kind == BuildingKind::House {
+            // and, with a neighbor (neighbor-houses.sh), its faster tribute
             let ${v}living = ${!units}.iter().filter(|unit| unit.home == Some(${v}building.id)).count();
-            format!("{} ({}/{} villagers)", ${v}name, ${v}living, HOUSE_VILLAGERS)
+            let ${v}neighbor = if ${!neighbors}.contains(&${v}building.id) {
+                format!(", neighbors: tribute about every {:.0} s", NEIGHBOR_TRIBUTE_TURNS as f32 * TICKS_PER_TURN as f32 * TICK_SECS)
+            } else {
+                String::new()
+            };
+            format!("{} ({}/{} villagers{})", ${v}name, ${v}living, HOUSE_VILLAGERS, ${v}neighbor)
         } else if ${v}building.training > 0 && ${v}building.kind == BuildingKind::Barracks {
             format!("{} (training a warrior)", ${v}name)
         } else if ${v}building.training > 0 {

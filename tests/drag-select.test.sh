@@ -33,6 +33,7 @@ export ${v}select_Units=units
 export ${v}select_Buildings=buildings
 export ${v}select_View=view
 export ${v}select_Me=me
+export ${v}select_LastClick=last_click
 # no quest bubble in this test: a toggle that contains no point
 export ${v}select_QuestsToggle='Rect::new(0.0,0.0,0.0,0.0)'
 export ${v}world_Units=units
@@ -46,6 +47,7 @@ export ${v}world_PawnTextures=pawn_textures
 export ${v}world_Tiles=NO_TILES
 export ${v}world_TreeTextures='no_trees()'
 export ${v}world_FenceTexture='"fence".to_string()'
+export ${v}world_Neighbors='Vec::<u32>::new()'
 # no fog: everything is in sight
 export ${v}world_Me=me
 export ${v}world_Light='full_light()'
@@ -90,6 +92,9 @@ struct Mouse {
 thread_local! {
     static MOUSE: RefCell<Mouse> = RefCell::new(Mouse::default());
     static RECTS: RefCell<Vec<Rect>> = RefCell::new(Vec::new());
+    // the clock (get_time), moved on STEP seconds by each mouse state
+    static CLOCK: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+    static STEP: std::cell::Cell<f64> = const { std::cell::Cell::new(0.1) };
 }
 
 fn mouse_position() -> (f32, f32) {
@@ -117,6 +122,7 @@ fn screen_height() -> f32 {
 }
 
 fn set_mouse(mouse: Mouse) {
+    CLOCK.with(|clock| clock.set(clock.get() + STEP.with(|step| step.get())));
     MOUSE.with(|current| *current.borrow_mut() = mouse);
 }
 
@@ -181,9 +187,10 @@ fn no_trees() -> [String; 4] {
     ["tree1", "tree2", "tree3", "tree4"].map(String::from)
 }
 
-// draw-world.sh sways trees by the clock
+// the clock: draw-world.sh sways trees by it, and update-select.sh times a
+// double click
 fn get_time() -> f64 {
-    0.0
+    CLOCK.with(|clock| clock.get())
 }
 
 fn draw_texture_ex(_texture: &String, _x: f32, _y: f32, _color: Color, _params: DrawTextureParams) {}
@@ -263,6 +270,7 @@ fn play(
     me: usize,
 ) -> Vec<Rect> {
     let mut drag_start: Option<Vec2> = None;
+    let mut last_click: Option<(u32, f64)> = None;
     let hall_textures = building_names();
     let pawn_textures = [sheet_names("pawn_"), sheet_names("red_pawn_")];
     for mouse in mice {
@@ -526,5 +534,87 @@ fn warriors_can_be_selected() {
     assert!(!units[0].selected, "a click on the pawn kept the warrior selected");
     select_at((300.0, 270.0), &mut units, &mut buildings);
     assert!(units[0].selected, "a click didn't select the warrior");
+}
+
+fn new_house(id: u32, owner: usize, pos: Vec2) -> Building {
+    let mut house = Building { id, owner, kind: BuildingKind::House, pos, hitbox: BUILDING_INFO[BuildingKind::House as usize].hitbox, ..NEW_BUILDING };
+    house.built = HOUSE_BUILD_TICKS;
+    house
+}
+
+// the middle of a building's picture, on screen with no view
+fn picture_middle(building: &Building) -> (f32, f32) {
+    let info = &BUILDING_INFO[building.kind as usize];
+    let middle = building.pos + info.texture_offset + info.texture_size / 2.0;
+    (middle.x, middle.y)
+}
+
+// my houses on screen, one off it, the rival's house on screen, and my hall
+fn a_village() -> Vec<Building> {
+    vec![
+        new_house(1, 0, vec2(100.0, 200.0)),
+        new_house(2, 0, vec2(300.0, 200.0)),
+        new_house(3, 0, vec2(2000.0, 200.0)),
+        new_house(4, 1, vec2(500.0, 200.0)),
+        new_hall(5, 0, vec2(600.0, 470.0)),
+    ]
+}
+
+// a double click on a house selects every house of mine on screen: not one
+// off screen, the rival's, or a building of another kind
+#[test]
+fn a_double_click_selects_every_building_of_its_kind_on_screen() {
+    STEP.with(|step| step.set(0.1));
+    let mut units: Vec<Unit> = vec![];
+    let mut buildings = a_village();
+    let at = picture_middle(&buildings[0]);
+    let mice = [click(at, at), click(at, at)].concat();
+    play(mice, &mut units, &mut buildings, Vec2::ZERO, 0);
+    let selected: Vec<u32> = buildings.iter().filter(|building| building.selected).map(|building| building.id).collect();
+    assert_eq!(selected, vec![1, 2], "a double click on a house selected {selected:?}");
+}
+
+// a slow second click, or one on another building, selects just that one
+#[test]
+fn a_slow_second_click_selects_one() {
+    let mut units: Vec<Unit> = vec![];
+    let mut buildings = a_village();
+    let at = picture_middle(&buildings[0]);
+    STEP.with(|step| step.set(DOUBLE_CLICK_SECS));
+    play([click(at, at), click(at, at)].concat(), &mut units, &mut buildings, Vec2::ZERO, 0);
+    STEP.with(|step| step.set(0.1));
+    let selected: Vec<u32> = buildings.iter().filter(|building| building.selected).map(|building| building.id).collect();
+    assert_eq!(selected, vec![1], "a slow second click selected {selected:?}");
+
+    let mut buildings = a_village();
+    let other = picture_middle(&buildings[1]);
+    play([click(at, at), click(other, other)].concat(), &mut units, &mut buildings, Vec2::ZERO, 0);
+    let selected: Vec<u32> = buildings.iter().filter(|building| building.selected).map(|building| building.id).collect();
+    assert_eq!(selected, vec![2], "clicks on two houses selected {selected:?}");
+}
+
+// a double click on a warrior selects every warrior of mine on screen: not
+// one off screen, the rival's, or a pawn; a slow second click, just it
+#[test]
+fn a_double_click_selects_every_unit_of_its_kind_on_screen() {
+    let army = || {
+        let warrior = |id: u32, owner: usize, x: f32| Unit { kind: UnitKind::Warrior, ..new_unit(id, owner, vec2(x, 300.0)) };
+        vec![warrior(10, 0, 300.0), warrior(11, 0, 500.0), warrior(12, 0, 5000.0), warrior(13, 1, 600.0), new_unit(14, 0, vec2(400.0, 300.0))]
+    };
+    let middle = |unit: &Unit| (unit.pos.x + unit.hitbox.x + unit.hitbox.w / 2.0, unit.pos.y + unit.hitbox.y + unit.hitbox.h / 2.0);
+    let selected = |units: &Vec<Unit>| -> Vec<u32> { units.iter().filter(|unit| unit.selected).map(|unit| unit.id).collect() };
+    let mut buildings = a_village();
+    STEP.with(|step| step.set(0.1));
+    let mut units = army();
+    let at = middle(&units[0]);
+    play([click(at, at), click(at, at)].concat(), &mut units, &mut buildings, Vec2::ZERO, 0);
+    assert_eq!(selected(&units), vec![10, 11], "a double click on a warrior selected {:?}", selected(&units));
+    assert!(buildings.iter().all(|building| !building.selected), "a double click on a warrior selected buildings");
+
+    let mut units = army();
+    STEP.with(|step| step.set(DOUBLE_CLICK_SECS));
+    play([click(at, at), click(at, at)].concat(), &mut units, &mut buildings, Vec2::ZERO, 0);
+    STEP.with(|step| step.set(0.1));
+    assert_eq!(selected(&units), vec![10], "a slow second click on a warrior selected {:?}", selected(&units));
 }
 EOF

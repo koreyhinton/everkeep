@@ -55,6 +55,8 @@ export ${v}vill_Units=world.units
 export ${v}vill_Buildings=world.buildings
 export ${v}vill_Props=world.props
 export ${v}vill_Gold=world.gold
+export ${v}vill_Neighbors=${v}simneighbors_Neighbors
+export ${v}simneighbors_Buildings=world.buildings
 export ${v}enemies_Units=world.units
 export ${v}enemies_Grid=world.grid
 export ${v}enemies_Owner=world.units[unit_i].owner
@@ -282,6 +284,7 @@ fn run_turns_with_rival(
                     ` ./apply-command.sh ${v}apply_ `
                 }
             }
+            ` ./neighbor-houses.sh ${v}simneighbors_ `
             ` ./update-villagers.sh ${v}vill_ `
             for unit_i in 0..world.units.len() {
                 if world.units[unit_i].repath {
@@ -448,6 +451,60 @@ fn builders_line_up_on_their_side_of_the_site() {
         assert!(on_side(rect, target), "a builder from {side} was sent to {target:?}, not {side} the site {rect:?}");
         let nearest = target.clamp(rect.point(), rect.point() + rect.size());
         assert!(target.distance(nearest) <= BUILD_REACH, "a builder from {side} was sent out of reach, to {target:?}");
+    }
+}
+
+// a house can go on the plot beside another, and between two others,
+// whatever their yards came out as and wherever they stand against the
+// grid: a house on a plot has a row yard, clear of its neighbors' props
+#[test]
+fn a_house_can_go_on_the_plot_beside_another() {
+    for seed in 1..16u64 {
+        let mut world = new_world(seed);
+        finished_hall(&mut world, 0, vec2(600.0, 600.0));
+        let first = vec2(1500.0 + seed as f32 * 7.0, 1500.0);
+        let pawn = world.units.iter().find(|unit| unit.owner == 0 && unit.kind == UnitKind::Pawn).unwrap().id;
+        let house = |at: Vec2| Command::PlaceBuilding { kind: BuildingKind::House, x: at.x as i32, y: at.y as i32, pawns: vec![pawn] };
+        let mut confirmed = BTreeMap::new();
+        confirmed.insert(0, [vec![house(first)], vec![]]);
+        confirmed.insert(1, [vec![house(first + vec2(NEIGHBOR_GAP, 0.0)), house(first - vec2(NEIGHBOR_GAP, 0.0))], vec![]]);
+        run_turns(&mut world, confirmed, 2);
+        let houses = world.buildings.iter().filter(|building| building.kind == BuildingKind::House).count();
+        assert_eq!(houses, 3, "seed {seed}: a house on a plot beside the one at {first:?} was refused");
+        // and between two others: two plots out, then the one between
+        let mut confirmed = BTreeMap::new();
+        let far = first + vec2(3.0 * NEIGHBOR_GAP, 0.0);
+        confirmed.insert(0, [vec![house(far)], vec![]]);
+        confirmed.insert(1, [vec![house(first + vec2(2.0 * NEIGHBOR_GAP, 0.0))], vec![]]);
+        run_turns(&mut world, confirmed, 2);
+        let houses = world.buildings.iter().filter(|building| building.kind == BuildingKind::House).count();
+        assert_eq!(houses, 5, "seed {seed}: a house between two others was refused");
+    }
+}
+
+// a house on a plot has its neighbor's picture and a row yard: its tree,
+// gold stone and sheep in a row in front of it; a house on its own keeps
+// its yard's side slots
+#[test]
+fn a_house_on_a_plot_has_a_row_yard() {
+    for seed in 1..8u64 {
+        let mut world = new_world(seed);
+        finished_hall(&mut world, 0, vec2(600.0, 600.0));
+        let pawn = world.units.iter().find(|unit| unit.owner == 0 && unit.kind == UnitKind::Pawn).unwrap().id;
+        let house = |at: Vec2| Command::PlaceBuilding { kind: BuildingKind::House, x: at.x as i32, y: at.y as i32, pawns: vec![pawn] };
+        let first = vec2(1500.0, 1500.0);
+        let mut confirmed = BTreeMap::new();
+        confirmed.insert(0, [vec![house(first)], vec![]]);
+        confirmed.insert(1, [vec![house(first + vec2(NEIGHBOR_GAP, 0.0))], vec![]]);
+        run_turns(&mut world, confirmed, 2);
+        let yard = |id: u32, at: Vec2| -> Vec<Vec2> { world.props.iter().filter(|prop| prop.house == id).map(|prop| prop.pos - at).collect() };
+        let ids: Vec<u32> = world.buildings.iter().filter(|building| building.kind == BuildingKind::House).map(|building| building.id).collect();
+        assert!(yard(ids[0], first).iter().all(|slot| YARD_SLOTS.contains(slot)), "seed {seed}: a lone house's yard isn't in its slots");
+        let row = yard(ids[1], first + vec2(NEIGHBOR_GAP, 0.0));
+        assert_eq!(row.len(), 3, "seed {seed}: a row house has {} props", row.len());
+        assert!(row.iter().all(|slot| ROW_YARD_SLOTS.contains(slot)), "seed {seed}: a row house's yard isn't a row: {row:?}");
+        let variants: Vec<u8> = world.buildings.iter().filter(|building| building.kind == BuildingKind::House).map(|building| building.variant).collect();
+        assert_eq!(variants[1], variants[0], "seed {seed}: a row house doesn't match its neighbor's picture");
     }
 }
 
@@ -1152,6 +1209,17 @@ fn buy_villager(world: &mut World, house: u32) -> usize {
     world.units.len() - 1
 }
 
+// no tribute from here on: every villager rests at home for ever
+fn no_tribute(world: &mut World) {
+    for unit in world.units.iter_mut().filter(|unit| unit.kind == UnitKind::Villager) {
+        unit.chore = Chore::Resting;
+        unit.timer = 1_000_000;
+        unit.carrying = false;
+        unit.target = unit.pos;
+        unit.path.clear();
+    }
+}
+
 // a village house needs a finished main hall of the player's own
 #[test]
 fn a_house_needs_a_finished_main_hall() {
@@ -1254,7 +1322,7 @@ fn a_house_sells_up_to_four_villagers_one_with_each_tool() {
     for n in 1..HOUSE_VILLAGERS {
         let i = buy_villager(&mut world, house);
         // no tribute in this test: only what villagers cost
-        world.units.iter_mut().for_each(|unit| unit.tribute = 1_000_000);
+        no_tribute(&mut world);
         let villager = &world.units[i];
         assert_eq!(villager.kind, UnitKind::Villager);
         assert_eq!(villager.owner, 0);
@@ -1392,19 +1460,36 @@ fn a_finished_house_brings_a_free_villager() {
     assert_eq!(world.gold[0], START_GOLD - HOUSE_COST, "the free villager cost gold");
 }
 
-// each villager pays TRIBUTE every TRIBUTE_TURNS turns (the free one too);
-// one whose house is gone pays nothing
+// each villager pays TRIBUTE for each load it carries home (the free one
+// too), about every TRIBUTE_TURNS over its rounds; in a house with a
+// neighbor, about every NEIGHBOR_TRIBUTE_TURNS. One whose house is gone
+// pays nothing.
 #[test]
 fn villagers_pay_tribute() {
-    let (mut world, house) = village(7);
-    let i = buy_villager(&mut world, house);
-    let gold = world.gold[0];
-    run_turns(&mut world, BTreeMap::new(), TRIBUTE_TURNS);
-    assert_eq!(world.gold[0], gold + 2 * TRIBUTE, "two villagers didn't each pay once in TRIBUTE_TURNS");
-    world.units[i].home = Some(999);
-    let gold = world.gold[0];
-    run_turns(&mut world, BTreeMap::new(), TRIBUTE_TURNS);
-    assert_eq!(world.gold[0], gold + TRIBUTE, "a villager with no house paid");
+    for neighbor in [false, true] {
+        let (mut world, house) = village(7);
+        buy_villager(&mut world, house);
+        let i = buy_villager(&mut world, house);
+        if neighbor {
+            let at = world.buildings.iter().find(|building| building.id == house).unwrap().pos + vec2(NEIGHBOR_GAP, 0.0);
+            let id = world.next_id;
+            world.next_id += 1;
+            let hitbox = BUILDING_INFO[BuildingKind::House as usize].hitbox;
+            world.buildings.push(Building { id, owner: 0, kind: BuildingKind::House, pos: at, hitbox, built: HOUSE_BUILD_TICKS, ..NEW_BUILDING });
+        }
+        // three villagers, over ten rounds
+        let gold = world.gold[0];
+        let every = if neighbor { NEIGHBOR_TRIBUTE_TURNS } else { TRIBUTE_TURNS };
+        run_turns(&mut world, BTreeMap::new(), 10 * every);
+        let paid = (world.gold[0] - gold) / TRIBUTE;
+        println!("neighbor {neighbor}: {paid} tributes from 3 villagers in {} turns", 10 * every);
+        assert!((27..=33).contains(&paid), "with a neighbor ({neighbor}), 3 villagers paid {paid} times in 10 rounds, not about 30");
+        world.units[i].home = Some(999);
+        let gold = world.gold[0];
+        run_turns(&mut world, BTreeMap::new(), 10 * every);
+        let paid = (world.gold[0] - gold) / TRIBUTE;
+        assert!((18..=22).contains(&paid), "with a neighbor ({neighbor}), a villager with no house paid: {paid} times from 2");
+    }
 }
 
 // building a house, and buying a villager, complete objectives 3 and 4,
@@ -1428,7 +1513,7 @@ fn the_checksum_covers_the_village() {
     let (mut world, house) = village(7);
     let i = buy_villager(&mut world, house);
     let before = checksum_of(&world);
-    let changes: [(&str, fn(&mut World, usize)); 8] = [
+    let changes: [(&str, fn(&mut World, usize)); 9] = [
         ("the rng", |world, _| world.rng ^= 1),
         ("a sheep's time away", |world, _| world.props[2].away += 1),
         ("a prop", |world, _| world.props[0].pos.x += 1.0),
@@ -1437,6 +1522,7 @@ fn the_checksum_covers_the_village() {
         ("a villager's chore", |world, i| world.units[i].chore = if world.units[i].chore == Chore::Working { Chore::ToHome } else { Chore::Working }),
         ("a villager's load", |world, i| world.units[i].carrying = !world.units[i].carrying),
         ("a villager's tribute", |world, i| world.units[i].tribute += 1),
+        ("a villager's speed", |world, i| world.units[i].speed = NEIGHBOR_SPEED),
     ];
     for (what, change) in changes {
         let (mut changed, house) = village(7);
@@ -1466,7 +1552,7 @@ fn a_sold_house_comes_down_and_pays_back_it_and_its_villagers() {
     let second_i = buy_villager(&mut world, house);
     let second = world.units[second_i].id;
     // no tribute in this test: only what's paid back
-    world.units.iter_mut().for_each(|unit| unit.tribute = 1_000_000);
+    no_tribute(&mut world);
     let gold = world.gold[0];
     let blocking: Vec<Vec2> = world.props.iter().filter(|prop| prop.kind != PropKind::Sheep).map(|prop| prop.pos - vec2(0.0, 8.0)).collect();
     let mut gone_at: Option<u32> = None;
@@ -1519,7 +1605,7 @@ fn a_destroyed_house_is_gone_with_its_villagers() {
     let (mut world, house) = village(7);
     buy_villager(&mut world, house);
     // no tribute in this test
-    world.units.iter_mut().for_each(|unit| unit.tribute = 1_000_000);
+    no_tribute(&mut world);
     let gold = world.gold[0];
     let max_hp = BUILDING_INFO[BuildingKind::House as usize].max_hp;
     let i = world.buildings.iter().position(|building| building.id == house).unwrap();
@@ -1679,7 +1765,7 @@ fn a_cancelled_house_sale_keeps_what_hasnt_left() {
     let first = world.units[first_i].id;
     let second_i = buy_villager(&mut world, house);
     let second = world.units[second_i].id;
-    world.units.iter_mut().for_each(|unit| unit.tribute = 1_000_000);
+    no_tribute(&mut world);
     let gold = world.gold[0];
     run_turns(&mut world, orders(vec![Command::SellBuilding { building: house }]), VILLAGER_SELL_TICKS / TICKS_PER_TURN + 1);
     assert!(world.units.iter().all(|unit| unit.id != second), "the last villager didn't leave");
@@ -1700,7 +1786,7 @@ fn a_cancelled_house_sale_keeps_what_hasnt_left() {
 fn a_houses_free_villager_stays_until_its_down() {
     let (mut world, house) = village(7);
     let free = world.units.iter().find(|unit| unit.home == Some(house)).unwrap().id;
-    world.units.iter_mut().for_each(|unit| unit.tribute = 1_000_000);
+    no_tribute(&mut world);
     let gold = world.gold[0];
     run_turns(&mut world, orders(vec![Command::SellBuilding { building: house }]), 1);
     let at = world.buildings.iter().position(|building| building.id == house).unwrap();
@@ -1715,7 +1801,7 @@ fn a_houses_free_villager_stays_until_its_down() {
     let (mut world, house) = village(7);
     let free = world.units.iter().find(|unit| unit.home == Some(house)).unwrap().id;
     buy_villager(&mut world, house);
-    world.units.iter_mut().for_each(|unit| unit.tribute = 1_000_000);
+    no_tribute(&mut world);
     let gold = world.gold[0];
     run_turns(&mut world, orders(vec![Command::SellBuilding { building: house }]), HOUSE_BUILD_TICKS / 2 / TICKS_PER_TURN);
     run_turns(&mut world, orders(vec![Command::CancelSell { building: house }]), 1);

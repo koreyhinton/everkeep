@@ -214,7 +214,6 @@ cat << EOF
                 ${v}unit.home = Some(${v}from);
                 ${v}unit.chore = Chore::Resting;
                 ${v}unit.timer = REST_TURNS;
-                ${v}unit.tribute = TRIBUTE_TURNS;
             }
             ${!units}.push(${v}unit);
             ${!next_id} += 1;

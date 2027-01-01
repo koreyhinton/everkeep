@@ -38,11 +38,13 @@
 #   update-hud.sh        HudButtons Placing Outbox: "Build Main Hall" sets
 #                        Placing; "Train Pawn" queues TrainPawn. A click on a
 #                        button doesn't change the selection.
-#   update-placement.sh  Placing Outbox View QuestsToggle Units Me: while
+#   house-plots.sh, snap-plot.sh  the ghost's spot: under the mouse, or
+#                        snapped onto a free plot beside a house (GhostPos).
+#   update-placement.sh  Placing Outbox GhostPos QuestsToggle Units Me: while
 #                        placing, a left click on the map queues
-#                        PlaceBuilding at the mouse (world space), by the
+#                        PlaceBuilding at GhostPos (world space), by the
 #                        selected pawns, and ends placing.
-#   update-select.sh     DragStart Units Buildings View Me: left-drag
+#   update-select.sh     DragStart Units Buildings View Me LastClick: left-drag
 #                        selection of this player's units; units win over
 #                        buildings; a drag can't start on the HUD.
 #   update-orders.sh     Units View Outbox Me Minimap: right-click queues Move,
@@ -73,8 +75,9 @@
 #   draw-world.sh        Units Buildings View HallTextures PawnTextures Tiles
 #                        TreeTextures: trees drawn back to front with the
 #                        rest.
-#   draw-placement.sh    Placing HallTexture: the ghost, drawn with a color
-#                        alpha below 1.
+#   draw-placement.sh    Placing HallTexture PlacingOk View GhostPos
+#                        GhostSnapped Plots: the ghost at GhostPos, drawn with
+#                        a color alpha below 1.
 #   update-fog.sh        Units Buildings Me Explored Light (refilled): this player's
 #                        sight, and the ground they've explored; rival
 #                        buildings become seen.
@@ -123,6 +126,8 @@ export ${v}hbtn_Placing=world.placing
 export ${v}hbtn_Moving=world.moving
 export ${v}hbtn_Attacking=world.attacking
 export ${v}hbtn_Me=world.me
+export ${v}hbtn_Neighbors=${v}hbtnnb_Neighbors
+export ${v}hbtnnb_Buildings=world.buildings
 export ${v}hbtn_HudButtons=hud_buttons
 export ${v}hbtndraw_Units=world.units
 export ${v}hbtndraw_Buildings=world.buildings
@@ -131,12 +136,26 @@ export ${v}hbtndraw_Placing=world.placing
 export ${v}hbtndraw_Moving=world.moving
 export ${v}hbtndraw_Attacking=world.attacking
 export ${v}hbtndraw_Me=world.me
+export ${v}hbtndraw_Neighbors=${v}hbtndrawnb_Neighbors
+export ${v}hbtndrawnb_Buildings=world.buildings
 export ${v}hbtndraw_HudButtons=hud_buttons
 export ${v}hud_HudButtons=hud_buttons
 export ${v}hud_Placing=world.placing
 export ${v}hud_Moving=world.moving
 export ${v}hud_Attacking=world.attacking
 export ${v}hud_Outbox=world.outbox
+export ${v}plots_Placing=world.placing
+export ${v}plots_Buildings=world.buildings
+export ${v}plots_Me=world.me
+export ${v}canplot_Kind=BuildingKind::House
+export ${v}canplot_Pos=plot_pos
+export ${v}canplot_Player=world.me
+export ${v}canplot_Units=world.units
+export ${v}canplot_Buildings=world.buildings
+export ${v}canplot_Grid=world.grid
+export ${v}canplot_Builders=ghost_builders
+export ${v}canplot_Ok=plot_ok
+export ${v}snap_Plots=world.plots
 export ${v}canghost_Kind=ghost_kind
 export ${v}canghost_Pos=ghost_pos
 export ${v}canghost_Player=world.me
@@ -147,7 +166,7 @@ export ${v}canghost_Builders=ghost_builders
 export ${v}canghost_Ok=world.placing_ok
 export ${v}place_Placing=world.placing
 export ${v}place_Outbox=world.outbox
-export ${v}place_View=world.view
+export ${v}place_GhostPos=world.ghost_pos
 export ${v}place_PlacingOk=world.placing_ok
 export ${v}placescroll_Placing=world.placing
 export ${v}keyscroll_View=world.view
@@ -162,6 +181,7 @@ export ${v}select_Units=world.units
 export ${v}select_Buildings=world.buildings
 export ${v}select_View=world.view
 export ${v}select_Me=world.me
+export ${v}select_LastClick=world.last_click
 export ${v}orders_Units=world.units
 export ${v}orders_View=world.view
 export ${v}orders_Outbox=world.outbox
@@ -195,6 +215,8 @@ export ${v}vill_Units=world.units
 export ${v}vill_Buildings=world.buildings
 export ${v}vill_Props=world.props
 export ${v}vill_Gold=world.gold
+export ${v}vill_Neighbors=${v}simneighbors_Neighbors
+export ${v}simneighbors_Buildings=world.buildings
 export ${v}enemies_Units=world.units
 export ${v}enemies_Grid=world.grid
 export ${v}enemies_Owner=world.units[unit_i].owner
@@ -272,6 +294,7 @@ export ${v}world_PawnTextures=pawn_textures
 export ${v}world_Tiles=tiles
 export ${v}world_TreeTextures=tree_textures
 export ${v}world_FenceTexture=fence_texture
+export ${v}world_Neighbors='Vec::<u32>::new()'
 export ${v}world_Me=world.me
 export ${v}world_Light=light
 export ${v}world_BarTextures=bar_textures
@@ -290,6 +313,10 @@ export ${v}fogdraw_FogImage=fog_image
 export ${v}fogdraw_FogTexture=fog_texture
 export ${v}ghost_Placing=world.placing
 export ${v}ghost_PlacingOk=world.placing_ok
+export ${v}ghost_View=world.view
+export ${v}ghost_GhostPos=world.ghost_pos
+export ${v}ghost_GhostSnapped=world.ghost_snapped
+export ${v}ghost_Plots=world.plots
 export ${v}ghost_BuildingTextures=hall_texture
 export ${v}minimap_Units=world.units
 export ${v}minimap_Buildings=world.buildings
@@ -326,6 +353,8 @@ export ${v}drawhud_Placing=world.placing
 export ${v}drawhud_Moving=world.moving
 export ${v}drawhud_Attacking=world.attacking
 export ${v}drawhud_Me=world.me
+export ${v}drawhud_Neighbors=${v}drawhudnb_Neighbors
+export ${v}drawhudnb_Buildings=world.buildings
 export ${v}drawhud_HudButtons=hud_buttons
 export ${v}drawhud_Upkeep=${v}nightstate_Upkeep
 export ${v}looknight_Ticks=world.ticks
@@ -671,6 +700,7 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
 
     // Update
     ` ./hud-layout.sh ${v}layout_ `
+    ` ./neighbor-houses.sh ${v}hbtnnb_ `
     ` ./hud-buttons.sh ${v}hbtn_ `
     ` ./update-hud.sh ${v}hud_ `
     ` ./update-quests.sh ${v}questsui_ `
@@ -682,12 +712,28 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
         if world.placing.is_none() && !world.moving && !world.attacking {
             ` ./update-select.sh ${v}select_ `
         }
-        // whether the ghost can go under the mouse
+        // the ghost under the mouse, snapped onto a free plot beside a
+        // house when it's near one: can it go there (the sim's own check,
+        // so a green ghost's order is applied)
         if let Some(ghost_kind) = world.placing {
             let (mouse_x, mouse_y) = mouse_position();
-            let ghost_pos = (vec2(mouse_x, mouse_y) + world.view).round();
             // the pawns that would build it (update-placement.sh sends them)
             let ghost_builders: Vec<u32> = world.units.iter().filter(|unit| unit.selected && unit.owner == world.me).map(|unit| unit.id).collect();
+            // the plots beside this player's houses a house can go on
+            ` ./house-plots.sh ${v}plots_ `
+            world.plots.clear();
+            for plot_pos in ${v}plots_Plots {
+                let plot_ok: bool;
+                ` ./can-place.sh ${v}canplot_ `
+                if plot_ok {
+                    world.plots.push(plot_pos);
+                }
+            }
+            let ${v}snap_Mouse = (vec2(mouse_x, mouse_y) + world.view).round();
+            ` ./snap-plot.sh ${v}snap_ `
+            world.ghost_pos = ${v}snap_Snapped;
+            world.ghost_snapped = world.ghost_pos != ${v}snap_Mouse;
+            let ghost_pos = world.ghost_pos;
             ` ./can-place.sh ${v}canghost_ `
         }
         ` ./update-placement.sh ${v}place_ `
@@ -712,6 +758,7 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
         ` ./apply-command.sh ${v}apply_ `
     }
     // (once a frame here, not once a turn: these tests don't time villagers)
+    ` ./neighbor-houses.sh ${v}simneighbors_ `
     ` ./update-villagers.sh ${v}vill_ `
     for unit_i in 0..world.units.len() {
         if world.units[unit_i].repath {
@@ -751,6 +798,7 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
         ` ./count-stats.sh ${v}stats_ `
     }
     // as main.sh: the HUD's buttons after this frame's input, for the draw
+    ` ./neighbor-houses.sh ${v}hbtndrawnb_ `
     ` ./hud-buttons.sh ${v}hbtndraw_ `
 
     // Draw
@@ -770,6 +818,7 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     PHASE.with(|phase| *phase.borrow_mut() = "minimap");
     ` ./draw-minimap.sh ${v}minimap_ `
     PHASE.with(|phase| *phase.borrow_mut() = "hud");
+    ` ./neighbor-houses.sh ${v}drawhudnb_ `
     ` ./draw-hud.sh ${v}drawhud_ `
     PHASE.with(|phase| *phase.borrow_mut() = "raid");
     ` ./draw-raid-warning.sh ${v}raidwarn_ `

@@ -2,14 +2,15 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Placing Outbox View QuestsToggle Units Me PlacingOk
+. ${NSMAP}/bind ${v} Placing Outbox GhostPos QuestsToggle Units Me PlacingOk
 
 cat << EOF
 
-    // while placing: PlacingOk says whether the building can go under the
-    // mouse (main.sh sets it with can-place.sh, the sim's own check, and
-    // draw-placement.sh tints the ghost by it). A left press on the map
-    // where it can go orders it built there, by this player's selected
+    // while placing: PlacingOk says whether the building can go at GhostPos
+    // (where the ghost is: under the mouse, or snapped onto a plot beside a
+    // house, by snap-plot.sh; set by main.sh with can-place.sh, the sim's
+    // own check, and draw-placement.sh tints the ghost by it). A left press on
+    // the map where it can go orders it built at GhostPos, by this player's selected
     // pawns; where it can't, nothing happens and placing goes on. A right press cancels. A press on the
     // HUD (such as the click on "Build Main Hall" that started placing) or
     // on the quest bubble's toggle doesn't place.
@@ -26,8 +27,8 @@ cat << EOF
                     .collect();
                 ${!outbox}.push(Command::PlaceBuilding {
                     kind: ${v}kind,
-                    x: (${v}mouse_x + ${!view}.x).round() as i32,
-                    y: (${v}mouse_y + ${!view}.y).round() as i32,
+                    x: ${!ghost_pos}.x.round() as i32,
+                    y: ${!ghost_pos}.y.round() as i32,
                     pawns: ${v}pawns,
                 });
             }

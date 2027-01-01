@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} DragStart Units Buildings View Me QuestsToggle
+. ${NSMAP}/bind ${v} DragStart Units Buildings View Me QuestsToggle LastClick
 
 cat << EOF
 
@@ -13,6 +13,11 @@ cat << EOF
     //   their picture.
     // - A click (moving less than DRAG_THRESHOLD) selects the one thing under
     //   the mouse, the one drawn in front (lowest feet), or nothing.
+    // - A second click on the same unit or building within
+    //   DOUBLE_CLICK_SECS (a double click, or a double tap) selects every
+    //   one of the player's of its kind on screen (above the HUD): units by
+    //   hitbox, buildings by picture. LastClick keeps what was clicked (units
+    //   and buildings share ids) and when (get_time, local).
     // A press on the HUD or the quest bubble's toggle starts neither, so
     // clicking a button keeps the selection.
     if is_mouse_button_pressed(MouseButton::Left) {
@@ -54,6 +59,7 @@ cat << EOF
                 }
             }
             ${v}front = f32::MIN;
+            let ${v}now = get_time();
             for ${v}building in ${!buildings}.iter() {
                 let ${v}picture = Rect::new(
                     ${v}building.pos.x + BUILDING_INFO[${v}building.kind as usize].texture_offset.x,
@@ -67,6 +73,23 @@ cat << EOF
                 }
             }
 
+            // a double click on a unit or a building: its kind, and the screen
+            let ${v}clicked_building = ${v}clicked_building.filter(|_| ${v}click && ${v}clicked_unit.is_none());
+            let ${v}clicked = ${v}clicked_unit.filter(|_| ${v}click).or(${v}clicked_building);
+            let ${v}again = ${!last_click}
+                .is_some_and(|(id, at)| Some(id) == ${v}clicked && ${v}now - at <= DOUBLE_CLICK_SECS);
+            let ${v}double_unit_kind = ${!units}
+                .iter()
+                .find(|unit| ${v}again && Some(unit.id) == ${v}clicked_unit)
+                .map(|unit| unit.kind);
+            let ${v}double_kind = ${!buildings}
+                .iter()
+                .find(|building| ${v}again && Some(building.id) == ${v}clicked_building)
+                .map(|building| building.kind);
+            let ${v}screen = Rect::new(${!view}.x, ${!view}.y, screen_width(), screen_height() - HUD_H);
+            // the next click is a double click only on this one, soon
+            ${!last_click} = ${v}clicked.filter(|_| !${v}again).map(|id| (id, ${v}now));
+
             let mut ${v}any_unit = false;
             for ${v}unit in ${!units}.iter_mut() {
                 let ${v}rect = Rect::new(
@@ -75,7 +98,9 @@ cat << EOF
                     ${v}unit.hitbox.w,
                     ${v}unit.hitbox.h,
                 );
-                let ${v}hit = if ${v}click {
+                let ${v}hit = if let Some(${v}kind) = ${v}double_unit_kind {
+                    ${v}unit.kind == ${v}kind && ${v}rect.overlaps(&${v}screen)
+                } else if ${v}click {
                     ${v}clicked_unit == Some(${v}unit.id)
                 } else {
                     ${v}box.overlaps(&${v}rect)
@@ -91,7 +116,9 @@ cat << EOF
                     BUILDING_INFO[${v}building.kind as usize].texture_size.x,
                     BUILDING_INFO[${v}building.kind as usize].texture_size.y,
                 );
-                let ${v}hit = if ${v}click {
+                let ${v}hit = if let Some(${v}kind) = ${v}double_kind {
+                    ${v}building.kind == ${v}kind && ${v}picture.overlaps(&${v}screen)
+                } else if ${v}click {
                     ${v}clicked_building == Some(${v}building.id)
                 } else {
                     ${v}box.overlaps(&${v}picture)

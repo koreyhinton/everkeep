@@ -20,6 +20,8 @@ export ${v}hbtn_Placing=world.placing
 export ${v}hbtn_Moving=world.moving
 export ${v}hbtn_Attacking=world.attacking
 export ${v}hbtn_Me=world.me
+export ${v}hbtn_Neighbors=${v}hbtnnb_Neighbors
+export ${v}hbtnnb_Buildings=world.buildings
 export ${v}hbtn_HudButtons=hud_buttons
 export ${v}hbtndraw_Units=world.units
 export ${v}hbtndraw_Buildings=world.buildings
@@ -28,12 +30,26 @@ export ${v}hbtndraw_Placing=world.placing
 export ${v}hbtndraw_Moving=world.moving
 export ${v}hbtndraw_Attacking=world.attacking
 export ${v}hbtndraw_Me=world.me
+export ${v}hbtndraw_Neighbors=${v}hbtndrawnb_Neighbors
+export ${v}hbtndrawnb_Buildings=world.buildings
 export ${v}hbtndraw_HudButtons=hud_buttons
 export ${v}hud_HudButtons=hud_buttons
 export ${v}hud_Placing=world.placing
 export ${v}hud_Moving=world.moving
 export ${v}hud_Attacking=world.attacking
 export ${v}hud_Outbox=world.outbox
+export ${v}plots_Placing=world.placing
+export ${v}plots_Buildings=world.buildings
+export ${v}plots_Me=world.me
+export ${v}canplot_Kind=BuildingKind::House
+export ${v}canplot_Pos=plot_pos
+export ${v}canplot_Player=world.me
+export ${v}canplot_Units=world.units
+export ${v}canplot_Buildings=world.buildings
+export ${v}canplot_Grid=world.grid
+export ${v}canplot_Builders=ghost_builders
+export ${v}canplot_Ok=plot_ok
+export ${v}snap_Plots=world.plots
 export ${v}canghost_Kind=ghost_kind
 export ${v}canghost_Pos=ghost_pos
 export ${v}canghost_Player=world.me
@@ -44,7 +60,7 @@ export ${v}canghost_Builders=ghost_builders
 export ${v}canghost_Ok=world.placing_ok
 export ${v}place_Placing=world.placing
 export ${v}place_Outbox=world.outbox
-export ${v}place_View=world.view
+export ${v}place_GhostPos=world.ghost_pos
 export ${v}place_PlacingOk=world.placing_ok
 export ${v}placescroll_Placing=world.placing
 export ${v}placescroll_View=world.view
@@ -59,6 +75,7 @@ export ${v}select_Units=world.units
 export ${v}select_Buildings=world.buildings
 export ${v}select_View=world.view
 export ${v}select_Me=world.me
+export ${v}select_LastClick=world.last_click
 export ${v}orders_Units=world.units
 export ${v}orders_View=world.view
 export ${v}orders_Outbox=world.outbox
@@ -101,6 +118,8 @@ export ${v}vill_Units=world.units
 export ${v}vill_Buildings=world.buildings
 export ${v}vill_Props=world.props
 export ${v}vill_Gold=world.gold
+export ${v}vill_Neighbors=${v}simneighbors_Neighbors
+export ${v}simneighbors_Buildings=world.buildings
 export ${v}enemies_Units=world.units
 export ${v}enemies_Grid=world.grid
 export ${v}enemies_Owner=world.units[unit_i].owner
@@ -272,6 +291,7 @@ export ${v}world_PawnTextures=resources.pawn_textures
 export ${v}world_Tiles=map.tiles
 export ${v}world_TreeTextures=resources.tree_textures
 export ${v}world_FenceTexture=resources.fence_texture
+export ${v}world_Neighbors=${v}drawhudnb_Neighbors
 export ${v}world_Me=world.me
 export ${v}world_Light=light
 export ${v}world_BarTextures=resources.bar_textures
@@ -303,6 +323,10 @@ export ${v}fogdraw_FogImage=fog_image
 export ${v}fogdraw_FogTexture=fog_texture
 export ${v}ghost_Placing=world.placing
 export ${v}ghost_PlacingOk=world.placing_ok
+export ${v}ghost_View=world.view
+export ${v}ghost_GhostPos=world.ghost_pos
+export ${v}ghost_GhostSnapped=world.ghost_snapped
+export ${v}ghost_Plots=world.plots
 export ${v}ghost_BuildingTextures=resources.building_textures[world.me]
 export ${v}dragbox_DragStart=world.drag_start
 export ${v}minimap_Units=world.units
@@ -328,6 +352,17 @@ export ${v}attacks_Attacks=world.attacks
 export ${v}attacks_AttackLast=world.attack_last
 export ${v}attacks_AttackAlarm=world.attack_alarm
 export ${v}attacks_Horn=attack_horn
+export ${v}tribwatch_Units=world.units
+export ${v}tribwatch_Buildings=world.buildings
+export ${v}tribwatch_Me=world.me
+export ${v}tribwatch_Now=frame_now
+export ${v}tribwatch_SeenTribute=world.seen_tribute
+export ${v}tribwatch_TributePops=world.tribute_pops
+export ${v}tribdraw_TributePops=world.tribute_pops
+export ${v}tribdraw_View=world.view
+export ${v}tribdraw_Now='get_time()'
+export ${v}pace_Unit=unit
+export ${v}pace_FrameTime=t
 export ${v}attackwarn_AttackAlarm=world.attack_alarm
 export ${v}attackwarn_Ticks=world.ticks
 export ${v}raidwarn_Raided=world.raided
@@ -361,6 +396,8 @@ export ${v}drawhud_Placing=world.placing
 export ${v}drawhud_Moving=world.moving
 export ${v}drawhud_Attacking=world.attacking
 export ${v}drawhud_Me=world.me
+export ${v}drawhud_Neighbors=${v}drawhudnb_Neighbors
+export ${v}drawhudnb_Buildings=world.buildings
 export ${v}drawhud_Upkeep=${v}nightstate_Upkeep
 export ${v}looknight_Ticks=world.ticks
 export ${v}nightstate_Last=${v}looknight_Last
@@ -721,6 +758,7 @@ cat << EOF
                         game_state = GameState::Paused;
                     } else {
                         // input only queues orders in world.outbox; the sim applies them on a turn
+                        ` ./neighbor-houses.sh ${v}hbtnnb_ `
                         ` ./hud-buttons.sh ${v}hbtn_ `
                         ` ./update-hud.sh ${v}hud_ `
                         ` ./update-quests.sh ${v}questsui_ `
@@ -734,13 +772,28 @@ cat << EOF
                             if world.placing.is_none() && !world.moving && !world.attacking {
                                 ` ./update-select.sh ${v}select_ `
                             }
-                            // the ghost under the mouse: can it go there (the
-                            // sim's own check, so a green ghost's order is applied)
+                            // the ghost under the mouse, snapped onto a free plot beside a
+                            // house when it's near one: can it go there (the sim's own check,
+                            // so a green ghost's order is applied)
                             if let Some(ghost_kind) = world.placing {
                                 let (mouse_x, mouse_y) = mouse_position();
-                                let ghost_pos = (vec2(mouse_x, mouse_y) + world.view).round();
                                 // the pawns that would build it (update-placement.sh sends them)
                                 let ghost_builders: Vec<u32> = world.units.iter().filter(|unit| unit.selected && unit.owner == world.me).map(|unit| unit.id).collect();
+                                // the plots beside this player's houses a house can go on
+                                ` ./house-plots.sh ${v}plots_ `
+                                world.plots.clear();
+                                for plot_pos in ${v}plots_Plots {
+                                    let plot_ok: bool;
+                                    ` ./can-place.sh ${v}canplot_ `
+                                    if plot_ok {
+                                        world.plots.push(plot_pos);
+                                    }
+                                }
+                                let ${v}snap_Mouse = (vec2(mouse_x, mouse_y) + world.view).round();
+                                ` ./snap-plot.sh ${v}snap_ `
+                                world.ghost_pos = ${v}snap_Snapped;
+                                world.ghost_snapped = world.ghost_pos != ${v}snap_Mouse;
+                                let ghost_pos = world.ghost_pos;
                                 ` ./can-place.sh ${v}canghost_ `
                             }
                             ` ./update-placement.sh ${v}place_ `
@@ -900,7 +953,9 @@ cat << EOF
                                         ` ./apply-command.sh ${v}apply_ `
                                     }
                                 }
-                                // villagers go about their rounds (and pay)
+                                // villagers go about their rounds (and pay),
+                                // faster in a house with a neighbor
+                                ` ./neighbor-houses.sh ${v}simneighbors_ `
                                 ` ./update-villagers.sh ${v}vill_ `
                                 // new orders (or a new hall in the way): find
                                 // those units' paths, in unit order, around
@@ -977,7 +1032,9 @@ cat << EOF
                         paint_frame: None,
                     });
                     pawn_sprite.animation = animation;
-                    pawn_sprite.frame_time += t;
+                    // a villager's at the pace it walks (anim-pace.sh)
+                    ` ./anim-pace.sh ${v}pace_ `
+                    pawn_sprite.frame_time += ${v}pace_Pace;
                     ` ${ORC_ANIMATE}/snippets/macroquad/animate-sprite.sh ${v}anim_ `
                     ` ./update-unit-frame.sh ${v}frame_ `
                 }
@@ -1002,6 +1059,9 @@ cat << EOF
                 // Local: this player's buildings and units being hit, for the
                 // minimap's pings, the banner and the horn
                 ` ./watch-attacks.sh ${v}attacks_ `
+                // this player's villagers paying: a "+10" over the house
+                let frame_now = get_time();
+                ` ./watch-tribute.sh ${v}tribwatch_ `
                 if let (true, Some(horn)) = (attack_horn, &horn_sound) {
                     play_sound(horn, PlaySoundParams { looped: false, volume: 0.6 });
                 }
@@ -1024,6 +1084,7 @@ cat << EOF
             // Local: the HUD's buttons for the selection after this frame's
             // input, for draw-hud.sh to draw (update-hud.sh clicked the ones
             // drawn last frame)
+            ` ./neighbor-houses.sh ${v}hbtndrawnb_ `
             ` ./hud-buttons.sh ${v}hbtndraw_ `
 
             // Local: the multiplayer screens' buttons, for the draw below and
@@ -1130,8 +1191,12 @@ cat << EOF
                 GameState::Playing | GameState::Paused | GameState::Over(_) => {
                     ` ./draw-ground.sh ${v}ground_ `
                     ` ./draw-boss-death.sh ${v}bossdeath_ `
+                    // the houses with a neighbor, for the fences linking
+                    // them and the HUD
+                    ` ./neighbor-houses.sh ${v}drawhudnb_ `
                     ` ./draw-world.sh ${v}world_ `
                     ` ./draw-damage.sh ${v}damage_ `
+                    ` ./draw-tribute.sh ${v}tribdraw_ `
                     ` ./draw-projectiles.sh ${v}shots_ `
                     ` ./draw-fog.sh ${v}fogdraw_ `
                     ` ./draw-night.sh ${v}drawnight_ `

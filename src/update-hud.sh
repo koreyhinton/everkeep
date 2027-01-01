@@ -20,9 +20,13 @@ cat << EOF
             if ${v}button.enabled && (${v}clicked || ${v}keyed) {
                 match ${v}button.action {
                     HudAction::Build(${v}kind) => ${!placing} = Some(${v}kind),
-                    HudAction::TrainPawn(${v}hall) => ${!outbox}.push(Command::TrainPawn { hall: ${v}hall }),
-                    HudAction::TrainWarrior(${v}barracks) => ${!outbox}.push(Command::TrainWarrior { barracks: ${v}barracks }),
-                    HudAction::BuyVillager(${v}house) => ${!outbox}.push(Command::BuyVillager { house: ${v}house }),
+                    // one each, at every building it acts on (the sim turns
+                    // away those past the gold)
+                    HudAction::TrainPawn => ${!outbox}.extend(${v}button.targets.iter().map(|hall| Command::TrainPawn { hall: *hall })),
+                    HudAction::TrainWarrior => {
+                        ${!outbox}.extend(${v}button.targets.iter().map(|barracks| Command::TrainWarrior { barracks: *barracks }))
+                    }
+                    HudAction::BuyVillager => ${!outbox}.extend(${v}button.targets.iter().map(|house| Command::BuyVillager { house: *house })),
                     HudAction::Upgrade(${v}upgraded) => ${!outbox}.push(Command::Upgrade { building: ${v}upgraded }),
                     HudAction::Sell(${v}sold) => ${!outbox}.push(Command::SellBuilding { building: ${v}sold }),
                     HudAction::CancelSell(${v}kept) => ${!outbox}.push(Command::CancelSell { building: ${v}kept }),

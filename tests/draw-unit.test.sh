@@ -33,6 +33,7 @@ export ${v}world_PawnTextures=pawn_textures
 export ${v}world_Tiles='tiles()'
 export ${v}world_TreeTextures='no_trees()'
 export ${v}world_FenceTexture='"fence".to_string()'
+export ${v}world_Neighbors='neighbors()'
 # no fog: everything is in sight, including the other player's units
 export ${v}world_Me=0
 export ${v}world_Light='full_light()'
@@ -102,6 +103,12 @@ thread_local! {
     // the map's tiles draw-world.sh draws (none, unless a test sets them)
     static TILES: RefCell<&'static [&'static str]> = const { RefCell::new(&[]) };
     static LANDMARKS: RefCell<&'static [(LairPropKind, Vec2)]> = const { RefCell::new(&[]) };
+    // the houses with a neighbor (none, unless a test sets them)
+    static NEIGHBORS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+}
+
+fn neighbors() -> Vec<u32> {
+    NEIGHBORS.with(|neighbors| neighbors.borrow().clone())
 }
 
 fn tiles() -> &'static [&'static str] {
@@ -610,6 +617,60 @@ fn a_hurt_unit_has_a_health_bar() {
     assert!((fill.x - (300.0 - 16.0)).abs() < 0.01, "the bar isn't centered over the warrior");
     assert_eq!(fill.size, Some(vec2(24.0, 3.0)), "the fill isn't three quarters long");
 }
+// two neighbor houses are linked by a fence across the gap behind them (a
+// left end, then a right one), drawn once, by the houses' backs; a
+// rival's unseen pair, houses that aren't neighbors, or a house going up
+// beside one, have none
+#[test]
+fn neighbor_houses_are_linked_by_a_fence() {
+    let (hall_textures, pawn_textures) = textures();
+    let mut units = vec![new_unit(0, vec2(450.0, 500.0 + NEIGHBOR_FENCE_Y + TILE - 4.0), false, false), new_unit(0, vec2(450.0, 500.0 + NEIGHBOR_FENCE_Y + TILE + 4.0), false, false)];
+    for unit in units.iter_mut() {
+        unit.frame = Rect::new(0.0, 0.0, 192.0, 192.0);
+    }
+    let house = |id: u32, owner: usize, x: f32| Building {
+        id,
+        owner,
+        kind: BuildingKind::House,
+        pos: vec2(x, 500.0),
+        hitbox: BUILDING_INFO[BuildingKind::House as usize].hitbox,
+        built: HOUSE_BUILD_TICKS,
+        ..NEW_BUILDING
+    };
+    let mut buildings = vec![house(1, 0, 300.0), house(2, 0, 300.0 + NEIGHBOR_GAP), house(3, 1, 1000.0), house(4, 1, 1000.0 + NEIGHBOR_GAP)];
+    // and one going up on the right house's other plot: not linked yet
+    let mut going_up = house(5, 0, 300.0 + 2.0 * NEIGHBOR_GAP);
+    going_up.built = 0;
+    buildings.push(going_up);
+    let view = vec2(20.0, 10.0);
+    let fences = |drawn: &[Drawn]| -> Vec<(f32, f32, Option<Rect>)> {
+        drawn.iter().filter(|draw| draw.texture == "fence").map(|draw| (draw.x, draw.y, draw.source)).collect()
+    };
+    ` ./draw-world.sh ${v}world_ `
+    assert!(fences(&drawn()).is_empty(), "a fence between houses that aren't neighbors");
+
+    NEIGHBORS.with(|neighbors| *neighbors.borrow_mut() = vec![1, 2, 3, 4]);
+    ` ./draw-world.sh ${v}world_ `
+    let all = drawn();
+    let fence = fences(&all);
+    assert_eq!(fence.len(), 2, "the link isn't two pieces (the rival's unseen pair has none): {fence:?}");
+    let wall = 300.0 + buildings[0].hitbox.right() - view.x;
+    assert_eq!((fence[0].0, fence[1].0), (wall, wall + TILE), "the fence doesn't run from the left house's wall");
+    assert!(fence.iter().all(|draw| draw.1 == 500.0 + NEIGHBOR_FENCE_Y - view.y), "the fence isn't by the houses' backs");
+    let piece = |sides: usize| Some(Rect::new(FENCE_PIECES[sides].0 as f32 * TILE, FENCE_PIECES[sides].1 as f32 * TILE, TILE, TILE));
+    assert_eq!((fence[0].2, fence[1].2), (piece(2), piece(1)), "the fence's ends");
+    // by the houses' backs: after a pawn just behind its foot, before one
+    // just in front
+    let order: Vec<bool> = all.iter().filter(|draw| !draw.texture.starts_with("bar")).map(|draw| draw.texture == "fence").collect();
+    assert_eq!(order, vec![false, true, true, false], "the fence isn't drawn between the pawns behind and in front of it");
+
+    buildings[2].seen = true;
+    buildings[3].seen = true;
+    ` ./draw-world.sh ${v}world_ `
+    assert_eq!(fences(&drawn()).len(), 4, "a seen rival pair isn't linked");
+    NEIGHBORS.with(|neighbors| neighbors.borrow_mut().clear());
+}
+
 // a shooting archer draws its bow (its shoot sheet, through its frames) for
 // ARCHER_SHOOT_TICKS after a shot, facing the monster it aims at, then
 // stands idle, still facing it. A fieldhouse's archer doesn't shoot.

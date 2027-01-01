@@ -52,6 +52,7 @@ cat << EOF
             ${v}unit.timer,
             ${v}unit.carrying as u32,
             ${v}unit.tribute,
+            ${v}unit.speed.to_bits(),
             ${v}unit.wounds,
             ${v}unit.foe.map_or(u32::MAX, |id| id),
             ${v}unit.cooldown,

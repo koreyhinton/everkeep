@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units Buildings Props Gold
+. ${NSMAP}/bind ${v} Units Buildings Props Gold Neighbors
 
 cat << EOF
 
@@ -14,9 +14,14 @@ cat << EOF
     //   (WORK_TURNS), carry the load home, and again. A pickaxe works its
     //   yard's gold stone, an axe its tree, a knife its sheep, and a hammer
     //   the house itself (and carries nothing home).
+    // - Tribute: it pays its owner TRIBUTE gold as it gets home with its
+    //   load (a hammer, as it finishes mending), counted in its tribute; one
+    //   that runs home from a monster before it's done carries nothing.
     // - The sheep: a knife slaughters it, so it's away (and not to be worked)
     //   for SHEEP_AWAY_TURNS, then back in its yard.
-    // - Tribute: every TRIBUTE_TURNS turns it pays its owner TRIBUTE gold.
+    // - Neighbors: in a house with a neighbor (Neighbors, the ids from
+    //   neighbor-houses.sh), it rests and works a fifth faster (the
+    //   NEIGHBOR_ turns) and walks a quarter faster (NEIGHBOR_SPEED).
     // - Fleeing: with a monster within FLEE_RADIUS of it or of its house, it
     //   drops its chore and goes home, and rests there until it's gone.
     //   (Monsters never fight villagers: they die only with their house.)
@@ -31,11 +36,10 @@ cat << EOF
             .iter()
             .find(|building| ${v}unit.kind == UnitKind::Villager && Some(building.id) == ${v}unit.home);
         if let Some(${v}house) = ${v}home {
-            ${v}unit.tribute = ${v}unit.tribute.saturating_sub(1);
-            if ${v}unit.tribute == 0 {
-                ${!gold}[${v}unit.owner] += TRIBUTE;
-                ${v}unit.tribute = TRIBUTE_TURNS;
-            }
+            let ${v}quick = ${!neighbors}.contains(&${v}house.id);
+            let ${v}work_turns = if ${v}quick { NEIGHBOR_WORK_TURNS } else { WORK_TURNS };
+            let ${v}rest_turns = if ${v}quick { NEIGHBOR_REST_TURNS } else { REST_TURNS };
+            ${v}unit.speed = if ${v}quick { NEIGHBOR_SPEED } else { UNIT_SPEED };
 
             // where it works (and the thing it works, to face), and home
             let ${v}chore_at: Option<(Vec2, Vec2)> = match ${v}unit.tool {
@@ -65,14 +69,14 @@ cat << EOF
                                 ${v}unit.repath = true;
                                 ${v}unit.chore = Chore::ToWork;
                             }
-                            None => ${v}unit.timer = REST_TURNS,
+                            None => ${v}unit.timer = ${v}rest_turns,
                         }
                     }
                 }
                 Chore::ToWork => {
                     if ${v}arrived {
                         ${v}unit.chore = Chore::Working;
-                        ${v}unit.timer = WORK_TURNS;
+                        ${v}unit.timer = ${v}work_turns;
                         ${v}unit.working = true;
                         if let Some((_, ${v}thing)) = ${v}chore_at {
                             ${v}unit.flip = ${v}thing.x < ${v}unit.pos.x;
@@ -84,6 +88,10 @@ cat << EOF
                     if ${v}unit.timer == 0 {
                         ${v}unit.working = false;
                         ${v}unit.carrying = ${v}unit.tool != Tool::Hammer;
+                        if ${v}unit.tool == Tool::Hammer {
+                            ${!gold}[${v}unit.owner] += TRIBUTE;
+                            ${v}unit.tribute += 1;
+                        }
                         if ${v}unit.tool == Tool::Knife {
                             for ${v}prop in ${!props}.iter_mut() {
                                 if ${v}prop.house == ${v}house.id && ${v}prop.kind == PropKind::Sheep {
@@ -99,9 +107,13 @@ cat << EOF
                 }
                 Chore::ToHome => {
                     if ${v}arrived {
+                        if ${v}unit.carrying {
+                            ${!gold}[${v}unit.owner] += TRIBUTE;
+                            ${v}unit.tribute += 1;
+                        }
                         ${v}unit.carrying = false;
                         ${v}unit.chore = Chore::Resting;
-                        ${v}unit.timer = REST_TURNS;
+                        ${v}unit.timer = ${v}rest_turns;
                     }
                 }
             }
@@ -116,7 +128,7 @@ cat << EOF
                     ${v}unit.repath = true;
                     ${v}unit.chore = Chore::ToHome;
                 }
-                Chore::Resting if ${v}afraid => ${v}unit.timer = REST_TURNS,
+                Chore::Resting if ${v}afraid => ${v}unit.timer = ${v}rest_turns,
                 _ => {}
             }
         }

@@ -113,8 +113,13 @@ tests_for() {
     case "$1" in
         src/apply-command.sh | src/update-buildings.sh | src/world-reset.sh | \
             src/world-checksum.sh | src/apply-path.sh | src/leave-blocked.sh | src/net-recv.sh | \
-            src/net-turn-msg.sh | src/update-villagers.sh) echo lockstep ;;
-        src/can-place.sh) echo lockstep ;;
+            src/net-turn-msg.sh) echo lockstep ;;
+        src/update-villagers.sh) echo lockstep village ;;
+        src/neighbor-houses.sh) echo village hud ;;
+        src/can-place.sh) echo lockstep plots ;;
+        src/house-plots.sh | src/snap-plot.sh) echo plots ;;
+        src/anim-pace.sh | src/watch-tribute.sh | src/draw-tribute.sh) echo tribute ;;
+        src/draw-placement.sh) echo plots rts_flow ;;
         src/rival-orders.sh | src/update-defeat.sh) echo lockstep defeat ;;
         src/solo-switch.sh | src/draw-fallen.sh) echo defeat ;;
         src/separate-units.sh | src/block-enemies.sh) echo units ;;
@@ -160,7 +165,8 @@ for snippet in hud-layout update-hud update-placement update-select update-order
     join-reply draw-menu-buttons draw-code draw-notice update-fights strike outcome end-buttons \
     draw-outcome placing-scroll shoot fly draw-projectiles draw-damage leave-blocked update-raids draw-raid-warning \
     night-state draw-night music-mix update-defeat solo-switch draw-fallen boss-watch draw-boss draw-boss-death \
-    map-buttons key-scroll watch-attacks draw-attack-warning horn-wav which-night; do
+    map-buttons key-scroll watch-attacks draw-attack-warning horn-wav which-night neighbor-houses house-plots \
+    snap-plot anim-pace watch-tribute draw-tribute; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
 mutant missing "winters-edge.sh not written" src/maps/winters-edge.sh \
@@ -785,17 +791,17 @@ mutant bug "a new game keeps the last one's clock" src/world-reset.sh \
 mutant bug "Build Main Hall doesn't start placing" src/update-hud.sh \
     's/=> \${!placing} = Some(\${v}kind),/=> {}/'
 mutant bug "Train Pawn doesn't queue a pawn" src/update-hud.sh \
-    's/=> \${!outbox}\.push(Command::TrainPawn { hall: \${v}hall }),/=> {}/'
+    's/HudAction::TrainPawn => \${!outbox}\.extend(.*),$/HudAction::TrainPawn => {}/'
 mutant bug "a greyed-out button still works" src/update-hud.sh \
     's/if \${v}button\.enabled \&\& /if /'
 mutant bug "a press on the HUD places the hall" src/update-placement.sh \
     's/ && \${v}on_map//'
-mutant bug "the hall is placed in screen space, not world space" src/update-placement.sh \
-    's/ + \${!view}\.\([xy]\))/)/' all
+mutant bug "a building is placed at the mouse on screen, not where the ghost is" src/update-placement.sh \
+    's/x: \${!ghost_pos}\.x\.round() as i32,/x: ${v}mouse_x.round() as i32,/; s/y: \${!ghost_pos}\.y\.round() as i32,/y: ${v}mouse_y.round() as i32,/' all
 mutant bug "the ghost is opaque" src/draw-placement.sh \
     's/Color::new(1\.0, 1\.0, 1\.0, 0\.5)/WHITE/'
 mutant bug "the ghost doesn't follow the mouse" src/draw-placement.sh \
-    's/\${v}mouse_x + BUILDING_INFO/400.0 + BUILDING_INFO/'
+    's/\${!ghost_pos}\.x - \${!view}\.x + BUILDING_INFO/400.0 + BUILDING_INFO/'
 mutant bug "the HUD shows the starting gold, not the gold left" src/draw-hud.sh \
     's/format!("Gold: {}", \${!gold})/format!("Gold: {}", START_GOLD)/'
 mutant bug "Train Pawn shows without a hall selected" src/hud-buttons.sh \
@@ -805,9 +811,9 @@ mutant bug "Build Main Hall shows with nothing selected" src/hud-buttons.sh \
 mutant bug "Build Main Hall isn't greyed out without the gold" src/hud-buttons.sh \
     's/\${!gold} >= BUILDING_INFO\[\${v}kind as usize\]\.cost \&\& //'
 mutant bug "Train Pawn shows on an unfinished hall" src/hud-buttons.sh \
-    's/building\.kind == BuildingKind::MainHall \&\& building\.built >= BUILDING_INFO\[building\.kind as usize\]\.build_ticks/building.kind == BuildingKind::MainHall/'
+    's/let \${v}halls = \${v}selected_of(BuildingKind::MainHall);/let ${v}halls: Vec<\&Building> = ${!buildings}.iter().filter(|building| building.selected \&\& building.owner == ${!me} \&\& building.kind == BuildingKind::MainHall).collect();/'
 mutant bug "Train Pawn isn't greyed out while training" src/hud-buttons.sh \
-    's/ \&\& \${v}hall\.training == 0 \&\& / \&\& /'
+    's/hall\.training == 0 \&\& hall\.upgrading/hall.upgrading/'
 mutant bug "the HUD doesn't say a building is going up" src/draw-hud.sh \
     's/format!("{} (building)", \${v}name)/${v}name.to_string()/'
 mutant bug "the HUD doesn't show what's selected" src/draw-hud.sh \
@@ -1169,7 +1175,7 @@ mutant bug "ruins don't burn down" src/update-buildings.sh \
 mutant bug "villagers don't flee" src/update-villagers.sh \
     's/Chore::ToWork | Chore::Working if \${v}afraid => {/Chore::ToWork | Chore::Working if false => {/'
 mutant bug "villagers don't stay home" src/update-villagers.sh \
-    's/Chore::Resting if \${v}afraid => \${v}unit\.timer = REST_TURNS,/Chore::Resting if false => {}/'
+    's/Chore::Resting if \${v}afraid => \${v}unit\.timer = \${v}rest_turns,/Chore::Resting if false => {}/'
 mutant bug "villagers fear only monsters near them" src/update-villagers.sh \
     's/ || (\*at - \${v}house\.pos)\.length() < FLEE_RADIUS//'
 mutant bug "villagers fear only monsters near their house" src/update-villagers.sh \
@@ -1291,7 +1297,7 @@ mutant bug "a house goes up without a hall" src/can-place.sh \
 mutant bug "a house's yard needn't be clear" src/models.sh \
     's/clearance: HOUSE_YARD,/clearance: HOUSE_HITBOX,/' "lockstep"
 mutant bug "every house gets the same picture" src/apply-command.sh \
-    's/\${v}building\.variant = (\${v}picks\[0\] % 3) as u8;/${v}building.variant = 0;/'
+    's/\${v}plot_neighbor\.map_or((\${v}picks\[0\] % 3) as u8,/${v}plot_neighbor.map_or(0,/'
 mutant bug "the yard isn't shuffled" src/apply-command.sh \
     '/\${v}slots\.swap(\${v}i, \${v}j);/d'
 mutant bug "a yard's tree and gold stone don't block the ground" src/apply-command.sh \
@@ -1320,8 +1326,6 @@ mutant bug "a villager's work is cleared every tick" src/update-buildings.sh \
     's/if \${v}unit\.kind == UnitKind::Pawn {/if true {/'
 mutant bug "villagers never pay tribute" src/update-villagers.sh \
     's/\${!gold}\[\${v}unit\.owner\] += TRIBUTE;/let _ = ();/'
-mutant bug "villagers pay tribute every turn" src/update-villagers.sh \
-    's/\${v}unit\.tribute = TRIBUTE_TURNS;/${v}unit.tribute = 1;/'
 mutant bug "a villager with no house pays" src/update-villagers.sh \
     's/^        if let Some(\${v}house) = \${v}home {$/        if \${v}home.is_none() \&\& \${v}unit.kind == UnitKind::Villager { ${!gold}[${v}unit.owner] += TRIBUTE; }\n&/'
 mutant bug "villagers never go to work" src/update-villagers.sh \
@@ -1355,13 +1359,13 @@ mutant bug "the checksum ignores villagers" src/world-checksum.sh \
 mutant bug "Build Village House needs no hall" src/hud-buttons.sh \
     's/\${!placing}\.is_none() \&\& \${v}needs_met;/${!placing}.is_none();/'
 mutant bug "a full house sells villagers" src/hud-buttons.sh \
-    's/ \&\& \${v}living < HOUSE_VILLAGERS;/;/'
+    's/ \&\& \${v}room(house))/)/'
 mutant bug "Buy Villager isn't greyed out while training" src/hud-buttons.sh \
-    's/ \&\& \${v}house\.training == 0 \&\& / \&\& /'
+    's/house\.training == 0 \&\& house\.selling/house.selling/'
 mutant bug "Buy Villager shows on an unfinished house" src/hud-buttons.sh \
-    's/building\.kind == BuildingKind::House \&\& building\.built >= BUILDING_INFO\[building\.kind as usize\]\.build_ticks/building.kind == BuildingKind::House/'
+    's/let mut \${v}houses = \${v}selected_of(BuildingKind::House);/let mut ${v}houses: Vec<\&Building> = ${!buildings}.iter().filter(|building| building.selected \&\& building.owner == ${!me} \&\& building.kind == BuildingKind::House).collect();/'
 mutant bug "Buy Villager orders nothing" src/update-hud.sh \
-    's/=> \${!outbox}\.push(Command::BuyVillager { house: \${v}house }),/=> {}/'
+    's/HudAction::BuyVillager => \${!outbox}\.extend(.*),$/HudAction::BuyVillager => {}/'
 mutant bug "the HUD doesn't count villagers" src/draw-hud.sh \
     's/\${v}name, \${v}living, HOUSE_VILLAGERS/${v}name, 0, HOUSE_VILLAGERS/'
 mutant bug "a drag selects villagers" src/update-select.sh \
@@ -1416,9 +1420,9 @@ mutant bug "a sold house's yard stays" src/update-buildings.sh \
 mutant bug "a building keeps going up while coming down" src/update-buildings.sh \
     's/ \&\& \${v}building\.selling == 0 {/ {/'
 mutant bug "Sell isn't greyed out while training" src/hud-buttons.sh \
-    's/\${v}sold\.training == 0 \&\& \${v}sold\.upgrading == 0, None));/${v}sold.upgrading == 0, None));/'
+    's/\${v}sold\.training == 0 \&\& \${v}sold\.upgrading == 0, None, vec!\[\]));/${v}sold.upgrading == 0, None, vec![]));/'
 mutant bug "Train Pawn isn't greyed out while coming down" src/hud-buttons.sh \
-    's/ \&\& \${v}hall\.selling == 0;/;/'
+    's/ \&\& hall\.selling == 0)/)/'
 mutant bug "Sell orders nothing" src/update-hud.sh \
     's/=> \${!outbox}\.push(Command::SellBuilding { building: \${v}sold }),/=> {}/'
 mutant bug "a house's villagers add no take-down time" src/apply-command.sh \
@@ -1450,7 +1454,7 @@ mutant bug "no progress bar while coming down" src/draw-world.sh \
 mutant bug "a building coming down is drawn solid" src/draw-world.sh \
     's/ \&\& \${v}building\.selling == 0 { WHITE }/ { WHITE }/'
 mutant bug "the ghost isn't red where it can't go" src/draw-placement.sh \
-    's/if \${!placing_ok} { Color::new(1\.0, 1\.0, 1\.0, 0\.5) }/if true { Color::new(1.0, 1.0, 1.0, 0.5) }/'
+    's/let \${v}tint = if !\${!placing_ok} {/let ${v}tint = if false {/'
 mutant bug "the ghost thinks every spot is clear" src/can-place.sh \
     's/^    \${!ok} = .*/    ${!ok} = true;/' rts_flow
 mutant bug "a click where it can't go places it" src/update-placement.sh \
@@ -1693,9 +1697,9 @@ mutant bug "the upgrade button isn't greyed out while busy" src/hud-buttons.sh \
 mutant bug "Man Tower isn't greyed out without an upgraded fieldhouse" src/hud-buttons.sh \
     's/ \&\& \${v}idle \&\& \${v}needs_met/ \&\& ${v}idle/'
 mutant bug "Sell isn't greyed out while upgrading" src/hud-buttons.sh \
-    's/\${v}sold\.training == 0 \&\& \${v}sold\.upgrading == 0, None)/${v}sold.training == 0, None)/'
+    's/\${v}sold\.training == 0 \&\& \${v}sold\.upgrading == 0, None, vec!\[\])/${v}sold.training == 0, None, vec![])/'
 mutant bug "Train Pawn isn't greyed out while the hall upgrades" src/hud-buttons.sh \
-    's/ \&\& \${v}hall\.upgrading == 0//'
+    's/ \&\& hall\.upgrading == 0//'
 mutant bug "the upgrade button orders nothing" src/update-hud.sh \
     's/=> \${!outbox}\.push(Command::Upgrade { building: \${v}upgraded }),/=> {}/'
 mutant bug "the HUD doesn't name a building's level" src/draw-hud.sh \
@@ -1863,37 +1867,194 @@ mutant bug "a warrior never runs" src/unit-sheet.sh \
 mutant bug "warriors get no Move" src/hud-buttons.sh \
     's/^    if \${v}units {$/    if ${v}pawns {/'
 mutant bug "Train Warrior shows on an unfinished barracks" src/hud-buttons.sh \
-    's/building\.kind == BuildingKind::Barracks \&\& building\.built >= BUILDING_INFO\[building\.kind as usize\]\.build_ticks/building.kind == BuildingKind::Barracks/'
+    's/let \${v}barracks = \${v}selected_of(BuildingKind::Barracks);/let ${v}barracks: Vec<\&Building> = ${!buildings}.iter().filter(|building| building.selected \&\& building.owner == ${!me} \&\& building.kind == BuildingKind::Barracks).collect();/'
 mutant bug "Train Warrior isn't greyed out while training" src/hud-buttons.sh \
-    's/ \&\& \${v}barracks\.training == 0 \&\& / \&\& /'
+    's/barracks\.training == 0 \&\& barracks\.selling/barracks.selling/'
 mutant bug "Train Warrior isn't greyed out without the gold" src/hud-buttons.sh \
     's/\${!gold} >= WARRIOR_COST \&\& //'
 mutant bug "the buttons stay in two rows" src/hud-buttons.sh \
     's/if \${v}wanted\.len() > 4 { 3 } else { 2 }/2/'
 mutant bug "Train Warrior orders nothing" src/update-hud.sh \
-    's/=> \${!outbox}\.push(Command::TrainWarrior { barracks: \${v}barracks }),/=> {}/'
+    's/\${!outbox}\.extend(\${v}button\.targets\.iter()\.map(|barracks| Command::TrainWarrior { barracks: \*barracks }))/()/'
 mutant bug "the HUD doesn't count warriors" src/draw-hud.sh \
     's/"1 Warrior"\.to_string()/"Nothing selected".to_string()/; s/format!("{} Warriors", \${v}warriors)/"Nothing selected".to_string()/'
 
+# ---- the village economy (neighbor-houses.sh, update-villagers.sh, house-plots.sh,
+# snap-plot.sh, draw-placement.sh, update-placement.sh, bulk buying, double click) ----
+mutant bug "any player's house is a neighbor" src/neighbor-houses.sh \
+    's/other\.owner == house\.owner \&\& //'
+mutant bug "a house still going up is a neighbor" src/neighbor-houses.sh \
+    's/building\.kind == BuildingKind::House \&\& building\.built >= BUILDING_INFO\[building\.kind as usize\]\.build_ticks/building.kind == BuildingKind::House/'
+mutant bug "a neighbor is above, not beside" src/neighbor-houses.sh \
+    's/vec2(NEIGHBOR_GAP, 0\.0)/vec2(0.0, NEIGHBOR_GAP)/g'
+mutant bug "a house near the plot is a neighbor" src/neighbor-houses.sh \
+    's/other\.pos == house\.pos + vec2(NEIGHBOR_GAP, 0\.0)/other.pos.distance(house.pos + vec2(NEIGHBOR_GAP, 0.0)) < 2.0/'
+mutant bug "only a neighbor on the right counts" src/neighbor-houses.sh \
+    's/ || other\.pos == house\.pos - vec2(NEIGHBOR_GAP, 0\.0)//'
+mutant bug "a neighbor doesn't speed up the work" src/update-villagers.sh \
+    's/let \${v}work_turns = if \${v}quick { NEIGHBOR_WORK_TURNS } else { WORK_TURNS };/let ${v}work_turns = WORK_TURNS;/'
+mutant bug "a neighbor doesn't speed up the rest" src/update-villagers.sh \
+    's/let \${v}rest_turns = if \${v}quick { NEIGHBOR_REST_TURNS } else { REST_TURNS };/let ${v}rest_turns = REST_TURNS;/'
+mutant bug "villagers ignore their neighbors" src/update-villagers.sh \
+    's/let \${v}quick = \${!neighbors}\.contains(\&\${v}house\.id);/let ${v}quick = false;/'
+mutant bug "plots beside the rival's houses" src/house-plots.sh \
+    's/if \${v}house\.owner == \${!me} \&\& /if /'
+mutant bug "plots beside a house still going up" src/house-plots.sh \
+    's/ \&\& \${v}finished {/ {/'
+mutant bug "a plot between two houses is listed twice" src/house-plots.sh \
+    's/if !\${!plots}\.contains(\&\${v}plot) {/if true {/'
+mutant bug "plots while placing any building" src/house-plots.sh \
+    's/if \${!placing} == Some(BuildingKind::House) {/if ${!placing}.is_some() {/'
+mutant bug "the ghost never snaps" src/snap-plot.sh \
+    's/\.filter(|plot| plot\.distance(\${v}mouse) <= SNAP_RADIUS)/.filter(|_| false)/'
+mutant bug "the ghost snaps from any distance" src/snap-plot.sh \
+    's/\.filter(|plot| plot\.distance(\${v}mouse) <= SNAP_RADIUS)/.filter(|_| true)/'
+mutant bug "a snapped ghost doesn't glow gold" src/draw-placement.sh \
+    's/} else if \${!ghost_snapped} {/} else if false {/'
+mutant bug "the plots aren't drawn" src/draw-placement.sh \
+    's/for \${v}plot in \${!plots}\.iter() {/for ${v}plot in ${!plots}.iter().filter(|_| false) {/'
+mutant bug "the plots are drawn out of the view" src/draw-placement.sh \
+    's/\${v}plot\.x - \${!view}\.x + ROW_HOUSE_GROUND\.x/${v}plot.x + ROW_HOUSE_GROUND.x/'
+mutant bug "Train Pawn trains at the first hall only" src/update-hud.sh \
+    's/targets\.iter()\.map(|hall|/targets.iter().take(1).map(|hall|/'
+mutant bug "Buy Villager buys in the first house only" src/update-hud.sh \
+    's/targets\.iter()\.map(|house|/targets.iter().take(1).map(|house|/'
+mutant bug "Buy Villager is greyed out unless every house is free" src/hud-buttons.sh \
+    's/let \${v}enabled = \${!gold} >= VILLAGER_COST \&\& !\${v}free\.is_empty();/let ${v}enabled = ${!gold} >= VILLAGER_COST \&\& ${v}free.len() == ${v}houses.len();/'
+mutant bug "the bar follows the building done last" src/hud-buttons.sh \
+    's/if soonest\.is_none_or(|soonest| wait\.0 < soonest\.0)/if soonest.is_none_or(|soonest| wait.0 > soonest.0)/'
+mutant bug "the gold bar ignores a neighbor's faster tribute" src/hud-buttons.sh \
+    's/{ NEIGHBOR_TRIBUTE_TURNS } else { TRIBUTE_TURNS };/{ TRIBUTE_TURNS } else { TRIBUTE_TURNS };/'
+mutant bug "the HUD doesn't say a house has a neighbor" src/draw-hud.sh \
+    's/let \${v}neighbor = if \${!neighbors}\.contains(\&\${v}building\.id) {/let ${v}neighbor = if false {/'
+mutant bug "no double click" src/update-select.sh \
+    's/\.is_some_and(|(id, at)| Some(id) == /.is_some_and(|(id, at)| false \&\& Some(id) == /'
+mutant bug "a double click selects every kind" src/update-select.sh \
+    's/\${v}building\.kind == \${v}kind \&\& \${v}picture\.overlaps(\&\${v}screen)/${v}picture.overlaps(\&${v}screen)/'
+mutant bug "a double click selects off screen" src/update-select.sh \
+    's/\${v}building\.kind == \${v}kind \&\& \${v}picture\.overlaps(\&\${v}screen)/${v}building.kind == ${v}kind/'
+mutant bug "a double click has no time limit" src/update-select.sh \
+    's/ \&\& \${v}now - at <= DOUBLE_CLICK_SECS//'
+mutant bug "a double click on two buildings" src/update-select.sh \
+    's/|(id, at)| Some(id) == \${v}clicked \&\& /|(_id, at)| ${v}clicked.is_some() \&\& /'
+
+# ---- row houses, and the village's work showing (can-place.sh, apply-command.sh,
+# update-villagers.sh, anim-pace.sh, watch-tribute.sh, draw-tribute.sh) ----
+mutant bug "a house on a plot needs its whole yard clear" src/can-place.sh \
+    's/let \${v}clearances = if \${v}on_plot {/let ${v}clearances = if false {/'
+mutant bug "a house on a plot needs only its footprint clear" src/can-place.sh \
+    's/vec!\[\${v}hitbox, ROW_YARD\]/vec![${v}hitbox]/'
+mutant bug "a house on a plot gets a side yard" src/apply-command.sh \
+    's/if \${v}on_plot { ROW_YARD_SLOTS\.to_vec() }/if false { ROW_YARD_SLOTS.to_vec() }/'
+mutant bug "every house gets a row yard" src/apply-command.sh \
+    's/if \${v}on_plot { ROW_YARD_SLOTS\.to_vec() }/if true { ROW_YARD_SLOTS.to_vec() }/'
+mutant bug "a neighbor house's villagers don't walk faster" src/update-villagers.sh \
+    's/\${v}unit\.speed = if \${v}quick { NEIGHBOR_SPEED } else { UNIT_SPEED };/${v}unit.speed = UNIT_SPEED;/'
+mutant bug "a villager's speed isn't in the checksum" src/world-checksum.sh \
+    '/\${v}unit\.speed\.to_bits(),/d'
+mutant bug "villagers animate at the frame's pace" src/anim-pace.sh \
+    's/if \${!unit}\.kind == UnitKind::Villager {/if false {/'
+mutant bug "every unit animates at its speed's pace" src/anim-pace.sh \
+    's/if \${!unit}\.kind == UnitKind::Villager {/if true {/'
+mutant bug "no tribute pops up" src/watch-tribute.sh \
+    's/if \${v}unit\.tribute > \${v}before {/if false {/'
+mutant bug "a tribute pops up every frame" src/watch-tribute.sh \
+    's/if \${v}unit\.tribute > \${v}before {/if ${v}unit.tribute >= ${v}before {/'
+mutant bug "the rival's tribute pops up" src/watch-tribute.sh \
+    's/unit\.owner == \${!me} \&\& unit\.kind == UnitKind::Villager/unit.kind == UnitKind::Villager/'
+mutant bug "a tribute pop stays" src/watch-tribute.sh \
+    's/\.retain(|(_, at)| \${!now} - at < TRIBUTE_POP_SECS);/.retain(|_| true);/'
+mutant bug "a tribute pop doesn't float up" src/draw-tribute.sh \
+    's/ - 48\.0 \* \${v}age//'
+mutant bug "a tribute pop doesn't fade" src/draw-tribute.sh \
+    's/let \${v}alpha = 1\.0 - \${v}age;/let ${v}alpha = 1.0;/'
+mutant bug "a tribute pop isn't in the view" src/draw-tribute.sh \
+    's/\${v}at\.x - \${!view}\.x/${v}at.x/'
+
+# ---- paying on delivery, the quicker houses first, the pop's shadow and
+# double-clicking units (update-villagers.sh, models.sh, hud-buttons.sh,
+# draw-tribute.sh, update-select.sh) ----
+mutant bug "a villager home with its load doesn't pay" src/update-villagers.sh \
+    's/if \${v}unit\.carrying {/if false {/'
+mutant bug "a villager home with nothing pays" src/update-villagers.sh \
+    's/if \${v}unit\.carrying {/if true {/'
+mutant bug "a hammer doesn't pay" src/update-villagers.sh \
+    's/if \${v}unit\.tool == Tool::Hammer {/if false {/'
+mutant bug "every villager pays as it's done working" src/update-villagers.sh \
+    's/if \${v}unit\.tool == Tool::Hammer {/if true {/'
+mutant bug "a tribute paid isn't counted" src/update-villagers.sh \
+    '/\${v}unit\.tribute += 1;/d'
+mutant bug "the sheep stays away ten seconds" src/models.sh \
+    's/const SHEEP_AWAY_TURNS: u32 = NEIGHBOR_REST_TURNS;/const SHEEP_AWAY_TURNS: u32 = 100;/' village
+mutant bug "Buy Villager buys in building order" src/hud-buttons.sh \
+    '/\${v}houses\.sort_by_key(|building| !\${!neighbors}\.contains(&building\.id));/d'
+mutant bug "the gold bar ignores the walk it's on" src/hud-buttons.sh \
+    's/let \${v}leg = ((unit\.target - unit\.pos)\.length() \/ (unit\.speed \* TICK_SECS \* TICKS_PER_TURN as f32))\.ceil() as u32;/let ${v}leg = 0u32;/'
+mutant bug "the gold bar ignores a villager's speed" src/hud-buttons.sh \
+    's/(unit\.speed \* TICK_SECS \* TICKS_PER_TURN as f32)/(UNIT_SPEED * TICK_SECS * TICKS_PER_TURN as f32)/'
+mutant bug "the gold bar reckons a hammer as carrying a load" src/hud-buttons.sh \
+    's/match (unit\.chore, unit\.tool == Tool::Hammer) {/match (unit.chore, false) {/'
+mutant bug "the gold bar reckons a villager resting without its walks" src/hud-buttons.sh \
+    's/(Chore::Resting, false) => unit\.timer + \${v}walk + \${v}work + \${v}walk,/(Chore::Resting, false) => unit.timer + ${v}work,/'
+mutant bug "the gold bar reckons a villager that ran home as carrying" src/hud-buttons.sh \
+    's/(Chore::ToHome, false) if unit\.carrying => \${v}leg,/(Chore::ToHome, false) => ${v}leg,/'
+mutant bug "the gold bar reckons a neighbor house's round as a lone one's" src/hud-buttons.sh \
+    's/let \${v}work = if \${v}quick { NEIGHBOR_WORK_TURNS } else { WORK_TURNS };/let ${v}work = WORK_TURNS;/'
+mutant bug "a tribute pop has no shadow" src/draw-tribute.sh \
+    '/draw_text(&\${v}text, \${v}x + TRIBUTE_SHADOW/d'
+mutant bug "a tribute pop's shadow isn't offset" src/draw-tribute.sh \
+    's/\${v}x + TRIBUTE_SHADOW, \${v}y + TRIBUTE_SHADOW/${v}x, ${v}y/'
+mutant bug "a tribute pop's shadow doesn't fade" src/draw-tribute.sh \
+    's/0\.85 \* \${v}alpha/0.85/'
+mutant bug "a tribute pop's shadow is drawn over it" src/draw-tribute.sh \
+    '/draw_text(&\${v}text, \${v}x + TRIBUTE_SHADOW/{h;d};/draw_text(&\${v}text, \${v}x, \${v}y,/G'
+mutant bug "a double click on a unit selects just it" src/update-select.sh \
+    's/if let Some(\${v}kind) = \${v}double_unit_kind {/if let Some(${v}kind) = None::<UnitKind> {/'
+mutant bug "a double click on a unit selects its kind off screen" src/update-select.sh \
+    's/\${v}unit\.kind == \${v}kind \&\& \${v}rect\.overlaps(&\${v}screen)/${v}unit.kind == ${v}kind/'
+mutant bug "a double click on a unit selects every kind" src/update-select.sh \
+    's/\${v}unit\.kind == \${v}kind \&\& \${v}rect\.overlaps(&\${v}screen)/${v}rect.overlaps(\&${v}screen)/'
+
+# ---- a row of houses matching, linked by fences (apply-command.sh,
+# draw-world.sh) ----
+mutant bug "a row house gets a picture of its own" src/apply-command.sh \
+    's/\${v}plot_neighbor\.map_or((\${v}picks\[0\] % 3) as u8, |neighbor| neighbor\.variant)/(${v}picks[0] % 3) as u8/'
+mutant bug "neighbor houses aren't linked" src/draw-world.sh \
+    's/let \${v}linked = /let ${v}linked = false \&\& /'
+mutant bug "a house going up beside a neighbor is linked" src/draw-world.sh \
+    's/^\( *\)\${!neighbors}\.contains(&building\.id)$/\1true/'
+mutant bug "an unseen rival pair is linked" src/draw-world.sh \
+    '/^ *\&\& (\(building\|\${v}b\)\.owner == \${!me} || \(building\|\${v}b\)\.seen)$/d'
+mutant bug "the link fence isn't by the houses' backs" src/draw-world.sh \
+    's/\${v}b\.pos\.y + NEIGHBOR_FENCE_Y - \${!view}\.y/${v}b.pos.y - ${!view}.y/'
+mutant bug "the link fence is sorted by the houses' feet" src/draw-world.sh \
+    's/\${v}b\.pos\.y + NEIGHBOR_FENCE_Y + TILE, \${v}link/${v}b.pos.y, ${v}link/'
+mutant bug "the link fence's ends are swapped" src/draw-world.sh \
+    's/\[2usize, 1\]/[1usize, 2]/'
+mutant bug "the link fence's pieces overlap" src/draw-world.sh \
+    's/ + \${v}k as f32 \* TILE - \${!view}\.x/ - ${!view}.x/'
+mutant bug "the link fence runs to the left" src/draw-world.sh \
+    's/building\.pos == \${v}b\.pos + vec2(NEIGHBOR_GAP, 0\.0)/building.pos == ${v}b.pos - vec2(NEIGHBOR_GAP, 0.0)/'
+
 # ---- the HUD buttons' progress bars (hud-buttons.sh, draw-hud.sh) ----
 mutant bug "the gold bar waits only for the first round of tributes" src/hud-buttons.sh \
-    's/+ \${v}round \* TRIBUTE_TURNS) as f32;/+ 0 * ${v}round * TRIBUTE_TURNS) as f32;/'
+    's/\${v}due\[\${v}soonest\]\.0 += \${v}due\[\${v}soonest\]\.1;/${v}due[${v}soonest].0 += 0;/'
 mutant bug "the gold bar takes the villagers in their order, not soonest first" src/hud-buttons.sh \
-    '/^    \${v}tributes\.sort();$/d'
+    's/if \*turn < \${v}due\[\${v}soonest\]\.0 {/if false \&\& *turn < ${v}due[${v}soonest].0 {/'
 mutant bug "the gold bar waits a tribute too many" src/hud-buttons.sh \
-    's/\.div_ceil(TRIBUTE) as usize - 1;/.div_ceil(TRIBUTE) as usize;/'
+    's/let \${v}needed = (cost - \${!gold})\.div_ceil(TRIBUTE);/let ${v}needed = (cost - ${!gold}).div_ceil(TRIBUTE) + 1;/'
 mutant bug "the gold bar fills by the gold, not the time" src/hud-buttons.sh \
-    's/(1\.0 - \${v}turns \* \${v}income \/ cost as f32)\.clamp(0\.0, 1\.0)/(${!gold} as f32 \/ cost as f32).clamp(0.0, 1.0)/'
+    's/(1\.0 - \${v}turns as f32 \* \${v}income \/ cost as f32)\.clamp(0\.0, 1\.0)/(${!gold} as f32 \/ cost as f32).clamp(0.0, 1.0)/'
 mutant bug "the bar follows the fastest wait" src/hud-buttons.sh \
     's/if slowest\.is_none_or(|slowest| wait\.0 > slowest\.0)/if slowest.is_none_or(|slowest| wait.0 < slowest.0)/'
 mutant bug "no bar short of gold" src/hud-buttons.sh \
-    's/Some((\${v}turns, (1\.0/Some((f32::INFINITY, (1.0/'
+    's/Some((\${v}turns as f32, (1\.0/Some((f32::INFINITY, (1.0/'
 mutant bug "a bar with no income" src/hud-buttons.sh \
     '0,/Some((f32::INFINITY, 0\.0))/ s/Some((f32::INFINITY, 0\.0))/Some((1.0e9, 0.0))/'
 mutant bug "a bar while what it needs isn't started" src/hud-buttons.sh \
     's/\.fold((f32::INFINITY, 0\.0), |closest, wait| if wait\.0 < closest\.0 { wait } else { closest })/.fold((1.0e9, 0.0), |closest, wait| if wait.0 < closest.0 { wait } else { closest })/'
 mutant bug "a bar on a full house" src/hud-buttons.sh \
-    's/let \${v}full_wait = Some((f32::INFINITY, 0\.0))\.filter(|_| \${v}living >= HOUSE_VILLAGERS);/let ${v}full_wait: Option<(f32, f32)> = None;/'
+    's/else { Some((f32::INFINITY, 0\.0)) })/else { None })/'
 mutant bug "a bar while placing" src/hud-buttons.sh \
     's/let \${v}placing_wait = \${!placing}\.map(|_| (f32::INFINITY, 0\.0));/let ${v}placing_wait: Option<(f32, f32)> = None;/'
 mutant bug "a bar on a building coming down" src/hud-buttons.sh \

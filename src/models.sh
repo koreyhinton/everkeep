@@ -367,6 +367,10 @@ cat << 'EOF'
     // a left press and release closer than this (screen pixels) is a click,
     // not a drag
     const DRAG_THRESHOLD: f32 = 5.0;
+    // a second click on the same building this soon after the first (in
+    // seconds) is a double click: every building of its kind on screen
+    // (update-select.sh)
+    const DOUBLE_CLICK_SECS: f64 = 0.35;
 
     // economy
     const START_GOLD: u32 = 500;
@@ -383,25 +387,68 @@ cat << 'EOF'
     const MAN_TOWER_COST: u32 = 100;
     const HALL_2_COST: u32 = 400;
     const HALL_3_COST: u32 = 600;
-    // each villager pays its lord TRIBUTE gold every TRIBUTE_TURNS turns (10 s)
+    // each villager pays its lord TRIBUTE gold for each load it carries
+    // home (a hammer's, each time it's done mending its house)
     const TRIBUTE: u32 = 10;
-    const TRIBUTE_TURNS: u32 = 100;
     // a house holds this many villagers, one with each tool. The first
     // comes free when the house is finished (so a house always means an
     // income); the rest are bought. Selling the house sends the bought ones
     // away first, each paying back VILLAGER_COST; the free one stays until
     // the house is down, and goes with it.
     const HOUSE_VILLAGERS: usize = 4;
-    // a slaughtered sheep comes back to its yard after this many turns (10 s)
-    const SHEEP_AWAY_TURNS: u32 = 100;
+    // a slaughtered sheep comes back to its yard after this many turns
+    // (1.9 s), so it's back before its villager has walked home and rested
+    // (even a neighbor house's, quicker), and the knife's round is no
+    // longer than the others'
+    const SHEEP_AWAY_TURNS: u32 = NEIGHBOR_REST_TURNS;
     // taking down a house takes this many more ticks (2 s) for each bought
     // villager living there: they leave one at a time, each paying back
     // VILLAGER_COST as it goes, and then the house comes down
     const VILLAGER_SELL_TICKS: u32 = 2 * 60;
-    // a villager works its chore this many turns (3 s), then rests at home
-    // this many (1 s)
-    const WORK_TURNS: u32 = 30;
-    const REST_TURNS: u32 = 10;
+    // a villager works its chore this many turns (6 s), then rests at home
+    // this many (2.4 s); its walks there and back take about
+    // ROUND_WALK_TURNS each, so a round, and a tribute, comes about every
+    // TRIBUTE_TURNS (10 s; the HUD's gold bar reckons with these)
+    const WORK_TURNS: u32 = 60;
+    const REST_TURNS: u32 = 24;
+    const ROUND_WALK_TURNS: u32 = 8;
+    const TRIBUTE_TURNS: u32 = REST_TURNS + WORK_TURNS + 2 * ROUND_WALK_TURNS;
+    // a house has a plot on its left and its right, two houses' widths
+    // along (the older house's side prop between them): another finished
+    // house of its owner's standing on one (exactly) makes the two
+    // neighbors, and a neighbor house's villagers work a fifth faster:
+    // resting and working a fifth faster and walking a quarter faster, so
+    // a tribute about every 8 s (one neighbor or two, the same; worked out by
+    // neighbor-houses.sh, never stored)
+    const NEIGHBOR_GAP: f32 = 256.0;
+    const NEIGHBOR_WORK_TURNS: u32 = WORK_TURNS * 4 / 5;
+    const NEIGHBOR_REST_TURNS: u32 = REST_TURNS * 4 / 5;
+    const NEIGHBOR_SPEED: f32 = UNIT_SPEED * 1.25;
+    const NEIGHBOR_WALK_TURNS: u32 = ROUND_WALK_TURNS * 4 / 5;
+    // the fence linking two neighbors runs along the gap between them, its
+    // top this far above the houses' feet, by their backs (drawn in
+    // draw-world.sh)
+    const NEIGHBOR_FENCE_Y: f32 = -96.0;
+    const NEIGHBOR_TRIBUTE_TURNS: u32 = NEIGHBOR_REST_TURNS + NEIGHBOR_WORK_TURNS + 2 * NEIGHBOR_WALK_TURNS;
+    // a house built on a plot (beside a house of its owner's) has a row
+    // yard: its tree, gold stone and sheep in a row in front of it
+    // (ROW_YARD_SLOTS, shuffled), none at its sides, so only its footprint
+    // and ROW_YARD (the row's ground) must be clear. The row clears the
+    // older house's side prop and front props by a cell (CELL), so a house
+    // fits between two others too.
+    const ROW_YARD_SLOTS: [Vec2; 3] = [Vec2::new(-64.0, 80.0), Vec2::new(0.0, 80.0), Vec2::new(64.0, 80.0)];
+    const ROW_YARD: Rect = Rect::new(-96.0, 48.0, 192.0, 32.0);
+    // the ground a row house takes, footprint and row, as a plot shows it
+    // (draw-placement.sh)
+    const ROW_HOUSE_GROUND: Rect = Rect::new(-96.0, -96.0, 192.0, 176.0);
+    // placing a house, the ghost snaps onto a free plot this close to the
+    // mouse (in the world): a house's width and a half (snap-plot.sh)
+    const SNAP_RADIUS: f32 = 96.0;
+    // a villager's "+10" floats up from its house for this long (seconds)
+    // when it pays (watch-tribute.sh, draw-tribute.sh)
+    const TRIBUTE_POP_SECS: f64 = 1.2;
+    // its shadow's offset, down and right (pixels)
+    const TRIBUTE_SHADOW: f32 = 2.0;
 
     // building and training take sim ticks (60 a second)
     const HALL_BUILD_TICKS: u32 = 20 * 60;
@@ -1000,9 +1047,9 @@ cat << 'EOF'
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum HudAction {
         Build(BuildingKind), // start placing it (a pawn is selected)
-        TrainPawn(u32),      // at this hall
-        TrainWarrior(u32),   // at this barracks
-        BuyVillager(u32),    // at this house
+        TrainPawn,           // at each of its button's targets (halls)
+        TrainWarrior,        // at each of its button's targets (barracks)
+        BuyVillager,         // at each of its button's targets (houses)
         Upgrade(u32),        // this building, to its next level
         Sell(u32),           // this building
         CancelSell(u32),     // stop taking this building down
@@ -1046,6 +1093,9 @@ cat << 'EOF'
         // how far a greyed-out button has come to being ready (0 to 1),
         // drawn as a bar along its bottom; None when it isn't on its way
         progress: Option<f32>,
+        // the buildings it acts on, one command each (Train Pawn, Train
+        // Warrior and Buy Villager: every free one selected)
+        targets: Vec<u32>,
     }
 
     struct Unit {
@@ -1069,7 +1119,7 @@ cat << 'EOF'
         kind: UnitKind,
         // a villager's: its tool, its house, where it is in its round (and
         // the turns left in this part), whether it's carrying its load home,
-        // and the turns until its next tribute
+        // and how many tributes it's paid (watch-tribute.sh watches it)
         tool: Tool,
         home: Option<u32>,
         chore: Chore,
@@ -1233,6 +1283,16 @@ cat << 'EOF'
         me: usize,      // this player's index
         placing: Option<BuildingKind>,
         placing_ok: bool, // the building being placed can go under the mouse (else the ghost is red)
+        // where the building being placed goes (in the world): under the
+        // mouse, or snapped onto a plot beside a house (snap-plot.sh), and
+        // whether it's snapped, and the free plots, for draw-placement.sh
+        // (all local)
+        ghost_pos: Vec2,
+        ghost_snapped: bool,
+        plots: Vec<Vec2>,
+        // the building last clicked, and when (get_time), for a double click
+        // (update-select.sh; local)
+        last_click: Option<(u32, f64)>,
         drag_start: Option<Vec2>, // screen space
         view: Vec2,               // world position of the screen's top-left
         next_id: u32,             // the id of the next unit or building
@@ -1265,6 +1325,11 @@ cat << 'EOF'
         // minimap's pings (where, and the tick of its last hit), the tick of
         // the last hit, and the tick the alarm (banner and horn) last went off
         seen_wounds: Vec<(u32, u32)>,
+        // this player's villagers' tribute counts as last seen, and the
+        // "+10"s popping up from houses whose villagers just paid (where,
+        // and when), from watch-tribute.sh for draw-tribute.sh (local)
+        seen_tribute: Vec<(u32, u32)>,
+        tribute_pops: Vec<(Vec2, f64)>,
         attacks: Vec<(Vec2, u32)>,
         attack_last: Option<u32>,
         attack_alarm: Option<u32>,
@@ -1297,6 +1362,10 @@ cat << 'EOF'
         me: 0,
         placing: None,
         placing_ok: false,
+        ghost_pos: Vec2::ZERO,
+        ghost_snapped: false,
+        plots: Vec::new(),
+        last_click: None,
         drag_start: None,
         view: Vec2::ZERO,
         next_id: 0,
@@ -1320,6 +1389,8 @@ cat << 'EOF'
         following: false,
         panning: false,
         seen_wounds: Vec::new(),
+        seen_tribute: Vec::new(),
+        tribute_pops: Vec::new(),
         attacks: Vec::new(),
         attack_last: None,
         attack_alarm: None,

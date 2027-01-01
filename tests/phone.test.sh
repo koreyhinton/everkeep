@@ -27,6 +27,8 @@ export ${v}hbtn_Placing=world.placing
 export ${v}hbtn_Moving=world.moving
 export ${v}hbtn_Attacking=world.attacking
 export ${v}hbtn_Me=world.me
+export ${v}hbtn_Neighbors=${v}hbtnnb_Neighbors
+export ${v}hbtnnb_Buildings=world.buildings
 export ${v}hbtn_HudButtons=hud_buttons
 export ${v}drawhud_Units=world.units
 export ${v}drawhud_Buildings=world.buildings
@@ -35,6 +37,8 @@ export ${v}drawhud_Placing=world.placing
 export ${v}drawhud_Moving=world.moving
 export ${v}drawhud_Attacking=world.attacking
 export ${v}drawhud_Me=world.me
+export ${v}drawhud_Neighbors=${v}drawhudnb_Neighbors
+export ${v}drawhudnb_Buildings=world.buildings
 export ${v}drawhud_HudButtons=hud_buttons
 export ${v}drawhud_Upkeep=upkeep
 export ${v}quests_Objectives=world.objectives[world.me]
@@ -143,11 +147,13 @@ struct Frame {
 fn overlays(world: &World, size: (f32, f32)) -> Frame {
     SCREEN.with(|screen| *screen.borrow_mut() = size);
     ` ./hud-layout.sh ${v}layout_ `
+    ` ./neighbor-houses.sh ${v}hbtnnb_ `
     ` ./hud-buttons.sh ${v}hbtn_ `
     let stats = [Stats { villagers: 12, houses: 3, monsters_killed: 0, city_value: 98765 }; 2];
     PART.with(|part| *part.borrow_mut() = "hud");
     // the longest the night's state gets
     let upkeep = Some((true, "Gluttonous · dawn in 3:59".to_string()));
+    ` ./neighbor-houses.sh ${v}drawhudnb_ `
     ` ./draw-hud.sh ${v}drawhud_ `
     PART.with(|part| *part.borrow_mut() = "objectives");
     ` ./draw-objectives.sh ${v}quests_ `

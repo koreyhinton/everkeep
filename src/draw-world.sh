@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units Buildings Props View BuildingTextures PawnTextures PropTextures Tiles TreeTextures Me Light BarTextures Lairs Landmarks LairTextures FenceTexture
+. ${NSMAP}/bind ${v} Units Buildings Props View BuildingTextures PawnTextures PropTextures Tiles TreeTextures Me Light BarTextures Lairs Landmarks LairTextures FenceTexture Neighbors
 
 cat << EOF
 
@@ -19,6 +19,9 @@ cat << EOF
     // FenceTexture is the Wooden Fence's 4 x 3 sheet of 64 px pieces: a
     // fence tile draws the piece FENCE_PIECES gives for its fence
     // neighbors, in its tile, sorted by its tile's bottom like a tree.
+    // Two neighbor houses (Neighbors, from neighbor-houses.sh) are linked by
+    // a short run of it behind them, across the gap between (a left and a
+    // right end piece), sorted by its bottom, where the houses' backs are.
     let ${v}building = 0u8;
     let ${v}unit = 1u8;
     let ${v}tree = 2u8;
@@ -26,12 +29,28 @@ cat << EOF
     let ${v}lair = 4u8;
     let ${v}fence = 5u8;
     let ${v}landmark = 6u8;
+    let ${v}link = 7u8;
     let mut ${v}order: Vec<(f32, u8, usize)> = vec![]; // (y, kind, index)
     // under the fog: a rival building once seen, a rival unit only while the
     // fog cell at its feet is at least half lit (Light, from update-fog.sh)
     for (${v}i, ${v}b) in ${!buildings}.iter().enumerate() {
         if ${v}b.owner == ${!me} || ${v}b.seen {
             ${v}order.push((${v}b.pos.y, ${v}building, ${v}i));
+        }
+    }
+    // the links: each house on show with a neighbor on show on its right
+    for (${v}i, ${v}b) in ${!buildings}.iter().enumerate() {
+        let ${v}linked = ${!neighbors}.contains(&${v}b.id)
+            && (${v}b.owner == ${!me} || ${v}b.seen)
+            && ${!buildings}.iter().any(|building| {
+                ${!neighbors}.contains(&building.id)
+                    && building.owner == ${v}b.owner
+                    && building.kind == BuildingKind::House
+                    && building.pos == ${v}b.pos + vec2(NEIGHBOR_GAP, 0.0)
+                    && (building.owner == ${!me} || building.seen)
+            });
+        if ${v}linked {
+            ${v}order.push((${v}b.pos.y + NEIGHBOR_FENCE_Y + TILE, ${v}link, ${v}i));
         }
     }
     // a yard's props, with their house: this player's, or a rival's once
@@ -124,6 +143,22 @@ cat << EOF
                     ..Default::default()
                 },
             );
+        } else if *${v}kind == ${v}link {
+            let ${v}b = &${!buildings}[*${v}i];
+            // from the house's right wall: a left end piece, then a right one
+            for (${v}k, ${v}sides) in [2usize, 1].into_iter().enumerate() {
+                let (${v}piece_col, ${v}piece_row) = FENCE_PIECES[${v}sides];
+                draw_texture_ex(
+                    &${!fence_texture},
+                    ${v}b.pos.x + ${v}b.hitbox.right() + ${v}k as f32 * TILE - ${!view}.x,
+                    ${v}b.pos.y + NEIGHBOR_FENCE_Y - ${!view}.y,
+                    WHITE,
+                    DrawTextureParams {
+                        source: Some(Rect::new(${v}piece_col as f32 * TILE, ${v}piece_row as f32 * TILE, TILE, TILE)),
+                        ..Default::default()
+                    },
+                );
+            }
         } else if *${v}kind == ${v}lair || *${v}kind == ${v}landmark {
             let (${v}prop_kind, ${v}pos) = if *${v}kind == ${v}lair {
                 let ${v}camp = &${!lairs}[*${v}i / 256];

@@ -46,6 +46,8 @@ cat << EOF
     ${!world}.boss_last = None;
     ${!world}.boss_fell = None;
     ${!world}.seen_wounds.clear();
+    ${!world}.seen_tribute.clear();
+    ${!world}.tribute_pops.clear();
     ${!world}.attacks.clear();
     ${!world}.attack_last = None;
     ${!world}.attack_alarm = None;

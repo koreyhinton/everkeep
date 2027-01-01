@@ -28,6 +28,8 @@ export ${v}hbtn_Placing=world.placing
 export ${v}hbtn_Moving=world.moving
 export ${v}hbtn_Attacking=world.attacking
 export ${v}hbtn_Me=world.me
+export ${v}hbtn_Neighbors=${v}hbtnnb_Neighbors
+export ${v}hbtnnb_Buildings=world.buildings
 export ${v}hbtn_HudButtons=hud_buttons
 export ${v}hud_HudButtons=hud_buttons
 export ${v}hud_Placing=world.placing
@@ -41,6 +43,8 @@ export ${v}hbtndraw_Placing=world.placing
 export ${v}hbtndraw_Moving=world.moving
 export ${v}hbtndraw_Attacking=world.attacking
 export ${v}hbtndraw_Me=world.me
+export ${v}hbtndraw_Neighbors=${v}hbtndrawnb_Neighbors
+export ${v}hbtndrawnb_Buildings=world.buildings
 export ${v}hbtndraw_HudButtons=hud_buttons
 export ${v}drawhud_Units=world.units
 export ${v}drawhud_Buildings=world.buildings
@@ -49,6 +53,8 @@ export ${v}drawhud_Placing=world.placing
 export ${v}drawhud_Moving=world.moving
 export ${v}drawhud_Attacking=world.attacking
 export ${v}drawhud_Me=world.me
+export ${v}drawhud_Neighbors=${v}drawhudnb_Neighbors
+export ${v}drawhudnb_Buildings=world.buildings
 export ${v}drawhud_HudButtons=hud_buttons
 export ${v}drawhud_Upkeep=upkeep
 
@@ -170,11 +176,14 @@ thread_local! {
 fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     MOUSE.with(|mouse| *mouse.borrow_mut() = input);
     {
+        ` ./neighbor-houses.sh ${v}hbtnnb_ `
         ` ./hud-buttons.sh ${v}hbtn_ `
         ` ./update-hud.sh ${v}hud_ `
     }
+    ` ./neighbor-houses.sh ${v}hbtndrawnb_ `
     ` ./hud-buttons.sh ${v}hbtndraw_ `
     let upkeep = UPKEEP.with(|upkeep| upkeep.borrow().clone());
+    ` ./neighbor-houses.sh ${v}drawhudnb_ `
     ` ./draw-hud.sh ${v}drawhud_ `
     DRAWS.with(|draws| draws.borrow_mut().drain(..).collect())
 }
@@ -699,6 +708,14 @@ fn bar(draws: &[Draw], label: &str) -> Option<f32> {
     Some(fill.rect.w / rect.w)
 }
 
+// a villager (carrying its load home) whose next tribute comes in turns
+fn due_in(unit: &mut Unit, turns: u32) {
+    let step = unit.speed * TICK_SECS * TICKS_PER_TURN as f32;
+    unit.chore = Chore::ToHome;
+    unit.carrying = true;
+    unit.target = unit.pos + vec2(step * (turns as f32 - 0.5), 0.0);
+}
+
 fn near(got: Option<f32>, want: f32) -> bool {
     got.is_some_and(|got| (got - want).abs() < 0.01)
 }
@@ -719,7 +736,7 @@ fn a_button_short_of_gold_fills_until_the_tribute_comes() {
     house.selected = false;
     world.buildings.push(house);
     let mut paid = villager(3, 2);
-    paid.tribute = TRIBUTE_TURNS / 2;
+    due_in(&mut paid, TRIBUTE_TURNS / 2);
     world.units.push(paid);
     // 25 gold short: three tributes, the last two rounds after the first
     let whole = PAWN_COST as f32 / TRIBUTE as f32 * TRIBUTE_TURNS as f32;
@@ -729,7 +746,7 @@ fn a_button_short_of_gold_fills_until_the_tribute_comes() {
 
     // a coin short with the tribute due next turn: all but full
     world.gold[0] = PAWN_COST - 1;
-    world.units[1].tribute = 1;
+    due_in(&mut world.units[1], 1);
     let want = 1.0 - 1.0 / whole;
     let got = bar(&look(&mut world), "Train Pawn");
     assert!(near(got, want), "a turn from the gold the bar is at {got:?}, not {want}");
@@ -754,7 +771,7 @@ fn the_gold_bar_waits_for_the_tribute_that_reaches_the_cost() {
     world.buildings.push(house);
     for i in 0..4 {
         let mut paying = villager(10 + i, 2);
-        paying.tribute = TRIBUTE_TURNS * 3 / 4;
+        due_in(&mut paying, TRIBUTE_TURNS * 3 / 4);
         world.units.push(paying);
     }
     world.gold[0] = PAWN_COST - TRIBUTE;
@@ -764,10 +781,58 @@ fn the_gold_bar_waits_for_the_tribute_that_reaches_the_cost() {
     assert!(near(got, want), "a tribute 3/4 of a round away shows {got:?}, not {want}");
 
     // the one due soonest pays first, wherever it is in the list
-    world.units[4].tribute = 1;
+    due_in(&mut world.units[4], 1);
     let want = 1.0 - 1.0 / whole;
     let got = bar(&look(&mut world), "Train Pawn");
     assert!(near(got, want), "with a tribute due next turn the bar is at {got:?}, not {want}");
+}
+
+// the gold bar reckons when each villager pays from where it is in its
+// round: resting, working, walking (at its speed), a hammer paying as it's
+// done mending, one that ran home with nothing going round again
+#[test]
+fn the_gold_bar_reckons_each_villagers_round() {
+    let mut world = new_world();
+    world.buildings.push(my_hall(1));
+    let mut house = my_house(2);
+    house.selected = false;
+    world.buildings.push(house);
+    world.units.push(villager(3, 2));
+    world.gold[0] = PAWN_COST - TRIBUTE;
+    let whole = PAWN_COST as f32 / TRIBUTE as f32 * TRIBUTE_TURNS as f32;
+    let walk = ROUND_WALK_TURNS;
+    let far = |unit: &Unit| unit.pos + vec2(unit.speed * TICK_SECS * TICKS_PER_TURN as f32 * 3.5, 0.0);
+    let cases: [(&str, Tool, Chore, u32, bool, u32); 9] = [
+        ("resting", Tool::Axe, Chore::Resting, 5, false, 5 + walk + WORK_TURNS + walk),
+        ("off to work", Tool::Axe, Chore::ToWork, 0, false, 4 + WORK_TURNS + walk),
+        ("working", Tool::Axe, Chore::Working, 10, false, 10 + walk),
+        ("carrying home", Tool::Axe, Chore::ToHome, 0, true, 4),
+        ("ran home", Tool::Axe, Chore::ToHome, 0, false, 4 + REST_TURNS + walk + WORK_TURNS + walk),
+        ("a hammer resting", Tool::Hammer, Chore::Resting, 5, false, 5 + walk + WORK_TURNS),
+        ("a hammer off to work", Tool::Hammer, Chore::ToWork, 0, false, 4 + WORK_TURNS),
+        ("a hammer mending", Tool::Hammer, Chore::Working, 10, false, 10),
+        ("a hammer home", Tool::Hammer, Chore::ToHome, 0, false, 4 + REST_TURNS + walk + WORK_TURNS),
+    ];
+    for (what, tool, chore, timer, carrying, due) in cases {
+        let unit = &mut world.units[1];
+        unit.tool = tool;
+        unit.chore = chore;
+        unit.timer = timer;
+        unit.carrying = carrying;
+        unit.target = far(unit);
+        let want = 1.0 - due as f32 / whole;
+        let got = bar(&look(&mut world), "Train Pawn");
+        assert!(near(got, want), "a villager {what}: the bar is at {got:?}, not {want}");
+    }
+    // walking faster, it's home sooner: 40 turns' walk at UNIT_SPEED in 32
+    world.units[1].speed = NEIGHBOR_SPEED;
+    world.units[1].target = world.units[1].pos + vec2(UNIT_SPEED * TICK_SECS * TICKS_PER_TURN as f32 * 40.0, 0.0);
+    world.units[1].chore = Chore::ToHome;
+    world.units[1].carrying = true;
+    world.units[1].tool = Tool::Axe;
+    let want = 1.0 - 32.0 / whole;
+    let got = bar(&look(&mut world), "Train Pawn");
+    assert!(near(got, want), "a quick villager carrying home: the bar is at {got:?}, not {want}");
 }
 
 // with the gold, a busy building's button fills as it trains or upgrades
@@ -794,13 +859,13 @@ fn the_bar_follows_the_slowest_wait() {
     house.selected = false;
     world.buildings.push(house);
     let mut paid = villager(3, 2);
-    paid.tribute = TRIBUTE_TURNS;
+    due_in(&mut paid, TRIBUTE_TURNS);
     world.units.push(paid);
 
     // a tenth of the gold, coming slowly (the fifth tribute, half a round
     // in: a tenth of the whole cost's time gone), and a pawn nearly trained
     world.gold[0] = PAWN_COST / 10;
-    world.units[1].tribute = TRIBUTE_TURNS / 2;
+    due_in(&mut world.units[1], TRIBUTE_TURNS / 2);
     world.buildings[0].training = PAWN_TRAIN_TICKS / 10;
     let got = bar(&look(&mut world), "Train Pawn");
     assert!(near(got, 0.1), "the slow gold's bar is at {got:?}");
@@ -866,5 +931,135 @@ fn a_full_or_sold_house_has_no_bar() {
     assert!(bar(&look(&mut world), "Buy Villager").is_some(), "a house with room, short of gold, has no bar");
     world.buildings[0].selling = 1;
     assert_eq!(bar(&look(&mut world), "Buy Villager"), None, "a house coming down has a bar");
+}
+
+// a house selected beside me: a second house of mine, selected, at this
+// offset from the first (my_house's)
+fn house_at(id: u32, offset: f32) -> Building {
+    let mut house = my_house(id);
+    house.pos.x += offset;
+    house
+}
+
+// with several houses selected, Buy Villager buys one in each that's free
+// (not a full one, or one training), and is greyed out only when none is
+#[test]
+fn buy_villager_buys_in_every_selected_house() {
+    let mut world = new_world();
+    world.buildings.push(my_house(5));
+    world.buildings.push(house_at(6, 1000.0));
+    world.buildings.push(house_at(7, 2000.0));
+    for id in 10..10 + HOUSE_VILLAGERS as u32 {
+        world.units.push(villager(id, 7));
+    }
+    let draws = look(&mut world);
+    click(&mut world, button(&draws, "Buy Villager"));
+    assert_eq!(world.outbox, vec![Command::BuyVillager { house: 5 }, Command::BuyVillager { house: 6 }], "Buy Villager in every free house");
+    world.outbox.clear();
+
+    world.buildings[0].training = 10;
+    let draws = look(&mut world);
+    assert!(enabled(&draws, "Buy Villager"), "Buy Villager is greyed out with one house free");
+    click(&mut world, button(&draws, "Buy Villager"));
+    assert_eq!(world.outbox, vec![Command::BuyVillager { house: 6 }], "Buy Villager in a house training");
+    world.outbox.clear();
+
+    world.buildings[1].training = 10;
+    assert!(!enabled(&look(&mut world), "Buy Villager"), "Buy Villager isn't greyed out with no house free");
+}
+
+// Buy Villager buys in the houses with a neighbor first, so with too
+// little gold for all, it goes to the quicker houses
+#[test]
+fn buy_villager_buys_in_houses_with_a_neighbor_first() {
+    let mut world = new_world();
+    world.buildings.push(house_at(5, 0.0));
+    world.buildings.push(house_at(6, 1000.0));
+    world.buildings.push(house_at(7, 1000.0 + NEIGHBOR_GAP));
+    let draws = look(&mut world);
+    click(&mut world, button(&draws, "Buy Villager"));
+    let want: Vec<Command> = [6, 7, 5].into_iter().map(|house| Command::BuyVillager { house }).collect();
+    assert_eq!(world.outbox, want, "the neighbor houses didn't come first");
+}
+
+// with several halls (or barracks) selected, one click trains at each
+// that's free; its bar, with none free, follows the one done soonest
+#[test]
+fn train_pawn_and_warrior_train_at_every_selected_building() {
+    let mut world = new_world();
+    world.buildings.push(my_hall(1));
+    let mut second = my_hall(2);
+    second.pos.x += 1000.0;
+    world.buildings.push(second);
+    let draws = look(&mut world);
+    click(&mut world, button(&draws, "Train Pawn"));
+    assert_eq!(world.outbox, vec![Command::TrainPawn { hall: 1 }, Command::TrainPawn { hall: 2 }], "Train Pawn at every hall");
+    world.outbox.clear();
+
+    world.buildings[0].training = PAWN_TRAIN_TICKS / 2;
+    world.buildings[1].training = PAWN_TRAIN_TICKS / 4;
+    let got = bar(&look(&mut world), "Train Pawn");
+    assert!(near(got, 0.75), "the bar doesn't follow the hall done soonest: {got:?}");
+
+    let mut world = new_world();
+    for (id, x) in [(1, 600.0), (2, 1600.0)] {
+        let mut barracks = Building { id, owner: 0, kind: BuildingKind::Barracks, pos: vec2(x, 300.0), hitbox: BUILDING_INFO[BuildingKind::Barracks as usize].hitbox, ..NEW_BUILDING };
+        barracks.built = BUILDING_INFO[BuildingKind::Barracks as usize].build_ticks;
+        barracks.selected = true;
+        world.buildings.push(barracks);
+    }
+    let draws = look(&mut world);
+    click(&mut world, button(&draws, "Train Warrior"));
+    assert_eq!(world.outbox, vec![Command::TrainWarrior { barracks: 1 }, Command::TrainWarrior { barracks: 2 }], "Train Warrior at every barracks");
+}
+
+// a house with a neighbor says so, with its faster tribute
+#[test]
+fn a_house_with_a_neighbor_says_so() {
+    let mut world = new_world();
+    world.buildings.push(my_house(5));
+    let mut neighbor = house_at(6, NEIGHBOR_GAP);
+    neighbor.selected = false;
+    world.buildings.push(neighbor);
+    let draws = look(&mut world);
+    assert!(
+        texts(&draws).iter().any(|text| text == "Village House (0/4 villagers, neighbors: tribute about every 8 s)"),
+        "the HUD doesn't say the house has a neighbor: {:?}",
+        texts(&draws)
+    );
+    world.buildings[1].pos.x += 1.0;
+    let draws = look(&mut world);
+    assert!(texts(&draws).iter().any(|text| text == "Village House (0/4 villagers)"), "a lone house says it has a neighbor: {:?}", texts(&draws));
+}
+
+// the gold bar counts a neighbor house's villagers paying every 8 s
+#[test]
+fn the_gold_bar_counts_a_neighbors_faster_tribute() {
+    let mut world = new_world();
+    world.buildings.push(my_hall(1));
+    let mut house = house_at(2, 0.0);
+    house.selected = false;
+    world.buildings.push(house);
+    let mut neighbor = house_at(3, NEIGHBOR_GAP);
+    neighbor.selected = false;
+    world.buildings.push(neighbor);
+    let mut paid = villager(4, 2);
+    due_in(&mut paid, NEIGHBOR_TRIBUTE_TURNS); // just paid
+    world.units.push(paid);
+    // 20 short: the next tribute, then one more a neighbor's round later
+    world.gold[0] = PAWN_COST - 2 * TRIBUTE;
+    let whole = PAWN_COST as f32 / TRIBUTE as f32 * NEIGHBOR_TRIBUTE_TURNS as f32;
+    let want = 1.0 - (2 * NEIGHBOR_TRIBUTE_TURNS) as f32 / whole;
+    let got = bar(&look(&mut world), "Train Pawn");
+    assert!(near(got, want), "a neighbor's tribute: the bar is at {got:?}, not {want}");
+
+    // resting, its round to come is a neighbor's too
+    world.gold[0] = PAWN_COST - TRIBUTE;
+    world.units[1].chore = Chore::Resting;
+    world.units[1].carrying = false;
+    world.units[1].timer = 5;
+    let want = 1.0 - (5 + 2 * NEIGHBOR_WALK_TURNS + NEIGHBOR_WORK_TURNS) as f32 / whole;
+    let got = bar(&look(&mut world), "Train Pawn");
+    assert!(near(got, want), "a neighbor's villager resting: the bar is at {got:?}, not {want}");
 }
 EOF

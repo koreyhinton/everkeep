@@ -123,6 +123,7 @@ export ${v}obj_MonstersKilled=world.monsters_killed
 export ${v}obj_Objective="playing().objective"
 export ${v}obj_Ticks=world.ticks
 export ${v}obj_Out=world.out
+export ${v}obj_HadHall=world.had_hall
 export ${v}sum_World=world
 export ${v}sum_Checksum=checksum
 export ${v}msg_Commands=commands

@@ -22,7 +22,7 @@ cat << 'EOF'
              for our new settlements there. But evil has now made camp by the outermost town of our own homeland. \
              The outer gates have fallen, and it won't be long before the beasts are in the town: gnomes and \
              shamans lurk nearby, and something larger, a beast known only from legend, keeps its den to the south. \
-             The town's fence is old, and was never meant to hold against so many. Hold them anyway, night after \
+             The town's fence is old, and was never meant to hold against so many. Hold them back anyway, night after \
              night. Endure, though the most fearsome of them come at last, and the realm will forever remember your \
              service to the crown, and the town that would not fall.\"",
         ],

@@ -15,7 +15,7 @@
 #   which-night.sh        Ticks Last Next
 #   update-raids.sh       Units Raids Lairs Ticks Last Greed Raided Rng NextId Grid
 #   update-objectives.sh  Units Buildings Objectives MonstersKilled Last
-#                         Objective Ticks Out
+#                         Objective Ticks Out HadHall
 #   boss-watch.sh         Units Light Ticks BossWoke BossShown BossLast
 #                         BossFell
 #   draw-boss.sh          Units Boss BossWoke BossShown Ticks
@@ -53,6 +53,7 @@ export ${v}obj_MonstersKilled=world.monsters_killed
 export ${v}obj_Objective=objective
 export ${v}obj_Ticks=world.ticks
 export ${v}obj_Out=world.out
+export ${v}obj_HadHall=world.had_hall
 export ${v}watch_Units=world.units
 export ${v}watch_Light=light
 export ${v}watch_Ticks=world.ticks
@@ -401,12 +402,13 @@ fn final_done(world: &World) -> [bool; 2] {
     [world.objectives[0] & OBJ_MAP_FINAL != 0, world.objectives[1] & OBJ_MAP_FINAL != 0]
 }
 
-// two lairs' monsters, and one killed
+// two lairs' monsters, and one killed, with both players' halls built
 fn lairs_world() -> World {
     let mut world = NEW_WORLD;
     world.units.push(Unit { lair: 0, ..unit(0, MONSTERS, UnitKind::TorchGoblin, vec2(100.0, 100.0)) });
     world.units.push(Unit { lair: 1, ..unit(1, MONSTERS, UnitKind::Bear, vec2(900.0, 100.0)) });
     world.units.push(Unit { lair: 1, boss: true, ..unit(2, MONSTERS, UnitKind::Troll, vec2(950.0, 100.0)) });
+    world.had_hall = [true, true];
     world.monsters_killed = [1, 0];
     world
 }
@@ -469,6 +471,10 @@ fn surviving_is_done_after_its_nights() {
     world.out = [None, Some(100)];
     objectives(&mut world, Objective::Survive(3));
     assert_eq!(final_done(&world), [true, false], "only the player still in survived");
+    world.out = [None, None];
+    world.had_hall = [true, false];
+    objectives(&mut world, Objective::Survive(3));
+    assert_eq!(final_done(&world), [true, false], "a player who never built a hall survived");
     // the fourth night, past the script: one NIGHT_EVERY after the third
     let fourth = NIGHTS.last().unwrap().from + NIGHT_EVERY + NIGHT_TICKS;
     let mut world = lairs_world();

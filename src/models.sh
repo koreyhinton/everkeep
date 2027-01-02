@@ -126,7 +126,7 @@ cat << 'EOF'
     // a raid that's come (World::raided): its night (counted from the first,
     // past NIGHTS too), its row in the map's raids, the tick it came and its
     // target
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
     struct RaidSent {
         night: usize,
         row: usize,
@@ -598,7 +598,7 @@ cat << 'EOF'
     const BUILDING_KINDS: [BuildingKind; 5] =
         [BuildingKind::MainHall, BuildingKind::House, BuildingKind::Fieldhouse, BuildingKind::Barracks, BuildingKind::Tower];
 
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
     enum UnitKind {
         Pawn,     // the player's builder: selectable, takes orders
         Villager, // works around its house on its own and pays tribute
@@ -662,7 +662,7 @@ cat << 'EOF'
 
     // what flies: an archer's arrow, a gnoll's bone. In
     // PROJECTILE_INFO's order.
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
     enum ProjectileKind {
         Arrow,
         Bone,
@@ -696,6 +696,7 @@ cat << 'EOF'
     // an explosion where a splashing projectile landed (fly.sh), drawn only
     // (draw-projectiles.sh) for BLAST_TICKS: ticks is its age. Sim state
     // all the same, like a Ruin.
+    #[derive(Clone, serde::Serialize, serde::Deserialize)]
     struct Blast {
         kind: ProjectileKind,
         pos: Vec2,
@@ -710,6 +711,7 @@ cat << 'EOF'
     // (but its splash). One with a splash (its thrower's UNIT_INFO splash)
     // explodes where it lands, hitting the players' pawns and warriors
     // within it too.
+    #[derive(Clone, serde::Serialize, serde::Deserialize)]
     struct Projectile {
         kind: ProjectileKind,
         owner: usize, // its shooter's side: a kill counts for a player
@@ -951,7 +953,7 @@ cat << 'EOF'
     // stone, an axe chops its tree, a knife slaughters its sheep (they carry
     // gold, wood or meat home), and a hammer mends the house. A house's
     // villagers each have a different tool.
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
     enum Tool {
         None,
         Axe,
@@ -964,7 +966,7 @@ cat << 'EOF'
 
     // where a villager is in its round: walking to its chore, working it,
     // carrying home, resting there
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
     enum Chore {
         ToWork,
         Working,
@@ -973,7 +975,7 @@ cat << 'EOF'
     }
 
     // a yard's props, around its house
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
     enum PropKind {
         Tree,
         Gold,
@@ -982,6 +984,7 @@ cat << 'EOF'
 
     // a yard's tree and gold stone block the ground at their base; its sheep
     // doesn't
+    #[derive(Clone, serde::Serialize, serde::Deserialize)]
     struct Prop {
         kind: PropKind,
         pos: Vec2,   // its base, world space
@@ -1156,6 +1159,17 @@ cat << 'EOF'
         targets: Vec<u32>,
     }
 
+    // macroquad's Rect as a save writes it (serde's remote derive: the sim's
+    // hitboxes are Rects, which have no serde of their own)
+    #[derive(serde::Serialize, serde::Deserialize)]
+    #[serde(remote = "Rect")]
+    struct RectDef {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+    }
+
     // a unit as it was last drawn, fading out after it's gone (a local
     // copy: where, whose, its sheet, frame and facing, and when it went,
     // get_time)
@@ -1169,6 +1183,7 @@ cat << 'EOF'
         at: f64,
     }
 
+    #[derive(Clone, serde::Serialize, serde::Deserialize)]
     struct Unit {
         id: u32,
         owner: usize, // player 0 (blue) or 1 (red), or MONSTERS
@@ -1176,10 +1191,13 @@ cat << 'EOF'
         target: Vec2,
         dir: Vec2,
         speed: f32,
+        #[serde(with = "RectDef")]
         hitbox: Rect,
-        selected: bool, // local to this player, not part of the sim
+        #[serde(skip)]
+        selected: bool, // local to this player, not part of the sim (nor a save)
         flip: bool,
         running: bool,
+        #[serde(skip)]
         frame: Rect, // source rect in the sprite sheet; zero-sized until animated
         sheet: usize, // local: the sheet it draws (UNIT_SHEETS, or MONSTER_SHEETS), from unit-sheet.sh
         // the waypoints to walk through before target, from apply-path.sh
@@ -1275,12 +1293,15 @@ cat << 'EOF'
         boss: false,
     };
 
+    #[derive(Clone, serde::Serialize, serde::Deserialize)]
     struct Building {
         id: u32,
         owner: usize,
         kind: BuildingKind,
         pos: Vec2, // bottom-center, world space
+        #[serde(with = "RectDef")]
         hitbox: Rect,
+        #[serde(skip)]
         selected: bool,
         seen: bool, // local: this player has seen it (rival buildings stay drawn once seen)
         built: u32,    // construction ticks done; finished at its BUILDING_INFO build_ticks
@@ -1328,9 +1349,11 @@ cat << 'EOF'
 
     // where a destroyed building stood, burning for RUIN_TICKS (drawn only:
     // its ground is free at once)
+    #[derive(Clone, serde::Serialize, serde::Deserialize)]
     struct Ruin {
         owner: usize,
         pos: Vec2,
+        #[serde(with = "RectDef")]
         hitbox: Rect,
         ticks: u32, // left burning
     }
@@ -1425,6 +1448,49 @@ cat << 'EOF'
         view_aim: Vec2,
         view_shown: Vec2,
     }
+
+    // A saved offline game (save-game.sh writes it as JSON, read-save.sh
+    // reads it back and apply-save.sh puts it in the world): the sim's state,
+    // all the checksum covers, and main.sh's lockstep counters, so a loaded
+    // game plays on exactly as it would have; and this player's own explored
+    // fog and view. Selection, pings and the other local state start afresh.
+    // Bump SAVE_VERSION whenever its shape changes (tests/save.test.sh holds
+    // a snapshot of its fields), so an older save is refused, never misread.
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct Save {
+        game: String, // SAVE_GAME, so another file is refused
+        version: u32,
+        map: usize, // its index in MAPS
+        tick: u32,
+        turn: u32,
+        confirmed: Vec<(u32, [Vec<Command>; 2])>,
+        units: Vec<Unit>,
+        buildings: Vec<Building>,
+        props: Vec<Prop>,
+        projectiles: Vec<Projectile>,
+        ruins: Vec<Ruin>,
+        blasts: Vec<Blast>,
+        gold: [u32; 2],
+        next_id: u32,
+        objectives: [u32; 2],
+        blocked: Vec<bool>, // world.grid's cells
+        rng: u64,
+        start: [Vec2; 2],
+        monsters_killed: [u32; 2],
+        ticks: u32,
+        greed: [u32; 2],
+        raided: Vec<RaidSent>,
+        out: [Option<u32>; 2],
+        had_hall: [bool; 2],
+        me: usize,
+        explored: Vec<bool>,
+        view: Vec2,
+        outcome_seen: bool,
+    }
+    const SAVE_GAME: &str = "everkeep";
+    const SAVE_VERSION: u32 = 1;
+    // a save file's extension (the file pickers' filter)
+    const SAVE_EXT: &str = "everkeep";
 
     // an empty world, before world-reset.sh
     const NEW_WORLD: World = World {
@@ -1543,6 +1609,13 @@ cat << 'EOF'
         Submit,       // join with the code
         Back,         // leave the screen (Cancel, while waiting for a friend; the end screen's Main menu)
         Continue,     // the end screen's Continue: play on
+        Pause,        // the HUD's pause button
+        Resume,       // the pause screen's: play on
+        Save,         // save the game (offline)
+        Leave,        // ask to leave the game
+        Stay,         // don't leave after all
+        ConfirmLeave, // leave the game
+        SaveAndLeave, // save, then leave (offline)
     }
 
     // a button on the multiplayer screens (mp-menu-buttons.sh,

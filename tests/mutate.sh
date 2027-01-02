@@ -121,6 +121,8 @@ tests_for() {
         src/anim-pace.sh | src/watch-tribute.sh | src/draw-tribute.sh) echo tribute ;;
         src/draw-placement.sh) echo plots rts_flow ;;
         src/rival-orders.sh | src/update-defeat.sh) echo lockstep defeat ;;
+        src/save-game.sh | src/read-save.sh | src/apply-save.sh) echo lockstep ;;
+        src/pause-buttons.sh | src/pause-button.sh | src/update-pause.sh | src/draw-net-status.sh) echo join ;;
         src/solo-switch.sh | src/draw-fallen.sh) echo defeat ;;
         src/separate-units.sh | src/block-enemies.sh) echo units ;;
         src/update-objectives.sh) echo lockstep boss ;;
@@ -132,7 +134,8 @@ tests_for() {
         src/update-units.sh) echo lockstep units ;;
         src/count-stats.sh | src/update-stats.sh) echo stats ;;
         src/draw-stats.sh) echo stats phone ;;
-        src/draw-objectives.sh | src/hud-layout.sh) echo rts_flow phone ;;
+        src/draw-objectives.sh) echo rts_flow phone ;;
+        src/hud-layout.sh) echo rts_flow phone join ;;
         src/update-unit-frame.sh | src/unit-sheet.sh | src/swing-frame.sh | src/watch-deaths.sh | src/draw-projectiles.sh | src/draw-damage.sh | \
             src/draw-boss-death.sh) echo draw_unit ;;
         src/update-orders.sh | src/placing-scroll.sh) echo rts_flow ;;
@@ -166,7 +169,8 @@ for snippet in hud-layout update-hud update-placement update-select update-order
     draw-outcome placing-scroll shoot fly draw-projectiles draw-damage leave-blocked update-raids draw-raid-warning \
     night-state draw-night music-mix update-defeat solo-switch draw-fallen boss-watch draw-boss draw-boss-death \
     map-buttons key-scroll watch-attacks draw-attack-warning horn-wav which-night neighbor-houses house-plots \
-    snap-plot anim-pace watch-tribute draw-tribute swing-frame watch-deaths; do
+    snap-plot anim-pace watch-tribute draw-tribute swing-frame watch-deaths save-game read-save \
+    apply-save pause-buttons pause-button update-pause; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
 mutant missing "winters-edge.sh not written" src/maps/winters-edge.sh \
@@ -2049,6 +2053,72 @@ mutant bug "the skull blocks" src/models.sh \
     '/Bones_03",/,/block:/s/block: Rect::new(0.0, 0.0, 0.0, 0.0)/block: Rect::new(-24.0, -32.0, 48.0, 32.0)/' lockstep
 mutant bug "the scorched floor hangs from its bottom" src/models.sh \
     '/Terrain\/Tileset\/Shadow",/,/offset:/s/offset: Vec2::new(-96.0, -48.0)/offset: Vec2::new(-96.0, -150.0)/' draw_unit
+
+# ---- the save game (save-game.sh, read-save.sh, apply-save.sh) ----
+mutant bug "a save leaves out the grid" src/save-game.sh \
+    's/blocked: \${!world}\.grid\.blocked\.clone(),/blocked: vec![false; GRID_W * GRID_H],/'
+mutant bug "a save leaves out the explored fog" src/save-game.sh \
+    's/explored: \${!world}\.explored\.clone(),/explored: vec![false; FOG_W * FOG_H],/'
+mutant bug "a save leaves out the turns to come" src/save-game.sh \
+    's/confirmed: \${!confirmed}\.iter()\.map(|(turn, cmds)| (\*turn, cmds\.clone()))\.collect(),/confirmed: vec![],/'
+mutant bug "a loaded game's grid isn't restored" src/apply-save.sh \
+    '/\${!world}\.grid\.blocked = /d'
+mutant bug "a loaded game's fog isn't restored" src/apply-save.sh \
+    '/\${!world}\.explored = /d'
+mutant bug "a loaded game's view isn't restored" src/apply-save.sh \
+    '/\${!world}\.view = /d'
+mutant bug "a loaded game's gold isn't restored" src/apply-save.sh \
+    '/\${!world}\.gold = /d'
+mutant bug "a loaded game's random numbers aren't restored" src/apply-save.sh \
+    '/\${!world}\.rng = /d'
+mutant bug "a loaded game's lockstep counters aren't restored" src/apply-save.sh \
+    '/\${!tick} = /d'
+mutant bug "a loaded game's turns to come aren't restored" src/apply-save.sh \
+    '/\${!confirmed} = /d'
+mutant bug "another game's file is read as a save" src/read-save.sh \
+    's/== Some(SAVE_GAME);/.is_some() || true;/'
+mutant bug "a save's version isn't checked" src/read-save.sh \
+    's/} else if \${v}version != Some(SAVE_VERSION as u64) {/} else if false {/'
+mutant bug "a save's map isn't range-checked" src/read-save.sh \
+    's/if save\.map < MAPS\.len()/if true/'
+mutant bug "a save's player isn't range-checked" src/read-save.sh \
+    '/&& save\.me < 2$/d'
+mutant bug "a save's grid size isn't checked" src/read-save.sh \
+    '/&& save\.blocked\.len() == GRID_W \* GRID_H$/d'
+mutant bug "a save's fog size isn't checked" src/read-save.sh \
+    's/&& save\.explored\.len() == FOG_W \* FOG_H =>/=>/'
+mutant bug "the selection is saved" src/models.sh \
+    '/^        #\[serde(skip)\]$/{N;s/^        #\[serde(skip)\]\n\(        selected: bool, \/\/ local to this player\)/\1/}' lockstep
+mutant bug "the hitboxes aren't saved" src/models.sh \
+    's/#\[serde(with = "RectDef")\]/#[serde(skip)]/' lockstep
+mutant bug "the save's shape changes with no new version" src/models.sh \
+    's/^        outcome_seen: bool,$/        #[serde(rename = "seen_outcome")]\n        outcome_seen: bool,/' lockstep
+
+# ---- the pause screen (update-pause.sh, pause-buttons.sh, pause-button.sh) ----
+mutant bug "Escape on the pause screen doesn't resume" src/update-pause.sh \
+    's/ || is_key_pressed(KeyCode::Space) || \${v}escape {/ || is_key_pressed(KeyCode::Space) {/'
+mutant bug "Leave leaves without asking" src/update-pause.sh \
+    's/^            \${!confirming} = true;$/            ${!leave} = true;/'
+mutant bug "Escape while asking doesn't go back" src/update-pause.sh \
+    's/Some(MenuAction::Stay) || \${v}escape {/Some(MenuAction::Stay) {/'
+mutant bug "Escape while asking leaves" src/update-pause.sh \
+    's/} else if \${!pressed} == Some(MenuAction::ConfirmLeave) {/} else if \${!pressed} == Some(MenuAction::ConfirmLeave) || true {/'
+mutant bug "Stay doesn't go back" src/update-pause.sh \
+    's/} else if \${!pressed} == Some(MenuAction::Stay) || \${v}escape {/} else if ${v}escape {/'
+mutant bug "Leave, asked, doesn't leave" src/update-pause.sh \
+    's/^        \${!leave} = true;$/        ${!leave} = false;/'
+mutant bug "an online game offers to save" src/pause-buttons.sh \
+    's/(false, true) => vec!\[("Resume", MenuAction::Resume), /(false, true) => vec![("Resume", MenuAction::Resume), ("Save game", MenuAction::Save), /'
+mutant bug "an online game offers to save and leave" src/pause-buttons.sh \
+    's/(true, true) => vec!\[("Stay", MenuAction::Stay), /(true, true) => vec![("Stay", MenuAction::Stay), ("Save and leave", MenuAction::SaveAndLeave), /'
+mutant bug "the pause screen's buttons overlap" src/pause-buttons.sh \
+    's/\${v}top + (48\.0 + 12\.0) \* i as f32/${v}top + 12.0 * i as f32/'
+mutant bug "the pause button is over the stats toggle" src/pause-button.sh \
+    's/rect: Rect::new(10\.0, 14\.0, 44\.0, 44\.0),/rect: Rect::new(10.0, 40.0, 44.0, 44.0),/'
+mutant bug "the pause button doesn't pause" src/pause-button.sh \
+    's/action: MenuAction::Pause,/action: MenuAction::Resume,/'
+mutant bug "the online status line is under the pause button" src/draw-net-status.sh \
+    '0,/^        64\.0,$/s//        10.0,/'
 
 # ---- swings in time with their blows (strike.sh, unit-sheet.sh,
 # swing-frame.sh) ----

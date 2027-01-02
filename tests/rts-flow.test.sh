@@ -295,6 +295,8 @@ export ${v}world_Tiles=tiles
 export ${v}world_TreeTextures=tree_textures
 export ${v}world_FenceTexture=fence_texture
 export ${v}world_Neighbors='Vec::<u32>::new()'
+export ${v}world_Fading='Vec::<Fading>::new()'
+export ${v}world_Now='get_time()'
 export ${v}world_Me=world.me
 export ${v}world_Light=light
 export ${v}world_BarTextures=bar_textures
@@ -657,8 +659,8 @@ fn monster_names() -> Vec<String> {
 }
 
 // the lair props, by LairPropKind
-fn lair_names() -> [String; 8] {
-    ["hut", "cave", "dead_tree", "spike", "bones", "gnome_hut", "gnome_tower", "monastery"].map(String::from)
+fn lair_names() -> [String; 11] {
+    ["hut", "cave", "dead_tree", "spike", "bones", "gnome_hut", "gnome_tower", "monastery", "rubble", "skull", "scorch"].map(String::from)
 }
 
 fn landmarks() -> &'static [(LairPropKind, Vec2)] {

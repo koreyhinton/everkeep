@@ -46,9 +46,10 @@ cat << EOF
     //   it; out of reach it walks to it: a new path (at the next turn) once
     //   the foe has moved on from where it set out for, else straight on.
     //   A building is as far as the nearest point of its footprint.
-    //   Winding up a big hit (strike.sh's winding), it stands and keeps
-    //   striking until the blow lands, whether its foe stays in reach or not;
-    //   with no foe left it drops the windup.
+    //   Mid-swing (strike.sh's winding: a big hit's windup, or any swing
+    //   before it connects), it stands and keeps striking until the blow
+    //   lands, whether its foe stays in reach or not; with no foe left it
+    //   drops the swing.
     let ${v}snap: Vec<(u32, usize, UnitKind, Vec2, bool)> =
         ${!units}.iter().map(|unit| (unit.id, unit.owner, unit.kind, unit.pos, unit.marching)).collect();
     // each building's id, owner and footprint, in world space
@@ -259,9 +260,10 @@ cat << EOF
                 .map(|other| other.3)
                 .or_else(|| ${v}sites.iter().find(|site| site.0 == id).map(|site| ${v}nearest(&site.2, ${v}unit.pos)))
         });
-        // winding up a big hit (strike.sh), it's committed: it stands and
-        // swings where it is, its foe in reach or not. With no foe (gone, or
-        // given up going home) the windup is dropped.
+        // mid-swing (strike.sh's winding: a big hit's windup, or any swing
+        // before it connects), it's committed: it stands and swings where it
+        // is, its foe in reach or not. With no foe (gone, or given up going
+        // home) the swing is dropped.
         if ${v}unit.foe.is_none() {
             ${v}unit.winding = 0;
         }

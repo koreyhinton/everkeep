@@ -117,20 +117,40 @@ fn choose_among(units: &mut Vec<Unit>, buildings: &Vec<Building>) {
     ` ./update-fights.sh ${v}fights_ `
 }
 
-// only the blows, for one tick
+// the longest swing among units: ticks from starting one to it landing
+fn longest_swing(units: &[Unit]) -> u32 {
+    units.iter().map(|unit| UNIT_INFO[unit.kind as usize].swing_hit + UNIT_INFO[unit.kind as usize].windup).max().unwrap_or(0)
+}
+
+// only the blows, for a whole swing (its start, and the ticks to it landing)
 fn blows(units: &mut Vec<Unit>) -> [u32; 2] {
     let mut killed = [0; 2];
     let mut projectiles: Vec<Projectile> = vec![];
     let mut buildings: Vec<Building> = vec![];
-    ` ./strike.sh ${v}strike_ `
+    for _ in 0..=longest_swing(units) {
+        ` ./strike.sh ${v}strike_ `
+    }
     killed
 }
 
-// only the blows, with buildings about
+// only the blows, with buildings about, for a whole swing
 fn blows_among(units: &mut Vec<Unit>, buildings: &mut Vec<Building>) {
     let mut killed = [0; 2];
     let mut projectiles: Vec<Projectile> = vec![];
-    ` ./strike.sh ${v}strike_ `
+    for _ in 0..=longest_swing(units) {
+        ` ./strike.sh ${v}strike_ `
+    }
+}
+
+// ticks until the thrower (the fight's unit 1) throws, from its first tick
+// in reach: its swing to its throwing sheet's release frame
+fn throw(f: &mut Fight) -> u32 {
+    let mut ticks = 0;
+    while f.projectiles.is_empty() && ticks < 600 {
+        tick(f);
+        ticks += 1;
+    }
+    ticks
 }
 
 // only the buildings' archers, for one tick: what they shot
@@ -253,7 +273,8 @@ fn a_warrior_walks_into_reach_and_kills_a_monster() {
     assert!(first_blow.is_some(), "the warrior never got into reach");
     assert!(get(&f, 1).is_none(), "the gnoll didn't die");
     assert_eq!(blows.iter().map(|blow| blow.1).collect::<Vec<_>>(), vec![warrior.damage, warrior.damage], "the blows: {blows:?}");
-    assert_eq!(blows[1].0 - blows[0].0, warrior.cooldown, "the blows aren't a cooldown apart");
+    assert_eq!(blows[1].0 - blows[0].0, warrior.swing_hit + warrior.cooldown, "the blows aren't a swing and a cooldown apart");
+    assert_eq!(blows[0].0 - first_blow.unwrap(), warrior.swing_hit, "the first blow didn't land at the swing's hit frame");
     assert_eq!(f.killed, [0, 1], "the kill isn't counted for the warrior's owner");
     let me = get(&f, 0).unwrap();
     assert!(me.foe.is_none() && !me.striking, "the warrior fights on with its foe dead");
@@ -336,10 +357,11 @@ fn pawns_dont_fight() {
 fn a_marching_warrior_fights_only_once_it_arrives() {
     let mut f = fight(vec![
         unit(0, 0, UnitKind::Warrior, vec2(1000.0, 1000.0)),
-        unit(1, MONSTERS, UnitKind::TorchGoblin, vec2(1100.0, 1050.0)),
+        unit(1, MONSTERS, UnitKind::TorchGoblin, vec2(1150.0, 1030.0)),
     ]);
+    // past the goblin, in its reach long enough for a swing to connect
     f.units[0].marching = true;
-    f.units[0].target = vec2(1100.0, 1000.0);
+    f.units[0].target = vec2(1300.0, 1000.0);
     f.units[1].hit_by = Some(7);
     // a few blows from dead
     f.units[1].wounds = UNIT_INFO[UnitKind::TorchGoblin as usize].max_hp - 40;
@@ -544,7 +566,7 @@ fn a_gnoll_throws_bones_that_hit_when_they_land() {
         unit(0, 0, UnitKind::Warrior, vec2(1000.0, 1000.0)),
         unit(1, MONSTERS, UnitKind::Gnoll, vec2(1200.0, 1000.0)),
     ]);
-    tick(&mut f);
+    assert_eq!(throw(&mut f), 1 + UNIT_INFO[UnitKind::Gnoll as usize].swing_hit, "the gnoll didn't throw at its release frame");
     assert_eq!(f.projectiles.len(), 1, "the gnoll didn't throw");
     assert_eq!(f.projectiles[0].kind, ProjectileKind::Bone);
     assert_eq!(get(&f, 1).unwrap().pos, vec2(1200.0, 1000.0), "the gnoll walked up instead of throwing");
@@ -567,12 +589,21 @@ fn a_gnoll_throws_bones_that_hit_when_they_land() {
 fn the_gnome_and_the_shaman_throw_their_own() {
     for (kind, missile, splash) in [(UnitKind::SlingshotGnome, ProjectileKind::Acorn, 0.0), (UnitKind::HexShaman, ProjectileKind::Hex, 56.0)] {
         let mut f = fight(vec![unit(0, 0, UnitKind::Warrior, vec2(1000.0, 1000.0)), unit(1, MONSTERS, kind, vec2(1240.0, 1000.0))]);
-        tick(&mut f);
+        assert_eq!(throw(&mut f), 1 + UNIT_INFO[kind as usize].swing_hit, "the {kind:?} didn't throw at its release frame");
         assert_eq!(f.projectiles.len(), 1, "the {kind:?} didn't throw");
         assert_eq!(f.projectiles[0].kind, missile);
         assert_eq!(f.projectiles[0].splash, splash, "the {kind:?}'s missile's splash");
         assert_eq!(f.projectiles[0].damage, UNIT_INFO[kind as usize].damage);
         assert_eq!(get(&f, 1).unwrap().pos, vec2(1240.0, 1000.0), "the {kind:?} walked up instead of throwing");
+        // what it throws splashes only where it lands (fly.sh): a pawn beside
+        // its foe is unhurt as it leaves
+        let mut f = fight(vec![
+            unit(0, 0, UnitKind::Warrior, vec2(1000.0, 1000.0)),
+            unit(1, MONSTERS, kind, vec2(1240.0, 1000.0)),
+            unit(2, 0, UnitKind::Pawn, vec2(1000.0, 1020.0)),
+        ]);
+        throw(&mut f);
+        assert_eq!(get(&f, 2).unwrap().wounds, 0, "the {kind:?}'s throw splashed the pawn as it left");
     }
 }
 
@@ -689,7 +720,7 @@ fn a_bone_follows_its_target() {
         unit(0, 0, UnitKind::Pawn, vec2(1000.0, 1000.0)),
         unit(1, MONSTERS, UnitKind::Gnoll, vec2(1200.0, 1000.0)),
     ]);
-    tick(&mut f);
+    throw(&mut f);
     assert_eq!(f.projectiles.len(), 1, "the gnoll didn't throw");
     f.units[0].target = vec2(1000.0, 800.0);
     let mut last = f.projectiles[0].pos;

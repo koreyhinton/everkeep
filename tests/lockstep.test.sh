@@ -2765,15 +2765,16 @@ fn move_unit(id: u32, to: Vec2) -> BTreeMap<u32, [Vec<Command>; 2]> {
 
 #[test]
 fn the_grid_has_the_maps_trees() {
-    // (without its lairs, whose props block the ground too)
-    let map = Map { lairs: &[], ..DEFAULT_MAP };
+    // (without its lairs and landmarks, whose props block the ground too),
+    // the trees and the fences
+    let map = Map { lairs: &[], landmarks: &[], ..DEFAULT_MAP };
     let world = new_world_on(&map, 3);
     assert_eq!((world.grid.w, world.grid.h), (GRID_W, GRID_H));
     for (row, line) in map.tiles.iter().enumerate() {
         for (col, tile) in line.chars().enumerate() {
             let center = vec2((col as f32 + 0.5) * TILE, (row as f32 + 0.5) * TILE);
             if center.y < WORLD_H {
-                assert_eq!(blocked_at(&world, center), tile == 'T', "tile ({col}, {row}) is '{tile}'");
+                assert_eq!(blocked_at(&world, center), tile == 'T' || tile == 'F', "tile ({col}, {row}) is '{tile}'");
             }
         }
     }
@@ -2921,7 +2922,7 @@ fn a_lean_town_is_still_raided_every_night() {
 // it's no one's, and nothing raids or defends it. Winter's Edge has none.
 #[test]
 fn the_towns_monastery_stands_in_its_middle() {
-    assert!(DEFAULT_MAP.landmarks.is_empty());
+    assert!(DEFAULT_MAP.landmarks.iter().all(|(kind, _)| *kind != LairPropKind::Monastery));
     assert_eq!(OUTER_GATES.landmarks.len(), 1);
     let (kind, pos) = OUTER_GATES.landmarks[0];
     assert_eq!(kind, LairPropKind::Monastery);
@@ -2939,6 +2940,43 @@ fn the_towns_monastery_stands_in_its_middle() {
     world.ticks = NIGHTS[0].from - 1;
     run_turns(&mut world, BTreeMap::new(), 120);
     assert!(world.buildings.is_empty() && world.ruins.is_empty());
+}
+
+// Winter's Edge has three homesteads the monsters overran: each a fence
+// around its rubble, broken open in one place, with a scorched floor, a
+// skull and a bone. The fence and the rubble block the ground (they're only
+// scenery: no building in the sim); the floor, the skull, the bone and the
+// way in through the gap don't
+#[test]
+fn winters_edge_has_three_overrun_homesteads() {
+    let world = new_game_on(&DEFAULT_MAP, 4);
+    let rubble: Vec<Vec2> = DEFAULT_MAP.landmarks.iter().filter(|(kind, _)| *kind == LairPropKind::Rubble).map(|(_, pos)| *pos).collect();
+    assert_eq!(rubble.len(), 3, "Winter's Edge's overrun homesteads");
+    let tile = |col: i32, row: i32| DEFAULT_MAP.tiles[row as usize].as_bytes()[col as usize];
+    for pos in rubble {
+        let (col, row) = ((pos.x / TILE) as i32, (pos.y / TILE) as i32);
+        // its yard is open, and fenced all round but for one gap
+        assert_eq!(tile(col, row), b'.', "the rubble at {pos:?} stands on a fence or a tree");
+        let mut ring = vec![];
+        for dy in -2..=1 {
+            for dx in -2..=1 {
+                if dy == -2 || dy == 1 || dx == -2 || dx == 1 {
+                    ring.push(tile(col + dx, row + dy));
+                }
+            }
+        }
+        let gaps = ring.iter().filter(|tile| **tile == b'.').count();
+        assert_eq!(gaps, 1, "the fence round the rubble at {pos:?} has {gaps} gaps: {:?}", String::from_utf8_lossy(&ring));
+        // the rubble blocks its ground, in the middle of the yard
+        assert!(blocked_at(&world, pos - vec2(0.0, 8.0)), "the rubble at {pos:?} doesn't block");
+        // and the floor, the skull and the bone round it don't
+        for (kind, at) in DEFAULT_MAP.landmarks.iter().filter(|(kind, at)| *kind != LairPropKind::Rubble && at.distance(pos) < 2.0 * TILE) {
+            let block = LAIR_PROP_INFO[*kind as usize].block;
+            assert!(block.w == 0.0 && block.h == 0.0, "a homestead's {kind:?} blocks");
+            assert!(!blocked_at(&world, *at - vec2(0.0, 4.0)) || *kind == LairPropKind::Scorch, "the ground under a homestead's {kind:?} at {at:?} is blocked");
+        }
+    }
+    assert!(world.buildings.is_empty(), "a homestead is a building in the sim");
 }
 
 // the town's fence blocks walking and building like the trees, but for

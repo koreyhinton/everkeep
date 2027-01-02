@@ -48,6 +48,8 @@ cat << EOF
     ${!world}.seen_wounds.clear();
     ${!world}.seen_tribute.clear();
     ${!world}.tribute_pops.clear();
+    ${!world}.seen_units.clear();
+    ${!world}.fading.clear();
     ${!world}.attacks.clear();
     ${!world}.attack_last = None;
     ${!world}.attack_alarm = None;

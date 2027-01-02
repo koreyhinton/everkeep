@@ -22,6 +22,14 @@ export ${v}sheet_Unit=units[0]
 export ${v}anim_AnimatedSprite=pawn_sprite
 export ${v}frame_Unit=units[0]
 export ${v}frame_Sprite=pawn_sprite
+export ${v}swingframe_Unit=units[0]
+export ${v}deaths_Units=units
+export ${v}deaths_Me=0
+export ${v}deaths_Light=light
+export ${v}deaths_Now=now
+export ${v}deaths_SeenUnits=seen_units
+export ${v}deaths_Fading=gone
+export ${v}swingframe_Swing=${v}sheet_Swing
 export ${v}world_Units=units
 export ${v}world_Buildings=buildings
 export ${v}world_View=view
@@ -34,6 +42,8 @@ export ${v}world_Tiles='tiles()'
 export ${v}world_TreeTextures='no_trees()'
 export ${v}world_FenceTexture='"fence".to_string()'
 export ${v}world_Neighbors='neighbors()'
+export ${v}world_Fading='fading()'
+export ${v}world_Now='get_time()'
 # no fog: everything is in sight, including the other player's units
 export ${v}world_Me=0
 export ${v}world_Light='full_light()'
@@ -105,6 +115,22 @@ thread_local! {
     static LANDMARKS: RefCell<&'static [(LairPropKind, Vec2)]> = const { RefCell::new(&[]) };
     // the houses with a neighbor (none, unless a test sets them)
     static NEIGHBORS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+    // each draw's color, beside DRAWN
+    static TINTS: RefCell<Vec<Color>> = const { RefCell::new(Vec::new()) };
+    // the units fading out that draw-world.sh draws (none, unless a test
+    // sets them)
+    static FADING: RefCell<Vec<Fading>> = const { RefCell::new(Vec::new()) };
+}
+
+fn fading() -> Vec<Fading> {
+    FADING.with(|fading| fading.borrow().clone())
+}
+
+// drawn(), with each draw's color
+fn drawn_tinted() -> Vec<(Drawn, Color)> {
+    let tints: Vec<Color> = TINTS.with(|tints| tints.borrow_mut().drain(..).collect());
+    TURNED.with(|turned| turned.borrow_mut().clear());
+    DRAWN.with(|drawn| drawn.borrow_mut().drain(..).zip(tints).collect())
 }
 
 fn neighbors() -> Vec<u32> {
@@ -126,8 +152,8 @@ fn screen_height() -> f32 {
 const NO_LAIRS: &[Lair] = &[];
 
 // the lair props, by LairPropKind
-fn lair_names() -> [String; 8] {
-    ["hut", "cave", "dead_tree", "spike", "bones", "gnome_hut", "gnome_tower", "monastery"].map(String::from)
+fn lair_names() -> [String; 11] {
+    ["hut", "cave", "dead_tree", "spike", "bones", "gnome_hut", "gnome_tower", "monastery", "rubble", "skull", "scorch"].map(String::from)
 }
 
 // the map's landmarks draw-world.sh draws (none, unless a test sets them)
@@ -163,8 +189,9 @@ fn blast_names() -> [Option<String>; 4] {
     [None, None, None, Some("hex_blast".to_string())]
 }
 
-fn draw_texture_ex(texture: &String, x: f32, y: f32, _color: Color, params: DrawTextureParams) {
+fn draw_texture_ex(texture: &String, x: f32, y: f32, color: Color, params: DrawTextureParams) {
     TURNED.with(|turned| turned.borrow_mut().push(params.rotation));
+    TINTS.with(|tints| tints.borrow_mut().push(color));
     DRAWN.with(|drawn| {
         drawn.borrow_mut().push(Drawn {
             texture: texture.clone(),
@@ -183,6 +210,7 @@ fn draw_rectangle_lines(_x: f32, _y: f32, _w: f32, _h: f32, _thickness: f32, _co
 
 fn drawn() -> Vec<Drawn> {
     TURNED.with(|turned| turned.borrow_mut().clear());
+    TINTS.with(|tints| tints.borrow_mut().clear());
     DRAWN.with(|drawn| drawn.borrow_mut().drain(..).collect())
 }
 
@@ -468,12 +496,13 @@ fn upgraded_buildings_show_their_archers() {
     }
 }
 
-// a warrior striking draws its swing, and a monster its run and its attack
+// a warrior mid-swing draws its swing, and a monster its run and its attack
 #[test]
 fn fighters_draw_their_attack_sheets() {
     let mut units = vec![new_unit(0, vec2(300.0, 200.0), true, false)];
     units[0].kind = UnitKind::Warrior;
     units[0].striking = true;
+    units[0].winding = UNIT_INFO[UnitKind::Warrior as usize].swing_hit;
     ` ./unit-sheet.sh ${v}sheet_ `
     assert_eq!(sheet_names("")[units[0].sheet], "warrior_attack1");
     for (running, striking, sheet) in [
@@ -485,6 +514,7 @@ fn fighters_draw_their_attack_sheets() {
         let mut units = vec![new_unit(MONSTERS, vec2(300.0, 200.0), running, false)];
         units[0].kind = UnitKind::Bear;
         units[0].striking = striking;
+        units[0].winding = if striking { UNIT_INFO[UnitKind::Bear as usize].swing_hit } else { 0 };
         ` ./unit-sheet.sh ${v}sheet_ `
         assert_eq!(MONSTER_SHEETS[units[0].sheet].0, sheet, "running {running}, striking {striking}");
     }
@@ -494,6 +524,117 @@ fn fighters_draw_their_attack_sheets() {
         ` ./unit-sheet.sh ${v}sheet_ `
         let name = MONSTER_SHEETS[units[0].sheet].0;
         assert!(name.ends_with("_Run") || name.ends_with("_Walk"), "{kind:?} runs with {name}");
+    }
+}
+
+// a unit this player saw that's gone (killed, or gone with its house)
+// fades out where it was, as it was last drawn, for FADE_SECS; not one it
+// couldn't see (in the fog), nor the boss (which falls its own way), nor a
+// unit never drawn
+#[test]
+fn a_unit_gone_fades_out_where_it_was() {
+    let frame = Rect::new(192.0, 0.0, 192.0, 192.0);
+    let mut mine = new_unit(0, vec2(300.0, 200.0), false, false);
+    mine.id = 1;
+    mine.frame = frame;
+    mine.flip = true;
+    let mut hidden = new_unit(MONSTERS, vec2(3000.0, 2000.0), false, false);
+    hidden.id = 2;
+    hidden.frame = frame;
+    let mut boss = new_unit(MONSTERS, vec2(400.0, 200.0), false, false);
+    boss.id = 3;
+    boss.frame = frame;
+    boss.boss = true;
+    let mut undrawn = new_unit(0, vec2(500.0, 200.0), false, false);
+    undrawn.id = 4;
+    // lit around mine and the boss, dark where the hidden monster stands
+    let mut light = vec![0.0; FOG_W * FOG_H];
+    for unit in [&mine, &boss] {
+        light[(unit.pos.y / FOG_CELL) as usize * FOG_W + (unit.pos.x / FOG_CELL) as usize] = 1.0;
+    }
+    let mut units = vec![mine, hidden, boss, undrawn];
+    let mut seen_units: Vec<(u32, Fading)> = vec![];
+    let mut gone: Vec<Fading> = vec![];
+    let now = 5.0;
+    ` ./watch-deaths.sh ${v}deaths_ `
+    assert!(gone.is_empty(), "a unit faded before it was gone");
+    let now = 5.05;
+    ` ./watch-deaths.sh ${v}deaths_ `
+    assert!(gone.is_empty(), "a unit still standing faded: {gone:?}");
+    units.clear();
+    let now = 5.1;
+    ` ./watch-deaths.sh ${v}deaths_ `
+    assert_eq!(gone.len(), 1, "what fades out: {gone:?}");
+    assert_eq!(gone[0], Fading { pos: vec2(300.0, 200.0), owner: 0, sheet: 0, frame, flip: true, at: 5.1 });
+    let now = 5.1 + FADE_SECS + 0.01;
+    ` ./watch-deaths.sh ${v}deaths_ `
+    assert!(gone.is_empty(), "a unit still fading after FADE_SECS");
+
+    // drawn as it was, half faded halfway through
+    FADING.with(|fading| *fading.borrow_mut() = vec![Fading { pos: vec2(300.0, 200.0), owner: 0, sheet: 0, frame, flip: true, at: 5.1 }]);
+    TIME.with(|time| *time.borrow_mut() = 5.1 + FADE_SECS / 2.0);
+    let (hall_textures, pawn_textures) = textures();
+    let units: Vec<Unit> = vec![];
+    let buildings: Vec<Building> = vec![];
+    let view = vec2(10.0, 20.0);
+    ` ./draw-world.sh ${v}world_ `
+    let drawn = drawn_tinted();
+    assert_eq!(drawn.len(), 1, "the fading unit isn't drawn once: {drawn:?}");
+    let (draw, tint) = &drawn[0];
+    assert_eq!((draw.texture.as_str(), draw.source, draw.flip_x), (sheet_names("")[0].as_str(), Some(frame), true), "not drawn as it was");
+    assert_eq!((draw.x, draw.y), (300.0 - 96.0 - 10.0, 200.0 - 128.0 - 20.0), "not drawn where it was");
+    assert!((tint.a - 0.5).abs() < 0.02, "halfway through, its alpha is {}", tint.a);
+    assert!(tint.r < 1.0, "it doesn't darken as it fades");
+    FADING.with(|fading| fading.borrow_mut().clear());
+    TIME.with(|time| *time.borrow_mut() = 0.0);
+}
+
+// a swing plays its striking sheet once, timed by the sim: frame 0 as it
+// starts, its hit frame on the tick the blow lands (strike.sh), on through
+// the sheet's last frame, then standing until the next swing; a warrior
+// and each fighting monster
+#[test]
+fn a_swing_plays_its_sheet_once_in_time_with_the_blow() {
+    let kinds = [UnitKind::Warrior, UnitKind::TorchGoblin, UnitKind::SpearGoblin, UnitKind::Gnoll, UnitKind::Bear, UnitKind::SlingshotGnome, UnitKind::HexShaman, UnitKind::Minotaur];
+    for kind in kinds {
+        let info = &UNIT_INFO[kind as usize];
+        let owner = if kind == UnitKind::Warrior { 0 } else { MONSTERS };
+        let mut units = vec![new_unit(owner, vec2(300.0, 200.0), false, false)];
+        units[0].kind = kind;
+        units[0].striking = true;
+        // the frame drawn, and the sheet's name, ticks into the swing
+        let mut at = |ticks: u32| -> (Option<u32>, String) {
+            if ticks < info.swing_hit {
+                units[0].winding = info.swing_hit - ticks;
+                units[0].cooldown = 0;
+            } else {
+                units[0].winding = 0;
+                units[0].cooldown = (info.cooldown + info.swing_hit).saturating_sub(ticks);
+            }
+            units[0].frame = Rect::new(-1.0, 0.0, 0.0, 0.0);
+            ` ./unit-sheet.sh ${v}sheet_ `
+            ` ./swing-frame.sh ${v}swingframe_ `
+            let (name, size) = if owner == MONSTERS { (MONSTER_SHEETS[units[0].sheet].0.to_string(), MONSTER_SHEETS[units[0].sheet].2) } else { (sheet_names("")[units[0].sheet].clone(), 192.0) };
+            let frame = (units[0].frame.x >= 0.0).then(|| (units[0].frame.x / size) as u32);
+            (frame, name)
+        };
+        let (frames, fps) = if owner == MONSTERS {
+            let sheet = MONSTER_SHEETS[MONSTER_SHEET_FIRST[kind as usize - UnitKind::TorchGoblin as usize] + 2];
+            (sheet.1, sheet.3)
+        } else {
+            (UNIT_SHEETS[WARRIOR_ATTACK_SHEET].1, UNIT_SHEET_FPS)
+        };
+        let hit_frame = info.swing_hit * fps as u32 / 60;
+        let length = frames * 60 / fps as u32;
+        assert_eq!(at(0).0, Some(0), "{kind:?}'s swing doesn't start at frame 0");
+        assert_eq!(at(info.swing_hit - 1).0, Some(hit_frame - 1), "{kind:?} a tick before its blow");
+        assert_eq!(at(info.swing_hit).0, Some(hit_frame), "{kind:?}'s blow doesn't land on its hit frame");
+        assert_eq!(at(length - 1).0, Some(frames - 1), "{kind:?}'s swing doesn't play to its last frame");
+        let between = at(info.swing_hit + info.cooldown);
+        if length < info.swing_hit + info.cooldown {
+            assert_eq!(between.0, None, "{kind:?} swings on between blows");
+            assert!(between.1.ends_with("_Idle") || between.1.ends_with("warrior_idle"), "{kind:?} stands between blows: {}", between.1);
+        }
     }
 }
 
@@ -801,6 +942,7 @@ fn the_gnome_and_the_shaman_draw_their_sheets() {
             let mut units = vec![new_unit(MONSTERS, vec2(300.0, 200.0), running, false)];
             units[0].kind = kind;
             units[0].striking = striking;
+            units[0].winding = if striking { UNIT_INFO[kind as usize].swing_hit } else { 0 };
             ` ./unit-sheet.sh ${v}sheet_ `
             assert_eq!(MONSTER_SHEETS[units[0].sheet].0, format!("{name}_{sheet}"), "{kind:?} running {running} striking {striking}");
             assert_eq!(MONSTER_SHEETS[units[0].sheet].2, 192.0);
@@ -816,6 +958,7 @@ fn the_minotaur_draws_its_sheets() {
         let mut units = vec![new_unit(MONSTERS, vec2(300.0, 200.0), running, false)];
         units[0].kind = UnitKind::Minotaur;
         units[0].striking = striking;
+        units[0].winding = if striking { UNIT_INFO[UnitKind::Minotaur as usize].swing_hit } else { 0 };
         ` ./unit-sheet.sh ${v}sheet_ `
         let (name, count, size, _) = MONSTER_SHEETS[units[0].sheet];
         assert_eq!((name, count, size), (format!("Minotaur/Minotaur_{sheet}").as_str(), frames, 320.0), "running {running} striking {striking}");
@@ -935,6 +1078,36 @@ fn a_fence_draws_the_piece_for_its_neighbors() {
             piece(6, 3, 3.0, 2.0),
         ]
     );
+}
+
+// an overrun homestead's scorched floor is placed by its top, so a unit
+// standing on it is drawn over it, while its rubble, placed by its bottom,
+// is drawn over a unit behind it
+#[test]
+fn a_scorched_floor_is_drawn_under_what_stands_on_it() {
+    const RUIN: &[(LairPropKind, Vec2)] = &[(LairPropKind::Scorch, Vec2::new(400.0, 300.0)), (LairPropKind::Rubble, Vec2::new(400.0, 392.0))];
+    LANDMARKS.with(|landmarks| *landmarks.borrow_mut() = RUIN);
+    let (hall_textures, pawn_textures) = textures();
+    let mut units = vec![new_unit(0, vec2(430.0, 360.0), false, false)];
+    units[0].frame = Rect::new(0.0, 0.0, 192.0, 192.0);
+    let buildings: Vec<Building> = vec![];
+    let view = Vec2::ZERO;
+    ` ./draw-world.sh ${v}world_ `
+    let order: Vec<String> = drawn().into_iter().map(|draw| draw.texture).collect();
+    let at = |name: &str| order.iter().position(|texture| texture == name).unwrap_or_else(|| panic!("no {name} in {order:?}"));
+    let unit = order.iter().position(|texture| texture != "scorch" && texture != "rubble").expect("the unit wasn't drawn");
+    assert!(at("scorch") < unit, "the scorched floor is drawn over the unit standing on it: {order:?}");
+    assert!(unit < at("rubble"), "the rubble is drawn under the unit behind it: {order:?}");
+    let scorch = &drawn_at(RUIN[0]);
+    assert_eq!((scorch.0, scorch.1), (400.0 - 96.0, 300.0 - 48.0), "the scorched floor isn't hung from its top");
+    LANDMARKS.with(|landmarks| *landmarks.borrow_mut() = &[]);
+}
+
+// where draw-world.sh draws a landmark's picture (its top-left), from
+// LAIR_PROP_INFO
+fn drawn_at((kind, pos): (LairPropKind, Vec2)) -> (f32, f32) {
+    let at = pos + LAIR_PROP_INFO[kind as usize].offset;
+    (at.x, at.y)
 }
 
 // a map's landmark (The Outer Gates' monastery) is drawn from its

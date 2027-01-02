@@ -165,8 +165,17 @@ cat << EOF
             .collect::<Result<Vec<_>, _>>()?,
         // the six gold stones, then the sheep
         prop_textures: ${v}ResCo.prop_cos.iter().map(|co| co.retrieve().unwrap()).collect::<Result<Vec<_>, _>>()?,
-        // by LairPropKind
-        lair_textures: ${v}ResCo.lair_cos.iter().map(|co| co.retrieve().unwrap()).collect::<Result<Vec<_>, _>>()?,
+        // by LairPropKind: an optional picture that's missing is a clear
+        // pixel, so its prop draws as nothing
+        lair_textures: ${v}ResCo
+            .lair_cos
+            .iter()
+            .zip(LAIR_PROP_INFO.iter())
+            .map(|(co, info)| match co.retrieve().unwrap() {
+                Err(_) if info.optional => Ok(Texture2D::from_rgba8(1, 1, &[0, 0, 0, 0])),
+                loaded => loaded,
+            })
+            .collect::<Result<Vec<_>, _>>()?,
         // by monster kind, from TorchGoblin (MONSTER_DEATHS)
         death_textures: ${v}ResCo
             .death_cos

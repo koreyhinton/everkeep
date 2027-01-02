@@ -10,6 +10,11 @@ export ${v}reset_Seed=miniquad::date::now\(\).to_bits\(\)
 export ${v}mpreset_World=world
 export ${v}mpreset_Map=map
 export ${v}mpreset_Seed=seed
+export ${v}agreereset_World=world
+export ${v}agreereset_Map=map
+export ${v}agreereset_Seed=match_seed
+export ${v}agree_Me=world.me
+export ${v}agree_Maps=maps
 
 export ${v}layout_Minimap=minimap
 export ${v}layout_StatsToggle=stats_toggle
@@ -229,6 +234,7 @@ export ${v}reply_Body=join_post.body
 export ${v}reply_JoinBy=join_by
 export ${v}cancel_Ws=ws
 export ${v}leave_Ws=ws
+export ${v}agreeleave_Ws=ws
 export ${v}endleave_Ws=ws
 export ${v}solo_Online=online
 export ${v}solo_Out=world.out
@@ -258,7 +264,12 @@ export ${v}pausebtns_Online=online
 export ${v}pausebtn_MenuButtons=menu_buttons
 export ${v}pause_Pressed=menu_pressed
 export ${v}save_World=world
-export ${v}save_MapIndex='MAPS.iter().position(|each| std::ptr::eq(*each, map)).unwrap_or(0)'
+export ${v}save_MapName=map.name
+export ${v}save_MapHash='map_hashes.iter().find(|(name, _)| *name == map.name).map_or(0, |(_, hash)| *hash)'
+export ${v}readsave_Known=map_hashes
+export ${v}readmap_Maps=maps
+export ${v}maphash_Map=loaded
+export ${v}mapbtn_Maps=maps
 export ${v}save_Tick=tick
 export ${v}save_Turn=turn
 export ${v}save_Confirmed=confirmed
@@ -278,7 +289,7 @@ export ${v}recv_Text=net_text
 export ${v}recv_Confirmed=confirmed
 export ${v}recv_Started=started
 export ${v}recv_EndReason=end_reason
-export ${v}prime_Commands=no_cmds
+export ${v}prime_Commands=prime_cmds
 export ${v}prime_NextSend=next_send
 export ${v}prime_TurnMsg=turn_msg
 export ${v}psend_Ws=ws
@@ -436,8 +447,8 @@ export ${v}mix_Night=${v}nightstate_Night
 export ${v}mix_DeltaT=t
 export ${v}drawhud_HudButtons=hud_buttons
 export ${v}quests_Objectives=world.objectives[world.me]
-export ${v}quests_MapName=map.name
-export ${v}quests_FinalObjective=map.final_objective
+export ${v}quests_MapName='map.name.as_str()'
+export ${v}quests_FinalObjective='map.final_objective.as_str()'
 export ${v}quests_Open=world.objectives_open
 export ${v}quests_QuestsToggle=quests_toggle
 export ${v}questsui_QuestsToggle=quests_toggle
@@ -461,7 +472,7 @@ export ${v}statsdraw_StatsToggle=stats_toggle
 export ${v}uipress_Ui=ui
 export ${v}uipress_GameState=game_state
 export ${v}uipress_Server=server
-export ${v}brief_Intro=map.intro
+export ${v}brief_Intro='map.intro.as_str()'
 export ${v}brief_Preamble=map.preamble
 export ${v}brief_PaperTexture=resources.paper_texture
 
@@ -481,12 +492,9 @@ cat << EOF
 
 EOF
 
-# the game's constants and types (World, Unit, Building, Command, ...)
+# the game's constants and types (World, Unit, Building, Command, ...); the
+# maps are data files (maps/*.ron), read while the game runs
 ./models.sh
-# and the maps (a file each), then MAPS, every map
-./maps/winters-edge.sh
-./maps/outer-gates.sh
-./maps/index.sh
 
 # between heredocs, not in backticks, so a version mismatch stops the build
 ${ORC_ANIMATE}/models.sh "${ORC_ANIMATE_VERSION}" || exit 1
@@ -508,7 +516,7 @@ cat << EOF
 
     enum GameState {
         MainMenu,
-        PickMap,     // which map an offline game is played on (MAPS)
+        PickMap,     // which map an offline game is played on (maps)
         Multiplayer, // the multiplayer menu: a quick match, or one with a friend
         Briefing,   // the map's preamble; briefing_online says what comes next
         EnterCode,  // typing a friend's join code
@@ -573,10 +581,71 @@ cat << EOF
         let mut code_error = String::new(); // what was wrong with it
         let mut waiting_code = String::new(); // the code a friend needs, while waiting for them
         let mut menu_buttons: Vec<MenuButton> = vec![]; // as drawn last frame
+        // the maps: the built-in ones (BUILT_IN_MAPS, in the game itself),
+        // then any in maps/ beside it (in the browser, those maps/index.json
+        // lists), each read and checked (read-map.sh): the good ones, each
+        // map's name and hash (map-hash.sh), and why any were refused, for
+        // the map pick to say
+        let mut maps: Vec<&'static Map> = vec![];
+        let mut map_hashes: Vec<(String, u32)> = vec![];
+        let mut map_errors: Vec<String> = vec![];
+        let mut map_files: Vec<(String, String)> = vec![
+            (BUILT_IN_MAPS[0].to_string(), include_str!("../maps/winters-edge.ron").to_string()),
+            (BUILT_IN_MAPS[1].to_string(), include_str!("../maps/outer-gates.ron").to_string()),
+        ];
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Ok(entries) = std::fs::read_dir("maps") {
+            let mut paths: Vec<std::path::PathBuf> = entries
+                .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+                .filter(|path| path.extension().is_some_and(|ext| ext == MAP_EXT))
+                .filter(|path| !path.file_name().is_some_and(|name| BUILT_IN_MAPS.iter().any(|built_in| name == *built_in)))
+                .collect();
+            paths.sort();
+            for path in paths {
+                let file = path.file_name().map_or(String::new(), |name| name.to_string_lossy().to_string());
+                match std::fs::read_to_string(&path) {
+                    Ok(text) => map_files.push((file, text)),
+                    Err(error) => map_errors.push(format!("{}: {}", file, error)),
+                }
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Ok(index) = load_string("maps/index.json").await {
+            let files: Vec<String> = serde_json::from_str::<Vec<String>>(&index)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|file| file.ends_with(&format!(".{MAP_EXT}")) && !BUILT_IN_MAPS.contains(&file.as_str()))
+                .collect();
+            for file in files {
+                match load_string(&format!("maps/{}", file)).await {
+                    Ok(text) => map_files.push((file, text)),
+                    Err(_) => map_errors.push(format!("{}: it couldn't be fetched", file)),
+                }
+            }
+        }
+        for (${v}readmap_File, ${v}readmap_Text) in map_files.iter() {
+            let ${v}readmap_Text = ${v}readmap_Text.as_str();
+            ` ./read-map.sh ${v}readmap_ `
+            match ${v}readmap_Read {
+                Ok(loaded) => {
+                    ` ./map-hash.sh ${v}maphash_ `
+                    map_hashes.push((loaded.name.clone(), ${v}maphash_Hash));
+                    maps.push(Box::leak(Box::new(loaded)));
+                }
+                Err(reason) => map_errors.push(reason),
+            }
+        }
         // the map this game is played on: picked offline (PickMap), and
-        // Winter's Edge online until both players can agree on one
-        let mut map: &'static Map = &DEFAULT_MAP;
+        // Winter's Edge (the first built-in map) online until both players
+        // can agree on one
+        let mut map: &'static Map = maps[0];
         let mut menu_held: Option<MenuAction> = None;
+        // the map pick is for a friend's match (its host picks), not Play
+        let mut picking_online = false;
+        // online: the match's seed, and whether its turn 0 has settled the
+        // map both players play (agree-map.sh)
+        let mut match_seed: i64 = 0;
+        let mut map_agreed = false;
 
         let mut world = NEW_WORLD;
 
@@ -651,6 +720,7 @@ cat << EOF
             ` ./press-button.sh ${v}press_ `
             match game_state {
                 GameState::MainMenu => {
+                    picking_online = false;
                     #[cfg(not(target_arch = "wasm32"))]
                     if is_key_pressed(KeyCode::Escape) {
                         std::process::exit(0);
@@ -679,20 +749,30 @@ cat << EOF
                 }
                 GameState::PickMap => {
                     if let Some(MenuAction::PickMap(picked)) = menu_pressed {
-                        map = MAPS[picked.min(MAPS.len() - 1)];
-                        briefing_online = false;
+                        map = maps[picked.min(maps.len() - 1)];
+                        briefing_online = picking_online;
                         game_state = GameState::Briefing;
                     }
                     if menu_pressed == Some(MenuAction::Back) || is_key_pressed(KeyCode::Escape) {
-                        game_state = GameState::MainMenu;
+                        game_state = if picking_online { GameState::Multiplayer } else { GameState::MainMenu };
                     }
                 }
                 GameState::Multiplayer => {
+                    // a friend's match: its host picks the map first; a quick
+                    // match plays Winter's Edge; joining a friend's match, the
+                    // map is theirs, so its briefing comes once it's settled
                     if let Some(MenuAction::Join(picked)) = menu_pressed {
                         join_by = picked;
-                        map = &DEFAULT_MAP;
+                        map = maps[0];
                         briefing_online = true;
-                        game_state = GameState::Briefing;
+                        picking_online = picked == JoinBy::Private;
+                        join_code.clear();
+                        code_error.clear();
+                        game_state = match picked {
+                            JoinBy::Private => GameState::PickMap,
+                            JoinBy::Code => GameState::EnterCode,
+                            JoinBy::Quick => GameState::Briefing,
+                        };
                     }
                     if menu_pressed == Some(MenuAction::Back) || is_key_pressed(KeyCode::Escape) {
                         game_state = GameState::MainMenu;
@@ -708,7 +788,10 @@ cat << EOF
                         code_error.clear();
                         // keys pressed before now aren't the code's
                         clear_input_queue();
-                        game_state = if !briefing_online {
+                        game_state = if online {
+                            // the match's own map, once it's settled
+                            GameState::Playing
+                        } else if !briefing_online {
                             GameState::Starting
                         } else if join_by == JoinBy::Code {
                             GameState::EnterCode
@@ -970,7 +1053,7 @@ cat << EOF
                 ` ./read-save.sh ${v}readsave_ `
                 match ${v}readsave_Read {
                     Ok(${v}applysave_Save) => {
-                        map = MAPS[${v}applysave_Save.map];
+                        map = maps.iter().copied().find(|each| each.name == ${v}applysave_Save.map).unwrap_or(maps[0]);
                         world.me = ${v}applysave_Save.me;
                         ` ./world-reset.sh ${v}reset_ `
                         ` ./apply-save.sh ${v}applysave_ `
@@ -991,7 +1074,7 @@ cat << EOF
 
             // Network: read everything the server sent since the last frame
             let net_active = matches!(game_state, GameState::Connecting)
-                || (online && matches!(game_state, GameState::Playing | GameState::Paused { .. } | GameState::Over(_)));
+                || (online && matches!(game_state, GameState::Playing | GameState::Briefing | GameState::Paused { .. } | GameState::Over(_)));
             if net_active {
                 let mut started: Option<(usize, i64)> = None;
                 let mut end_reason: Option<String> = None;
@@ -1004,6 +1087,12 @@ cat << EOF
                 if let Some((player, seed)) = started {
                     // the match starts: both players build the same world from the seed
                     info!("match started, player {} seed {}", player, seed);
+                    match_seed = seed;
+                    map_agreed = false;
+                    // Winter's Edge until turn 0 settles the map (below); a
+                    // host's pick goes in its turn 0
+                    let picked_map = map;
+                    map = maps[0];
                     world.me = player.min(1);
                     ` ./world-reset.sh ${v}mpreset_ `
                     pawn_sprites.clear();
@@ -1014,15 +1103,49 @@ cat << EOF
                     next_send = 0;
                     stalled_since = None;
                     // turns 0..INPUT_DELAY can't hold orders, but the server still
-                    // needs them from both players before it releases them
-                    let no_cmds: Vec<Command> = vec![];
+                    // needs them from both players before it releases them. Turn
+                    // 0 carries this player's MapAgree: its host's pick (a
+                    // friend's match) and every map it has.
+                    let hosts_pick = (join_by == JoinBy::Private)
+                        .then(|| map_hashes.iter().find(|(name, _)| *name == picked_map.name).cloned())
+                        .flatten();
+                    let mut prime_cmds: Vec<Command> = vec![Command::MapAgree { pick: hosts_pick, have: map_hashes.clone() }];
                     let mut priming = next_send < INPUT_DELAY;
                     while priming {
                         ` ./net-turn-msg.sh ${v}prime_ `
                         ` ${ORC_WS}/snippets/send.sh ${v}psend_ `
+                        prime_cmds.clear();
                         priming = next_send < INPUT_DELAY;
                     }
                     game_state = GameState::Playing;
+                }
+                // online, the match's turn 0 settles the map both players
+                // play, before the sim applies it: a friend's match plays its
+                // host's pick on the same seed, and the one who joined reads
+                // its briefing now; copies that differ end the match, saying why
+                if online && !map_agreed {
+                    if let Some(${v}agree_Turn0) = confirmed.get(&0) {
+                        ` ./agree-map.sh ${v}agree_ `
+                        map_agreed = true;
+                        match ${v}agree_Agreed {
+                            Ok(agreed) => {
+                                if !std::ptr::eq(map, maps[agreed]) {
+                                    map = maps[agreed];
+                                    ` ./world-reset.sh ${v}agreereset_ `
+                                    pawn_sprites.clear();
+                                }
+                                if join_by == JoinBy::Code {
+                                    game_state = GameState::Briefing;
+                                }
+                            }
+                            Err(reason) => {
+                                ` ./ws-close.sh ${v}agreeleave_ `
+                                online = false;
+                                ended_reason = reason;
+                                game_state = GameState::Ended;
+                            }
+                        }
+                    }
                 }
                 // the match closing once a player is out isn't its end: the
                 // survivor plays on alone, and the out player stays on Defeat
@@ -1049,7 +1172,7 @@ cat << EOF
             // ticks) apply both players' confirmed orders; online, wait (stall)
             // until the server has sent them.
             let sim_running = matches!(game_state, GameState::Playing)
-                || (online && matches!(game_state, GameState::Paused { .. } | GameState::Over(_)));
+                || (online && matches!(game_state, GameState::Briefing | GameState::Paused { .. } | GameState::Over(_)));
             if sim_running {
                 acc += t.min(0.25);
                 let mut stalled = false;
@@ -1328,7 +1451,14 @@ cat << EOF
                 }
                 GameState::PickMap => {
                     ` ./draw-ground.sh ${v}ground_ `
-                    let ${v}title_Text = "Choose a map";
+                    // and why any map file in maps/ was left out, so whoever
+                    // made it can see
+                    let ${v}title_Text = if map_errors.is_empty() {
+                        "Choose a map".to_string()
+                    } else {
+                        format!("Choose a map (left out: {})", map_errors.join("; "))
+                    };
+                    let ${v}title_Text = ${v}title_Text.as_str();
                     let ${v}title_Code = "";
                     let ${v}title_Bottom = menu_buttons[0].rect.y - 20.0;
                     ` ./draw-notice.sh ${v}title_ `

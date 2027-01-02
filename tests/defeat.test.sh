@@ -72,10 +72,8 @@ EOF
 
 # the game's constants and types, and orc pathfinding's PathGrid
 ./models.sh
-# and the maps (a file each), then MAPS, every map
-./maps/winters-edge.sh
-./maps/outer-gates.sh
-./maps/index.sh
+# and the built-in maps, read from their files: DEFAULT_MAP, OUTER_GATES, MAPS
+../tests/built-in-maps.sh ${v}
 ${ORC_PATHFINDING}/models.sh "${ORC_PATHFINDING_VERSION}" || exit 1
 
 cat << EOF
@@ -319,7 +317,7 @@ fn an_out_rival_gives_no_orders() {
     let mut world = rival_world();
     let warrior = add_unit(&mut world, 1, UnitKind::Warrior, vec2(1000.0, 1000.0));
     world.units.iter_mut().find(|unit| unit.id == warrior).unwrap().target = vec2(1000.0, 1000.0);
-    let script = DEFAULT_MAP.rival_script;
+    let script = &DEFAULT_MAP.rival_script;
     let mut orders: Vec<Command> = vec![];
     ` ./rival-orders.sh ${v}rival_ `
     assert!(!orders.is_empty(), "the rival gave no orders while it plays");

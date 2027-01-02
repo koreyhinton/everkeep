@@ -42,23 +42,23 @@ EOF
 
 # the game's constants and types, and orc pathfinding's PathGrid
 ./models.sh
-# and the maps (a file each), then MAPS, every map
-./maps/winters-edge.sh
-./maps/outer-gates.sh
-./maps/index.sh
+# and the built-in maps, read from their files: DEFAULT_MAP, OUTER_GATES, MAPS
+../tests/built-in-maps.sh ${v}
 ${ORC_PATHFINDING}/models.sh "${ORC_PATHFINDING_VERSION}" || exit 1
 
 cat << EOF
 
 // two lairs, a goblin and a gnoll in the first, a bear in the second
-const LAIRS: &[Lair] = &[
-    Lair {
-        pos: Vec2::new(1000.0, 1000.0),
-        monsters: &[(UnitKind::TorchGoblin, Vec2::new(0.0, 0.0)), (UnitKind::Gnoll, Vec2::new(40.0, 0.0))],
-        props: &[],
-    },
-    Lair { pos: Vec2::new(2000.0, 1000.0), monsters: &[(UnitKind::Bear, Vec2::new(0.0, 0.0))], props: &[] },
-];
+static LAIRS: std::sync::LazyLock<Vec<Lair>> = std::sync::LazyLock::new(|| {
+    vec![
+        Lair {
+            pos: Vec2::new(1000.0, 1000.0),
+            monsters: vec![(UnitKind::TorchGoblin, Vec2::new(0.0, 0.0)), (UnitKind::Gnoll, Vec2::new(40.0, 0.0))],
+            props: vec![],
+        },
+        Lair { pos: Vec2::new(2000.0, 1000.0), monsters: vec![(UnitKind::Bear, Vec2::new(0.0, 0.0))], props: vec![] },
+    ]
+});
 
 // night 1: 2 from the first lair, 1 from the second; night 2: 3 from the
 // first
@@ -109,7 +109,7 @@ fn came(world: &World, raids: &[Raid]) -> Vec<Option<(u32, usize)>> {
 
 fn step(world: &mut World, ticks: u32) {
     for _ in 0..ticks {
-        step_on(world, RAIDS, LAIRS);
+        step_on(world, RAIDS, &LAIRS);
     }
 }
 
@@ -333,7 +333,7 @@ const ALWAYS: &[Raid] = &[
 
 fn step_always(world: &mut World, ticks: u32) {
     for _ in 0..ticks {
-        step_on(world, ALWAYS, LAIRS);
+        step_on(world, ALWAYS, &LAIRS);
     }
 }
 
@@ -429,7 +429,7 @@ fn past(k: u32) -> u32 {
 
 fn step_final(world: &mut World, ticks: u32) {
     for _ in 0..ticks {
-        step_on(world, FINAL, LAIRS);
+        step_on(world, FINAL, &LAIRS);
     }
 }
 

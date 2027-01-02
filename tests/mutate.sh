@@ -122,6 +122,9 @@ tests_for() {
         src/draw-placement.sh) echo plots rts_flow ;;
         src/rival-orders.sh | src/update-defeat.sh) echo lockstep defeat ;;
         src/save-game.sh | src/read-save.sh | src/apply-save.sh) echo lockstep ;;
+        src/read-map.sh | src/agree-map.sh) echo maps ;;
+        src/map-hash.sh) echo maps lockstep ;;
+        maps/*.ron) echo maps lockstep ;;
         src/pause-buttons.sh | src/pause-button.sh | src/update-pause.sh | src/draw-net-status.sh) echo join ;;
         src/solo-switch.sh | src/draw-fallen.sh) echo defeat ;;
         src/separate-units.sh | src/block-enemies.sh) echo units ;;
@@ -170,13 +173,11 @@ for snippet in hud-layout update-hud update-placement update-select update-order
     night-state draw-night music-mix update-defeat solo-switch draw-fallen boss-watch draw-boss draw-boss-death \
     map-buttons key-scroll watch-attacks draw-attack-warning horn-wav which-night neighbor-houses house-plots \
     snap-plot anim-pace watch-tribute draw-tribute swing-frame watch-deaths save-game read-save \
-    apply-save pause-buttons pause-button update-pause; do
+    apply-save pause-buttons pause-button update-pause read-map map-hash agree-map; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
-mutant missing "winters-edge.sh not written" src/maps/winters-edge.sh \
-    "/^cat << 'EOF'\$/,/^EOF\$/d" preamble
-mutant missing "outer-gates.sh not written" src/maps/outer-gates.sh \
-    "/^cat << 'EOF'\$/,/^EOF\$/d" lockstep
+mutant missing "winters-edge.ron not written" maps/winters-edge.ron '1,$d' preamble
+mutant missing "outer-gates.ron not written" maps/outer-gates.ron '1,$d' maps
 mutant missing "orc websockets not wired in" "orc-env.sh build-web.sh src/main.sh" '/ORC_WS/d'
 
 # ---- defeat (update-defeat.sh, the rival's guard, playing on alone) ----
@@ -413,17 +414,17 @@ mutant bug "the Minotaur draws the Shaman's sheets" src/models.sh \
     's/const MONSTER_SHEET_FIRST: \[usize; 8\] = \[0, 3, 6, 9, 12, 17, 20, 23\];/const MONSTER_SHEET_FIRST: [usize; 8] = [0, 3, 6, 9, 12, 17, 20, 20];/' draw_unit
 mutant bug "the Minotaur walks on too many frames" src/models.sh \
     's/("Minotaur\/Minotaur_Walk", 8, 320.0, 10.0),/("Minotaur\/Minotaur_Walk", 16, 320.0, 10.0),/' draw_unit
-mutant bug "The Outer Gates' last raid leaves the Minotaur home" src/maps/outer-gates.sh \
-    's/Raid { night: 2, lair: 2, count: 1, boss: true, always: true },/Raid { night: 2, lair: 2, count: 1, boss: false, always: true },/' lockstep
-mutant bug "The Outer Gates' first night waits for greed" src/maps/outer-gates.sh \
-    's/Raid { night: 0, lair: 0, count: 2, boss: false, always: true },/Raid { night: 0, lair: 0, count: 2, boss: false, always: false },/' lockstep
-mutant bug "The Outer Gates has no boss" src/maps/outer-gates.sh \
-    's/boss: Some(Boss { lair: 2, kind: UnitKind::Minotaur,.*$/boss: None,/' lockstep
-mutant bug "The Outer Gates is won by clearing it" src/maps/outer-gates.sh \
-    's/objective: Objective::Survive(3),/objective: Objective::ClearAll,/' lockstep
-mutant bug "The Outer Gates' north and south gates are shut" src/maps/outer-gates.sh \
+mutant bug "The Outer Gates' last raid leaves the Minotaur home" maps/outer-gates.ron \
+    's/Raid(night: 2, lair: 2, count: 1, boss: true, always: true),/Raid(night: 2, lair: 2, count: 1, boss: false, always: true),/' lockstep
+mutant bug "The Outer Gates' first night waits for greed" maps/outer-gates.ron \
+    's/Raid(night: 0, lair: 0, count: 2, boss: false, always: true),/Raid(night: 0, lair: 0, count: 2, boss: false, always: false),/' lockstep
+mutant bug "The Outer Gates has no boss" maps/outer-gates.ron \
+    's/boss: Some(Boss(lair: 2, kind: Minotaur,.*$/boss: None,/' lockstep
+mutant bug "The Outer Gates is won by clearing it" maps/outer-gates.ron \
+    's/objective: Survive(3),/objective: ClearAll,/' lockstep
+mutant bug "The Outer Gates' north and south gates are shut" maps/outer-gates.ron \
     's/FFFFFFFFFFFFFFFFFFFFFFFFFFF..FFFFF/FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF/' lockstep
-mutant bug "The Outer Gates' west and east walls are open" src/maps/outer-gates.sh \
+mutant bug "The Outer Gates' west and east walls are open" maps/outer-gates.ron \
     's/"TT..F......................................................F..TT",/"TT.............................................................TT",/' lockstep
 mutant bug "a landmark doesn't block" src/world-reset.sh \
     's/\.chain(\${!map}\.landmarks\.iter()\.copied());/.chain(${!map}.landmarks.iter().copied().take(0));/' lockstep
@@ -435,8 +436,8 @@ mutant bug "the monastery doesn't block" src/models.sh \
     '/picture: "Buildings\/Yellow Buildings\/Monastery",/,/block:/s/block: Rect::new(-72.0, -80.0, 144.0, 80.0)/block: Rect::new(0.0, 0.0, 0.0, 0.0)/' lockstep
 mutant bug "the monastery is drawn sunk into the ground" src/models.sh \
     's/offset: Vec2::new(-96.0, -310.0),/offset: Vec2::new(-96.0, -290.0),/' draw_unit
-mutant bug "The Outer Gates has no monastery" src/maps/outer-gates.sh \
-    's/landmarks: &\[(LairPropKind::Monastery, Vec2::new(2048.0, 1600.0))\],/landmarks: \&[],/' lockstep
+mutant bug "The Outer Gates has no monastery" maps/outer-gates.ron \
+    '/(Monastery, Vec2(2048\.0, 1600\.0)),/d' lockstep
 mutant bug "the map pick has no Back" src/map-buttons.sh \
     '/\.chain(\[("Back", MenuAction::Back)\])/d'
 mutant bug "every map button picks the first map" src/map-buttons.sh \
@@ -570,7 +571,7 @@ mutant bug "an out player survives" src/update-objectives.sh \
 mutant bug "a player who never built a hall survives" src/update-objectives.sh \
     's/if \${!out}\[\${v}player\].is_none() \&\& \${!had_hall}\[\${v}player\] {/if ${!out}[${v}player].is_none() {/'
 mutant bug "the map's boss isn't placed" src/world-reset.sh \
-    's/if let Some(\${v}boss) = \${!map}.boss {/if let Some(${v}boss) = None::<Boss> {/'
+    's/if let Some(\${v}boss) = &\${!map}\.boss {/if let Some(${v}boss) = \&None::<Boss> {/'
 mutant bug "the map's boss isn't marked" src/world-reset.sh \
     '/^                boss: true,$/d'
 mutant bug "the boss stands at its lair's middle" src/world-reset.sh \
@@ -589,12 +590,12 @@ mutant bug "the checksum misses a windup" src/world-checksum.sh \
     '/^            \${v}unit.winding,$/d'
 mutant bug "the checksum misses the boss" src/world-checksum.sh \
     '/^            \${v}unit.boss as u32,$/d'
-mutant bug "Winter's Edge has no boss" src/maps/winters-edge.sh \
-    's/boss: Some(Boss { lair: 1, kind: UnitKind::Troll, offset: Vec2::new(100.0, 20.0), name: "The Troll" }),/boss: None,/' lockstep
-mutant bug "Winter's Edge's Troll raids" src/maps/winters-edge.sh \
-    's/Raid { night: 2, lair: 1, count: 3, boss: false, always: false },/Raid { night: 2, lair: 1, count: 3, boss: true, always: false },/' lockstep
-mutant bug "Winter's Edge needs only the heart cleared" src/maps/winters-edge.sh \
-    's/objective: Objective::ClearAll,/objective: Objective::ClearLair(1),/' lockstep
+mutant bug "Winter's Edge has no boss" maps/winters-edge.ron \
+    's/boss: Some(Boss(lair: 1, kind: Troll, offset: Vec2(100.0, 20.0), name: "The Troll")),/boss: None,/' lockstep
+mutant bug "Winter's Edge's Troll raids" maps/winters-edge.ron \
+    's/Raid(night: 2, lair: 1, count: 3, boss: false, always: false),/Raid(night: 2, lair: 1, count: 3, boss: true, always: false),/' lockstep
+mutant bug "Winter's Edge needs only the heart cleared" maps/winters-edge.ron \
+    's/objective: ClearAll,/objective: ClearLair(1),/' lockstep
 mutant bug "the boss is awake asleep" src/boss-watch.sh \
     's/let \${v}awake = \${v}unit.foe.is_some() || \${v}unit.winding > 0;/let ${v}awake = true;/'
 mutant bug "a winding boss isn't awake" src/boss-watch.sh \
@@ -622,7 +623,7 @@ mutant bug "the boss's bar is always full" src/draw-boss.sh \
 mutant bug "the boss's bar sits at the left" src/draw-boss.sh \
     's/let \${v}x = (screen_width() - \${v}w) \/ 2.0;/let ${v}x = 20.0;/'
 mutant bug "every raid's warning names the boss" src/draw-raid-warning.sh \
-    's/\${!boss}.filter(|_| \${!raids}.get(\*\${v}i).is_some_and(|raid| raid.boss));/${!boss};/'
+    's/\${!boss}\.as_ref()\.filter(|_| \${!raids}\.get(\*\${v}i)\.is_some_and(|raid| raid\.boss));/${!boss}.as_ref();/'
 mutant bug "the boss's body doesn't play" src/draw-boss-death.sh \
     's/let \${v}frame = (\${v}age \/ 6).min(DEATH_FRAMES - 1);/let ${v}frame = 0;/'
 mutant bug "the boss's body plays on past its last frame" src/draw-boss-death.sh \
@@ -1620,11 +1621,11 @@ mutant bug "monsters share an id" src/world-reset.sh \
     's/^                id: \${!world}\.next_id,$/                id: 2,/'
 mutant bug "a lair's props don't block the ground" src/world-reset.sh \
     's/if \${v}block\.w > 0\.0 {/if false {/'
-mutant bug "the rival's second house can land on the edge's trees" src/maps/winters-edge.sh \
-    's/House, Vec2::new(-170\.0, 330\.0)/House, Vec2::new(-300.0, 330.0)/' lockstep
-mutant bug "the forest grows where the rival builds" src/maps/winters-edge.sh \
+mutant bug "the rival's second house can land on the edge's trees" maps/winters-edge.ron \
+    's/Build(house, Vec2(-170\.0, 330\.0))/Build(house, Vec2(-300.0, 330.0))/' lockstep
+mutant bug "the forest grows where the rival builds" maps/winters-edge.ron \
     's/"TT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TTT",/"TT..........TTTTTTTT.........................................TTT",/' lockstep
-mutant bug "there's another gap in the forest" src/maps/winters-edge.sh \
+mutant bug "there's another gap in the forest" maps/winters-edge.ron \
     's/"TTT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TTTTTTTTTTT\.\.TTTTTTTTTTT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TTT",/"TTT.................T..TTTTTTTT..TTTTTTTTTTT.................TTT",/; s/"TT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TTTTTTTTTTTT\.\.\.\.TTTTTTTTTTTT\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.\.TT",/"TT................TTT..TTTTTTT....TTTTTTTTTTTT................TT",/' lockstep
 mutant bug "monsters count for the rival's city" src/count-stats.sh \
     's/UnitKind::Bear | UnitKind::Troll | UnitKind::SlingshotGnome | UnitKind::HexShaman | UnitKind::Minotaur => {}/UnitKind::Bear | UnitKind::Troll | UnitKind::SlingshotGnome | UnitKind::HexShaman | UnitKind::Minotaur => ${!stats}[${v}owner].city_value += PAWN_COST,/'
@@ -1688,8 +1689,8 @@ mutant bug "the rival never upgrades" src/rival-orders.sh \
     's/\${!orders}\.push(Command::Upgrade { building: \${v}at\.id });/let _ = ${v}at;/'
 mutant bug "the rival counts every building's upgrades together" src/rival-orders.sh \
     's/(RivalOrder::Upgrade(\${v}a), RivalOrder::Upgrade(\${v}b)) => \${v}a == \${v}b,/(RivalOrder::Upgrade(_), RivalOrder::Upgrade(_)) => true,/'
-mutant bug "the rival's tower goes where its warrior stands" src/maps/winters-edge.sh \
-    's/Tower, Vec2::new(950\.0, 330\.0)/Tower, Vec2::new(650.0, 440.0)/' all
+mutant bug "the rival's tower goes where its warrior stands" maps/winters-edge.ron \
+    's/Build(tower, Vec2(950\.0, 330\.0))/Build(tower, Vec2(650.0, 440.0))/' all
 mutant bug "no upgrade button" src/hud-buttons.sh \
     's/\.filter(|_| \${v}sold\.built >= \${v}info\.build_ticks)/.filter(|_| false)/'
 mutant bug "the upgrade button shows on an unfinished building" src/hud-buttons.sh \
@@ -2041,12 +2042,12 @@ mutant bug "the link fence runs to the left" src/draw-world.sh \
     's/building\.pos == \${v}b\.pos + vec2(NEIGHBOR_GAP, 0\.0)/building.pos == ${v}b.pos - vec2(NEIGHBOR_GAP, 0.0)/'
 
 # ---- Winter's Edge's overrun homesteads (the map, models.sh) ----
-mutant bug "the homesteads aren't fenced" src/maps/winters-edge.sh \
+mutant bug "the homesteads aren't fenced" maps/winters-edge.ron \
     's/FFFF/..../g' lockstep
-mutant bug "a homestead's fence has no gap" src/maps/winters-edge.sh \
+mutant bug "a homestead's fence has no gap" maps/winters-edge.ron \
     's/FF\.F/FFFF/' lockstep
-mutant bug "Winter's Edge has no homesteads" src/maps/winters-edge.sh \
-    '/(LairPropKind::Rubble, /d' lockstep
+mutant bug "Winter's Edge has no homesteads" maps/winters-edge.ron \
+    '/(Rubble, /d' lockstep
 mutant bug "the rubble doesn't block" src/models.sh \
     '/House_Destroyed",/,/block:/s/block: Rect::new(-56.0, -40.0, 112.0, 40.0)/block: Rect::new(0.0, 0.0, 0.0, 0.0)/' lockstep
 mutant bug "the skull blocks" src/models.sh \
@@ -2079,14 +2080,84 @@ mutant bug "another game's file is read as a save" src/read-save.sh \
     's/== Some(SAVE_GAME);/.is_some() || true;/'
 mutant bug "a save's version isn't checked" src/read-save.sh \
     's/} else if \${v}version != Some(SAVE_VERSION as u64) {/} else if false {/'
-mutant bug "a save's map isn't range-checked" src/read-save.sh \
-    's/if save\.map < MAPS\.len()/if true/'
+mutant bug "a save's map is never missing" src/read-save.sh \
+    's/Some(Ok(save)) if !\${!known}\.iter()\.any(|(name, _)| \*name == save\.map) => {/Some(Ok(save)) if false => {/'
+mutant bug "a save's map is never changed" src/read-save.sh \
+    's/ \&\& \*hash == save\.map_hash) => {/) => {/'
 mutant bug "a save's player isn't range-checked" src/read-save.sh \
-    '/&& save\.me < 2$/d'
+    's/if save\.me < 2$/if true/'
 mutant bug "a save's grid size isn't checked" src/read-save.sh \
     '/&& save\.blocked\.len() == GRID_W \* GRID_H$/d'
 mutant bug "a save's fog size isn't checked" src/read-save.sh \
     's/&& save\.explored\.len() == FOG_W \* FOG_H =>/=>/'
+mutant bug "a save doesn't record its map's hash" src/save-game.sh \
+    's/map_hash: \${!map_hash},/map_hash: 0,/'
+
+# ---- the map files (read-map.sh, map-hash.sh, agree-map.sh) ----
+mutant bug "a map file's parse error doesn't name it" src/read-map.sh \
+    's/Err(\${v}error) => Err(format!("{}: {}", \${!file}, \${v}error)),/Err(${v}error) => Err(${v}error),/'
+mutant bug "a map needs no name" src/read-map.sh \
+    's/if \${v}map\.name\.trim()\.is_empty() {/if false {/'
+mutant bug "two maps can share a name" src/read-map.sh \
+    's/if \${!maps}\.iter()\.any(|other| other\.name == \${v}map\.name) {/if false {/'
+mutant bug "a map can have one spawn" src/read-map.sh \
+    's/if \${v}map\.spawns\.len() < 2 {/if ${v}map.spawns.len() < 1 {/'
+mutant bug "a spawn can be outside the world" src/read-map.sh \
+    's/if !\${v}inside(\*\${v}spawn) {/if false {/'
+mutant bug "a map can have too many rows" src/read-map.sh \
+    's/if \${v}map\.tiles\.len() > (WORLD_H \/ TILE) as usize {/if false {/'
+mutant bug "a map can't fill the world's rows" src/read-map.sh \
+    's/if \${v}map\.tiles\.len() > (WORLD_H \/ TILE) as usize {/if ${v}map.tiles.len() >= (WORLD_H \/ TILE) as usize {/'
+mutant bug "a lair can be outside the world" src/read-map.sh \
+    's/if !\${v}inside(\${v}lair\.pos) {/if false {/'
+mutant bug "a lair can hold a player's unit" src/read-map.sh \
+    's/if !\${v}is_monster(\*\${v}kind) {/if false {/'
+mutant bug "a lair's monster can be outside the world" src/read-map.sh \
+    '/lair\.monsters\.iter() {$/,/lair\.props\.iter() {$/s/if !\${v}inside(\${v}lair\.pos + \*\${v}offset) {/if false {/'
+mutant bug "a lair's prop can be outside the world" src/read-map.sh \
+    '/lair\.props\.iter() {$/,/landmarks\.iter() {$/s/if !\${v}inside(\${v}lair\.pos + \*\${v}offset) {/if false {/'
+mutant bug "a torch goblin isn't a monster" src/read-map.sh \
+    's/kind as usize >= UnitKind::TorchGoblin as usize;/kind as usize > UnitKind::TorchGoblin as usize;/'
+mutant bug "the world has no left edge for a map" src/read-map.sh \
+    's/pos\.x >= 0\.0 \&\& //'
+mutant bug "the world has no right edge for a map" src/read-map.sh \
+    's/pos\.x <= WORLD_W \&\& //'
+mutant bug "the world has no top edge for a map" src/read-map.sh \
+    's/pos\.y >= 0\.0 \&\& //'
+mutant bug "the world has no bottom edge for a map" src/read-map.sh \
+    's/ \&\& pos\.y <= WORLD_H;/;/'
+mutant bug "a landmark can be outside the world" src/read-map.sh \
+    's/if !\${v}inside(\*\${v}pos) {/if false {/'
+mutant bug "an entrance can be outside the world" src/read-map.sh \
+    's/if !\${v}inside(\*\${v}entrance) {/if false {/'
+mutant bug "a boss can be in no lair" src/read-map.sh \
+    's/if \${v}boss\.lair >= \${v}lairs {/if false {/'
+mutant bug "a boss can be a player's unit" src/read-map.sh \
+    's/if !\${v}is_monster(\${v}boss\.kind) {/if false {/'
+mutant bug "a raid can come from no lair" src/read-map.sh \
+    's/if \${v}raid\.lair >= \${v}lairs {/if false {/'
+mutant bug "a raid can come on a night past the last" src/read-map.sh \
+    's/if \${v}raid\.night >= NIGHTS\.len() {/if ${v}raid.night > NIGHTS.len() {/'
+mutant bug "an objective can clear a lair past the last" src/read-map.sh \
+    's/Objective::ClearLair(\${v}lair) if \${v}lair >= \${v}lairs => {/Objective::ClearLair(${v}lair) if ${v}lair > ${v}lairs => {/'
+mutant bug "an objective can survive no nights" src/read-map.sh \
+    '/Objective::Survive(0) => /d'
+mutant bug "the rival can train anything" src/read-map.sh \
+    's/if !matches!(\${v}kind, UnitKind::Pawn | UnitKind::Villager | UnitKind::Warrior) {/if false {/'
+mutant bug "a map's hash ignores the map" src/map-hash.sh \
+    's/let \${v}text = ron::to_string(&\${!map})\.unwrap_or_default();/let ${v}text = String::new();/'
+mutant bug "a quick match plays The Outer Gates" src/agree-map.sh \
+    's/None => Ok(0),/None => Ok(1),/'
+mutant bug "another copy of the host's map is played" src/agree-map.sh \
+    's/ \&\& \*hash == \${v}hash));/));/'
+mutant bug "the agreed map is found by its place, not its name" src/agree-map.sh \
+    's/Ok(\${v}mine\.unwrap_or(0))/Ok(1)/'
+mutant bug "the host reads the guest's reason" src/agree-map.sh \
+    's/} else if !\${v}has(\${!me}\.min(1)) \&\& \${v}picker != \${!me} {/} else if !${v}has(${!me}.min(1)) \&\& ${v}picker == ${!me} {/'
+mutant bug "a guest's other copy is called missing" src/agree-map.sh \
+    's/Err(if \${v}named(\${!me}\.min(1)) {/Err(if false {/'
+mutant bug "a host's friend's other copy is called missing" src/agree-map.sh \
+    's/Err(if \${v}named(\${v}other) {/Err(if false {/'
 mutant bug "the selection is saved" src/models.sh \
     '/^        #\[serde(skip)\]$/{N;s/^        #\[serde(skip)\]\n\(        selected: bool, \/\/ local to this player\)/\1/}' lockstep
 mutant bug "the hitboxes aren't saved" src/models.sh \
@@ -2249,11 +2320,13 @@ copy_repo() {
     # dependencies keep theirs, so the shared target directory still serves
     printf '\n[profile.dev.package.everkeep-mutant]\ndebug = false\n' >> "$2/Cargo.toml"
     rm -f "$2/src/"*.sh
-    rm -rf "$2/src/maps"
+    rm -rf "$2/maps"
     cp "$1/src/"*.sh "$2/src/"
-    # each map's data, in a folder of its own
-    cp -r "$1/src/maps" "$2/src/"
+    # the maps' files (the built-in ones, include_str!'d)
+    cp -r "$1/maps" "$2/"
     cp "$1/tests/"*.test.sh "$2/tests/"
+    # the built-in maps, read from their files, which every test prints
+    cp "$1/tests/built-in-maps.sh" "$2/tests/"
     # cargo needs the bin target to exist; the tests don't compile it
     [[ -f "$2/src/main.rs" ]] || echo 'fn main() {}' > "$2/src/main.rs"
 }
@@ -2309,7 +2382,7 @@ if [[ -n "${RN_CHANGED}" ]]; then
     rn_files=$( (git diff --name-only "${RN_CHANGED}" -- && git ls-files --others --exclude-standard) | sort -u)
     # the files a mutant can touch: changed snippets, and the snippets each
     # changed test file inlines
-    rn_touched=$(echo "${rn_files}" | grep -E '^src/.*\.sh$')
+    rn_touched=$(echo "${rn_files}" | grep -E '^(src/.*\.sh|maps/.*\.ron)$')
     for test_file in $(echo "${rn_files}" | grep -E '^tests/.*\.test\.sh$'); do
         [[ -f "${test_file}" ]] || continue
         rn_touched+=$'\n'$(grep -o '` \./[a-z0-9-]*\.sh' "${test_file}" | sed 's/^` \.\//src\//' | sort -u)

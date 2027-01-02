@@ -369,8 +369,8 @@ export ${v}nightstate_Me=world.me
 export ${v}drawnight_Darkness=${v}nightstate_Darkness
 export ${v}dragbox_DragStart=world.drag_start
 export ${v}quests_Objectives=world.objectives[world.me]
-export ${v}quests_MapName=DEFAULT_MAP.name
-export ${v}quests_FinalObjective=DEFAULT_MAP.final_objective
+export ${v}quests_MapName='DEFAULT_MAP.name.as_str()'
+export ${v}quests_FinalObjective='DEFAULT_MAP.final_objective.as_str()'
 export ${v}quests_Open=world.objectives_open
 export ${v}quests_QuestsToggle=quests_toggle
 export ${v}questsui_QuestsToggle=quests_toggle
@@ -409,10 +409,8 @@ EOF
 # the game's constants and types (World, Unit, Building, Command, ...), and
 # orc pathfinding's PathGrid
 ./models.sh
-# and the maps (a file each), then MAPS, every map
-./maps/winters-edge.sh
-./maps/outer-gates.sh
-./maps/index.sh
+# and the built-in maps, read from their files: DEFAULT_MAP, OUTER_GATES, MAPS
+../tests/built-in-maps.sh ${v}
 ${ORC_PATHFINDING}/models.sh "${ORC_PATHFINDING_VERSION}" || exit 1
 
 cat << EOF
@@ -693,8 +691,8 @@ fn frame(world: &mut World, input: Mouse) -> Vec<Draw> {
     let fence_texture = "fence".to_string();
     let tiles: &[&str] = TILES.with(|tiles| *tiles.borrow());
     let forest = FOREST.with(|forest| *forest.borrow());
-    let lairs: &[Lair] = if forest { DEFAULT_MAP.lairs } else { &[] };
-    let entrances: &[Vec2] = if forest { DEFAULT_MAP.entrances } else { &[] };
+    let lairs: &[Lair] = if forest { &DEFAULT_MAP.lairs } else { &[] };
+    let entrances: &[Vec2] = if forest { &DEFAULT_MAP.entrances } else { &[] };
     let mut fog_image = FogImage { bytes: vec![0; FOG_W * FOG_H * 4] };
     let fog_texture = FogTexture;
     let pawn_textures = [sheet_names("pawn_"), sheet_names("red_pawn_"), monster_names()];
@@ -1153,7 +1151,7 @@ fn objective_texts(draws: &[Draw]) -> Vec<String> {
         .into_iter()
         .filter(|draw| draw.kind == "text")
         .map(|draw| draw.text)
-        .filter(|text| text != "+" && text != "-" && text != "Objectives" && text != DEFAULT_MAP.name)
+        .filter(|text| text != "+" && text != "-" && text != "Objectives" && **text != DEFAULT_MAP.name)
         .collect()
 }
 
@@ -1182,7 +1180,7 @@ fn the_objectives_bubble_opens_and_closes() {
     // with every objective done, it keeps showing the last
     world.objectives[world.me] = u32::MAX;
     let all_done = frame(&mut world, hover(mid));
-    assert_eq!(objective_texts(&all_done), [DEFAULT_MAP.final_objective]);
+    assert_eq!(objective_texts(&all_done), [DEFAULT_MAP.final_objective.clone()]);
     world.objectives[world.me] = 0;
 
     // with the pawn selected, a click on the toggle opens the bubble
@@ -1287,12 +1285,12 @@ fn the_objectives_bubble_lists_the_flow_and_the_maps_final_objective() {
         "Build a training fieldhouse",
         "Build a barracks",
         "Train a warrior at the barracks",
-        DEFAULT_MAP.final_objective,
+        DEFAULT_MAP.final_objective.as_str(),
     ];
     for pair in order.windows(2) {
         assert!(row(pair[0]).y < row(pair[1]).y, "{:?} isn't listed above {:?}", pair[0], pair[1]);
     }
-    let last = row(DEFAULT_MAP.final_objective);
+    let last = row(&DEFAULT_MAP.final_objective);
     assert!(last.bottom() < SCREEN_H - HUD_H, "the final objective runs into the HUD");
     assert!(last.right() <= SCREEN_W, "the final objective runs off the screen");
 
@@ -1985,7 +1983,7 @@ fn the_minimap_marks_the_forests_entrances_under_the_fog() {
     let scale = minimap.w / WORLD_W;
     let draws = in_phase(&forest_frame(&mut world), "minimap");
     let fog = draws.iter().position(|draw| draw.texture == "fog").expect("no fog on the minimap");
-    for entrance in DEFAULT_MAP.entrances {
+    for entrance in &DEFAULT_MAP.entrances {
         let at = minimap.point() + *entrance * scale;
         let mark = draws.iter().position(|draw| draw.kind == "rect" && draw.rect.w < 10.0 && draw.rect.center().distance(at) < 0.01);
         assert!(mark.is_some_and(|mark| mark < fog), "the entrance at {entrance:?} isn't marked under the fog");

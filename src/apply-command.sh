@@ -21,6 +21,8 @@ cat << EOF
     // SplitMix64 steps): a new house's picture and the layout of its yard
     // come from it.
     match ${!command} {
+        // the map's already settled (agree-map.sh): nothing for the sim
+        Command::MapAgree { .. } => {}
         Command::PlaceBuilding { kind: ${v}kind, pawns: ${v}pawns, .. } => {
             let ${v}info = &BUILDING_INFO[*${v}kind as usize];
             let ${v}hitbox = ${v}info.hitbox;

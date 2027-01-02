@@ -27,3 +27,5 @@ local.data
 # target wasm and orc ws plugin copied adjacent to index.html (build-web.sh)
 everkeep.wasm
 orc_ws.js
+# the map files build-web.sh lists for the browser
+maps/index.json

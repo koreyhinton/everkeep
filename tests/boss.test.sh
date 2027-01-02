@@ -85,10 +85,8 @@ EOF
 
 # the game's constants and types, and orc pathfinding's PathGrid
 ./models.sh
-# and the maps (a file each), then MAPS, every map
-./maps/winters-edge.sh
-./maps/outer-gates.sh
-./maps/index.sh
+# and the built-in maps, read from their files: DEFAULT_MAP, OUTER_GATES, MAPS
+../tests/built-in-maps.sh ${v}
 ${ORC_PATHFINDING}/models.sh "${ORC_PATHFINDING_VERSION}" || exit 1
 
 cat << EOF
@@ -337,10 +335,12 @@ fn a_boss_giving_up_drops_its_windup() {
 
 // ---- a raid bringing its lair's boss ----
 
-const LAIRS: &[Lair] = &[
-    Lair { pos: Vec2::new(1000.0, 1000.0), monsters: &[(UnitKind::TorchGoblin, Vec2::new(0.0, 0.0))], props: &[] },
-    Lair { pos: Vec2::new(2000.0, 1000.0), monsters: &[(UnitKind::Bear, Vec2::new(0.0, 0.0))], props: &[] },
-];
+static LAIRS: std::sync::LazyLock<Vec<Lair>> = std::sync::LazyLock::new(|| {
+    vec![
+        Lair { pos: Vec2::new(1000.0, 1000.0), monsters: vec![(UnitKind::TorchGoblin, Vec2::new(0.0, 0.0))], props: vec![] },
+        Lair { pos: Vec2::new(2000.0, 1000.0), monsters: vec![(UnitKind::Bear, Vec2::new(0.0, 0.0))], props: vec![] },
+    ]
+});
 
 // lair 0's goblin and lair 1's bear and its boss, a Troll, and player 0
 // greedy, a tick before the first night
@@ -577,7 +577,10 @@ fn a_boss_dying_unseen_leaves_no_body() {
 }
 
 // the map's boss, named
-const BOSS: Option<Boss> = Some(Boss { lair: 1, kind: UnitKind::Troll, offset: Vec2::ZERO, name: "The Troll" });
+// a Troll boss in lair 1
+fn troll() -> Option<Boss> {
+    Some(Boss { lair: 1, kind: UnitKind::Troll, offset: Vec2::ZERO, name: "The Troll".to_string() })
+}
 
 fn drawn(world: &World, boss: Option<Boss>) -> (Vec<String>, Vec<Rect>) {
     ` ./draw-boss.sh ${v}boss_ `
@@ -587,12 +590,12 @@ fn drawn(world: &World, boss: Option<Boss>) -> (Vec<String>, Vec<Rect>) {
 #[test]
 fn a_banner_says_the_boss_has_woken() {
     let mut world = troll_world();
-    assert!(drawn(&world, BOSS).0.is_empty(), "drawn before it woke");
+    assert!(drawn(&world, troll()).0.is_empty(), "drawn before it woke");
     world.boss_woke = Some(500);
     world.ticks = 500 + BOSS_BANNER_TICKS - 1;
-    assert_eq!(drawn(&world, BOSS).0, vec!["The Troll has woken!".to_string()]);
+    assert_eq!(drawn(&world, troll()).0, vec!["The Troll has woken!".to_string()]);
     world.ticks = 500 + BOSS_BANNER_TICKS;
-    assert!(drawn(&world, BOSS).0.is_empty(), "the banner never ends");
+    assert!(drawn(&world, troll()).0.is_empty(), "the banner never ends");
     assert!(drawn(&world, None).0.is_empty());
 }
 
@@ -602,10 +605,10 @@ fn a_banner_says_the_boss_has_woken() {
 fn the_boss_has_a_big_bar_while_shown() {
     let mut world = troll_world();
     world.units[0].wounds = TROLL.max_hp / 4;
-    let (texts, bars) = drawn(&world, BOSS);
+    let (texts, bars) = drawn(&world, troll());
     assert!(texts.is_empty() && bars.is_empty(), "a bar while not shown");
     world.boss_shown = true;
-    let (texts, bars) = drawn(&world, BOSS);
+    let (texts, bars) = drawn(&world, troll());
     assert_eq!(texts, vec!["The Troll".to_string()]);
     assert_eq!(bars.len(), 2, "its bar's back and fill");
     let w = BOSS_BAR_W.min(screen_width() - 40.0);
@@ -614,7 +617,7 @@ fn the_boss_has_a_big_bar_while_shown() {
     assert!((bars[1].x + bars[1].w / 0.75 / 2.0 - screen_width() / 2.0).abs() < 1.0, "the bar isn't centered");
     // gone, no bar
     world.units.clear();
-    assert!(drawn(&world, BOSS).1.is_empty());
+    assert!(drawn(&world, troll()).1.is_empty());
 }
 
 fn raid_warning(world: &World, raids: &[Raid], boss: Option<Boss>) -> Vec<String> {
@@ -631,11 +634,11 @@ fn a_boss_raids_warning_names_it() {
     world.ticks = 1000;
     let sent = |row, target| RaidSent { night: 0, row, tick: 1000, target };
     world.raided = vec![sent(0, 0)];
-    assert_eq!(raid_warning(&world, &raids, BOSS), vec!["Monsters are coming for your village!".to_string()]);
+    assert_eq!(raid_warning(&world, &raids, troll()), vec!["Monsters are coming for your village!".to_string()]);
     world.raided = vec![sent(0, 0), sent(1, 0)];
-    assert_eq!(raid_warning(&world, &raids, BOSS), vec!["The Troll is coming for your village!".to_string()]);
+    assert_eq!(raid_warning(&world, &raids, troll()), vec!["The Troll is coming for your village!".to_string()]);
     world.raided = vec![sent(1, 1)];
-    assert_eq!(raid_warning(&world, &raids, BOSS), vec!["The Troll is raiding the other village.".to_string()]);
+    assert_eq!(raid_warning(&world, &raids, troll()), vec!["The Troll is raiding the other village.".to_string()]);
     assert_eq!(raid_warning(&world, &raids, None), vec!["Monsters are raiding the other village.".to_string()]);
 }
 

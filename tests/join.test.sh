@@ -20,6 +20,7 @@ v=mn_
 # maps
 export ${v}mpbtn_MenuButtons=menu_buttons
 export ${v}mapbtn_MenuButtons=menu_buttons
+export ${v}mapbtn_Maps=MAPS
 export ${v}codebtn_Code=code
 export ${v}codebtn_MenuButtons=menu_buttons
 export ${v}notebtn_Label=label
@@ -87,10 +88,8 @@ EOF
 
 # the game's constants and types, and orc pathfinding's PathGrid (World holds one)
 ./models.sh
-# and the maps (a file each), then MAPS, every map
-./maps/winters-edge.sh
-./maps/outer-gates.sh
-./maps/index.sh
+# and the built-in maps, read from their files: DEFAULT_MAP, OUTER_GATES, MAPS
+../tests/built-in-maps.sh ${v}
 ${ORC_PATHFINDING}/models.sh "${ORC_PATHFINDING_VERSION}" || exit 1
 
 cat << EOF
@@ -413,7 +412,7 @@ fn the_map_pick_offers_each_map() {
     let menu_buttons = map_screen();
     let labels: Vec<&str> = menu_buttons.iter().map(|button| button.label.as_str()).collect();
     assert_eq!(labels, ["Winter's Edge", "The Outer Gates", "Back"]);
-    let mut expected: Vec<(&str, MenuAction)> = MAPS.iter().enumerate().map(|(i, map)| (map.name, MenuAction::PickMap(i))).collect();
+    let mut expected: Vec<(&str, MenuAction)> = MAPS.iter().enumerate().map(|(i, map)| (map.name.as_str(), MenuAction::PickMap(i))).collect();
     expected.push(("Back", MenuAction::Back));
     for (label, action) in expected {
         let pos = center(&menu_buttons, label);

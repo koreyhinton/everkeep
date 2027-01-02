@@ -41,39 +41,48 @@ cat << 'EOF'
         (1, 0), // all four
     ];
 
-    // A map: where players' bases can start, and its tiles. world-reset.sh
+    // the maps built into the game (maps/, include_str!'d by main.sh):
+    // Winter's Edge first, which online games play; a file of the same name
+    // in maps/ beside the game isn't read again
+    const BUILT_IN_MAPS: [&str; 2] = ["winters-edge.ron", "outer-gates.ron"];
+    // a map file's extension
+    const MAP_EXT: &str = "ron";
+
+    // A map (a data file, maps/*.ron, read by read-map.sh): where players'
+    // bases can start, and its tiles. world-reset.sh
     // shuffles the spawn spots with the game's seed and gives player n the
     // n-th one, so a map needs at least 2.
+    #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
     struct Map {
-        name: &'static str, // shown above the objectives
+        name: String, // shown above the objectives, and it names the map (unique)
         // the last objective, worded to fit where this map's enemies are
-        final_objective: &'static str,
+        final_objective: String,
         // the story shown before a game on this map (draw-preamble.sh): its
         // narration, over the grass (empty for none), then the note it
         // leads to, on a parchment, one entry per paragraph
-        intro: &'static str,
-        preamble: &'static [&'static str],
-        spawns: &'static [Vec2],
+        intro: String,
+        preamble: Vec<String>,
+        spawns: Vec<Vec2>,
         // one row of TILE-sized tiles per string, from the world's top-left:
         // 'T' is a tree and 'F' a fence (both block walking and building),
         // anything else grass.
         // Tiles past the world's edge are ignored.
-        tiles: &'static [&'static str],
+        tiles: Vec<String>,
         // the monsters' camps. Their monsters are there from the start
         // (world-reset.sh)
-        lairs: &'static [Lair],
+        lairs: Vec<Lair>,
         // props of the map's own, outside any lair (The Outer Gates'
         // monastery), by their bottom-center in world space: drawn and
         // blocking the ground like a lair's, and nothing more, no one's to
         // take or to defend
-        landmarks: &'static [(LairPropKind, Vec2)],
+        landmarks: Vec<(LairPropKind, Vec2)>,
         // the ways into the forest, where monsters come out and players go
         // in (marked on the minimap)
-        entrances: &'static [Vec2],
+        entrances: Vec<Vec2>,
         // the offline rival's build order, in order (rival-orders.sh)
-        rival_script: &'static [RivalStep],
+        rival_script: Vec<RivalStep>,
         // its raids, each in one of the standard NIGHTS (update-raids.sh)
-        raids: &'static [Raid],
+        raids: Vec<Raid>,
         // its boss, if it has one (world-reset.sh places it in its lair)
         boss: Option<Boss>,
         // how its final objective (final_objective, OBJ_MAP_FINAL) is done
@@ -84,12 +93,12 @@ cat << 'EOF'
     // a map's boss: a monster of its own, beside its lair's (Lair::monsters,
     // which a raid's monsters are drawn from, so a raid never brings another),
     // at its lair's pos plus offset, and its name for the HUD
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
     struct Boss {
         lair: usize,
         kind: UnitKind,
         offset: Vec2,
-        name: &'static str,
+        name: String,
     }
 
     // how a map's final objective is done, for both players: every monster
@@ -98,7 +107,7 @@ cat << 'EOF'
     // schedule, so past the scripted NIGHTS too). (Winter's Edge clears
     // all, The Outer Gates survives 3; ClearLair is for maps to come, and
     // the tests'.)
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
     #[allow(dead_code)]
     enum Objective {
         ClearAll,
@@ -112,7 +121,7 @@ cat << 'EOF'
     // greed bonus (a monster more per RAID_GREED villagers over the lure).
     // The rows of the last of NIGHTS come again every night after it, each
     // one bigger than the time before.
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
     struct Raid {
         night: usize,
         lair: usize,
@@ -197,14 +206,15 @@ cat << 'EOF'
     const HUD_UPKEEP_MIN: f32 = 16.0;
 
     // a monsters' camp: what's in it, by how far from its middle
+    #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
     struct Lair {
         pos: Vec2, // its middle, world space
-        monsters: &'static [(UnitKind, Vec2)],
-        props: &'static [(LairPropKind, Vec2)], // by their bottom-center
+        monsters: Vec<(UnitKind, Vec2)>,
+        props: Vec<(LairPropKind, Vec2)>, // by their bottom-center
     }
 
     // its index into LAIR_PROP_INFO (kind as usize)
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
     enum LairPropKind {
         GoblinHut = 0,
         Cave = 1,
@@ -334,12 +344,13 @@ cat << 'EOF'
     // a step of the offline rival's build order: from turn on, rival-orders.sh
     // gives the order each turn until it's done (it waits on gold, on what
     // it needs built, and on a free pawn), then moves on to the next step
+    #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
     struct RivalStep {
         turn: u32,
         order: RivalOrder,
     }
 
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
     enum RivalOrder {
         // put up a building, at this offset from where the rival started,
         // mirrored toward the middle of the world (x and y each flip when
@@ -1460,7 +1471,8 @@ cat << 'EOF'
     struct Save {
         game: String, // SAVE_GAME, so another file is refused
         version: u32,
-        map: usize, // its index in MAPS
+        map: String,   // its map's name
+        map_hash: u32, // and its hash (map-hash.sh): loaded only on the same map
         tick: u32,
         turn: u32,
         confirmed: Vec<(u32, [Vec<Command>; 2])>,
@@ -1488,7 +1500,7 @@ cat << 'EOF'
         outcome_seen: bool,
     }
     const SAVE_GAME: &str = "everkeep";
-    const SAVE_VERSION: u32 = 1;
+    const SAVE_VERSION: u32 = 2;
     // a save file's extension (the file pickers' filter)
     const SAVE_EXT: &str = "everkeep";
 
@@ -1575,6 +1587,11 @@ cat << 'EOF'
         // warriors walk there (spread as a Move) and fight the monsters they
         // meet on the way, then go on; the rest of units (pawns) only walk
         AttackMove { units: Vec<u32>, x: i32, y: i32 },
+        // online, each player's one command in the match's turn 0: the map
+        // its host picked (a friend's match) and every map it has, by name
+        // and hash, for agree-map.sh to settle the map both play. The sim
+        // does nothing with it.
+        MapAgree { pick: Option<(String, u32)>, have: Vec<(String, u32)> },
     }
 
     // sharecmd's lockstep server: the reply to POST /match
@@ -1603,7 +1620,7 @@ cat << 'EOF'
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum MenuAction {
         Join(JoinBy),
-        PickMap(usize), // play offline on MAPS[it]
+        PickMap(usize), // play offline on maps[it] (main.sh's)
         Letter(char), // type it in the code
         Erase,        // the code's last letter
         Submit,       // join with the code

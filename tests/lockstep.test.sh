@@ -134,7 +134,11 @@ export ${v}recv_Confirmed=confirmed
 export ${v}recv_Started=started
 export ${v}recv_EndReason=end_reason
 export ${v}save_World=world
-export ${v}save_MapIndex=map_index
+export ${v}save_MapName=map_name
+export ${v}save_MapHash=map_hash
+export ${v}readsave_Known=known
+export ${v}lshash_Map=map
+export ${v}lshash_Hash=hash
 export ${v}save_Tick=tick
 export ${v}save_Turn=turn
 export ${v}save_Confirmed=confirmed
@@ -161,10 +165,8 @@ EOF
 
 # the game's constants and types, and orc pathfinding's PathGrid
 ./models.sh
-# and the maps (a file each), then MAPS, every map
-./maps/winters-edge.sh
-./maps/outer-gates.sh
-./maps/index.sh
+# and the built-in maps, read from their files: DEFAULT_MAP, OUTER_GATES, MAPS
+../tests/built-in-maps.sh ${v}
 ${ORC_PATHFINDING}/models.sh "${ORC_PATHFINDING_VERSION}" || exit 1
 
 cat << EOF
@@ -188,7 +190,12 @@ const OPEN_ROWS: [&str; 48] = {
     rows[47] = rows[0];
     rows
 };
-const OPEN_GROUND: Map = Map { tiles: &OPEN_ROWS, lairs: &[], entrances: &[], ..DEFAULT_MAP };
+static OPEN_GROUND: std::sync::LazyLock<Map> = std::sync::LazyLock::new(|| Map {
+    tiles: OPEN_ROWS.iter().map(|row| row.to_string()).collect(),
+    lairs: vec![],
+    entrances: vec![],
+    ..DEFAULT_MAP.clone()
+});
 
 // a new game on open ground
 fn new_world(seed: u64) -> World {
@@ -216,7 +223,7 @@ fn new_game_on(map: &'static Map, seed: u64) -> World {
 // test of something else plays out with no raid unless someone's greedy
 fn greed_raids_only(map: &Map) -> &'static Map {
     let raids: Vec<Raid> = map.raids.iter().filter(|raid| !raid.always).cloned().collect();
-    Box::leak(Box::new(Map { raids: Box::leak(raids.into_boxed_slice()), ..*map }))
+    Box::leak(Box::new(Map { raids, ..map.clone() }))
 }
 
 // a new game on this map
@@ -858,12 +865,12 @@ fn a_fall_is_the_same_on_every_machine() {
         let mut world = new_world_on(&DEFAULT_MAP, 9);
         let start = world.start[0];
         let hall = finished_hall(&mut world, 0, start + vec2(0.0, -200.0));
-        run_rival(&mut world, DEFAULT_MAP.rival_script, 0, 5);
+        run_rival(&mut world, &DEFAULT_MAP.rival_script, 0, 5);
         assert_eq!(world.had_hall, [true, false]);
         assert_eq!(world.out, [None, None]);
         let burning = world.buildings.iter_mut().find(|building| building.id == hall).unwrap();
         burning.wounds = BUILDING_INFO[burning.kind as usize].max_hp;
-        run_rival(&mut world, DEFAULT_MAP.rival_script, 5, 5);
+        run_rival(&mut world, &DEFAULT_MAP.rival_script, 5, 5);
         assert!(world.out[0].is_some(), "player 0 isn't out with their only hall burned down");
         assert_eq!(world.out[1], None, "the rival went out");
         assert!(!world.units.iter().any(|unit| unit.owner == 0), "player 0's units outlived their village");
@@ -2136,7 +2143,7 @@ fn the_rival_puts_its_keep_beside_its_start_toward_the_middle() {
     let mut corners = [false; 4];
     for seed in 0..16 {
         let mut world = new_world(seed);
-        run_rival(&mut world, DEFAULT_MAP.rival_script, 0, 1);
+        run_rival(&mut world, &DEFAULT_MAP.rival_script, 0, 1);
         let hall = world.buildings.iter().find(|building| building.owner == 1).expect("the rival placed no keep");
         assert_eq!(hall.kind, BuildingKind::MainHall);
         assert_eq!(hall.pos, rival_spot(&world, vec2(250.0, 0.0)), "seed {seed}: the keep isn't toward the middle");
@@ -2313,7 +2320,7 @@ fn the_maps_rival_script_plays_out() {
                 && units(UnitKind::Warrior) == 1
         };
         while !done(&world) && turn < 6000 {
-            run_rival(&mut world, map.rival_script, turn, 100);
+            run_rival(&mut world, &map.rival_script, turn, 100);
             turn += 100;
         }
         assert!(done(&world), "{}, seed {seed}: the rival's script didn't play out in 10 minutes", map.name);
@@ -2329,7 +2336,7 @@ fn the_maps_rival_script_plays_out() {
         assert!(world.raided.is_empty(), "the rival's script drew a raid");
         (turn, checksum_of(&world))
     };
-    for map in MAPS {
+    for map in MAPS.iter() {
         assert_eq!(play(map, 2), play(map, 2), "{}: the rival's script isn't deterministic", map.name);
     }
 }
@@ -2374,7 +2381,7 @@ fn the_maps_rival_script_plays_out_from_every_start() {
         let mut turn = 0;
         let level = |world: &World, kind: BuildingKind| world.buildings.iter().find(|building| building.kind == kind).map_or(0, |building| building.level);
         while level(&world, BuildingKind::MainHall) < 2 && turn < 9000 {
-            run_rival(&mut world, map.rival_script, turn, 100);
+            run_rival(&mut world, &map.rival_script, turn, 100);
             turn += 100;
         }
         let levels = [BuildingKind::Fieldhouse, BuildingKind::Tower, BuildingKind::MainHall].map(|kind| level(&world, kind));
@@ -2615,7 +2622,7 @@ fn balance_the_rival_outlasts_the_outer_gates() {
         let mut worst = (usize::MAX, 0);
         let dawn = NIGHTS.last().unwrap().to;
         while world.ticks < dawn && world.out[1].is_none() {
-            run_rival(&mut world, OUTER_GATES.rival_script, turn, 100);
+            run_rival(&mut world, &OUTER_GATES.rival_script, turn, 100);
             turn += 100;
             let rival = |kind: BuildingKind| world.buildings.iter().filter(|building| building.owner == 1 && building.kind == kind).count();
             worst = (worst.0.min(rival(BuildingKind::House)), worst.1.max(world.units.iter().filter(|unit| unit.raiding.is_some()).count()));
@@ -2780,7 +2787,7 @@ fn move_unit(id: u32, to: Vec2) -> BTreeMap<u32, [Vec<Command>; 2]> {
 fn the_grid_has_the_maps_trees() {
     // (without its lairs and landmarks, whose props block the ground too),
     // the trees and the fences
-    let map = Map { lairs: &[], landmarks: &[], ..DEFAULT_MAP };
+    let map = Map { lairs: vec![], landmarks: vec![], ..DEFAULT_MAP.clone() };
     let world = new_world_on(&map, 3);
     assert_eq!((world.grid.w, world.grid.h), (GRID_W, GRID_H));
     for (row, line) in map.tiles.iter().enumerate() {
@@ -2796,7 +2803,7 @@ fn the_grid_has_the_maps_trees() {
 // ---- the king's forest ----
 
 // where a map's lairs' monsters and props stand, world space
-fn lair_spots<T: Copy + 'static>(lairs: &[Lair], of: impl Fn(&Lair) -> &'static [(T, Vec2)]) -> Vec<(T, Vec2)> {
+fn lair_spots<T: Copy>(lairs: &[Lair], of: impl Fn(&Lair) -> &[(T, Vec2)]) -> Vec<(T, Vec2)> {
     lairs.iter().flat_map(|lair| of(lair).iter().map(|(kind, offset)| (*kind, lair.pos + *offset)).collect::<Vec<_>>()).collect()
 }
 
@@ -2822,12 +2829,12 @@ fn cell_of(pos: Vec2) -> usize {
 // and stay put
 #[test]
 fn monsters_stand_at_their_lairs() {
-    for map in MAPS {
+    for map in MAPS.iter() {
         let mut world = new_game_on(map, 4);
         // the lairs' monsters, then the map's boss in its lair
-        let mut expected = lair_spots(map.lairs, |lair| lair.monsters);
+        let mut expected = lair_spots(&map.lairs, |lair| &lair.monsters);
         assert!(!expected.is_empty(), "{} has no monsters", map.name);
-        let boss = map.boss.unwrap_or_else(|| panic!("{} has no boss", map.name));
+        let boss = map.boss.clone().unwrap_or_else(|| panic!("{} has no boss", map.name));
         expected.push((boss.kind, map.lairs[boss.lair].pos + boss.offset));
         let monsters = |world: &World| -> Vec<(UnitKind, Vec2)> {
             world.units.iter().filter(|unit| unit.owner == MONSTERS).map(|unit| (unit.kind, unit.pos)).collect()
@@ -3008,7 +3015,7 @@ fn the_towns_fence_blocks_the_ground_but_for_its_gates() {
         }
     }
     assert!(fences > 100, "the town has no fence");
-    for gate in OUTER_GATES.entrances {
+    for gate in &OUTER_GATES.entrances {
         for corner in [vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(-1.0, 1.0), vec2(1.0, 1.0)] {
             assert!(!blocked_at(&world, *gate + corner * 0.5 * CELL), "the gate at {gate:?} is shut");
         }
@@ -3017,9 +3024,9 @@ fn the_towns_fence_blocks_the_ground_but_for_its_gates() {
 
 #[test]
 fn a_lairs_huts_cave_and_dead_tree_block_the_ground() {
-    for map in MAPS {
+    for map in MAPS.iter() {
         let world = new_world_on(map, 4);
-        for (kind, pos) in lair_spots(map.lairs, |lair| lair.props) {
+        for (kind, pos) in lair_spots(&map.lairs, |lair| &lair.props) {
             let blocks = matches!(
                 kind,
                 LairPropKind::GoblinHut | LairPropKind::Cave | LairPropKind::DeadTree | LairPropKind::GnomeHut | LairPropKind::GnomeTower
@@ -3040,7 +3047,7 @@ fn the_forest_leaves_every_start_room_for_the_rivals_base() {
         for spread in (0..11 * 11).map(|i| vec2((i % 11) as f32 * 20.0 - 100.0, (i / 11) as f32 * 20.0 - 100.0)) {
             let start = *spawn + spread;
             let flip = vec2(if start.x > WORLD_W / 2.0 { -1.0 } else { 1.0 }, if start.y > WORLD_H / 2.0 { -1.0 } else { 1.0 });
-            for step in map.rival_script {
+            for step in &map.rival_script {
                 if let RivalOrder::Build(kind, offset) = step.order {
                     let at = start + offset * flip + BUILDING_INFO[kind as usize].clearance.point();
                     let size = BUILDING_INFO[kind as usize].clearance.size();
@@ -3059,11 +3066,11 @@ fn the_forest_leaves_every_start_room_for_the_rivals_base() {
 #[test]
 fn the_rivals_base_is_out_of_guard_range_of_the_lairs() {
     for (map, spawn) in MAPS.iter().flat_map(|map| map.spawns.iter().map(move |spawn| (map, spawn))) {
-        let monsters = lair_spots(map.lairs, |lair| lair.monsters);
+        let monsters = lair_spots(&map.lairs, |lair| &lair.monsters);
         for spread in (0..11 * 11).map(|i| vec2((i % 11) as f32 * 20.0 - 100.0, (i / 11) as f32 * 20.0 - 100.0)) {
             let start = *spawn + spread;
             let flip = vec2(if start.x > WORLD_W / 2.0 { -1.0 } else { 1.0 }, if start.y > WORLD_H / 2.0 { -1.0 } else { 1.0 });
-            for step in map.rival_script {
+            for step in &map.rival_script {
                 if let RivalOrder::Build(kind, offset) = step.order {
                     let at = start + offset * flip;
                     let clearance = BUILDING_INFO[kind as usize].clearance;
@@ -3083,21 +3090,21 @@ fn the_rivals_base_is_out_of_guard_range_of_the_lairs() {
 // map's entrances (Winter's Edge's forest's, The Outer Gates' town's gates)
 #[test]
 fn the_maps_entrances_are_the_only_ways_in() {
-    for map in MAPS {
+    for map in MAPS.iter() {
         let mut world = new_world_on(map, 4);
-        let monsters = lair_spots(map.lairs, |lair| lair.monsters);
-        for spawn in map.spawns {
+        let monsters = lair_spots(&map.lairs, |lair| &lair.monsters);
+        for spawn in &map.spawns {
             let open = reachable(&world, *spawn);
             assert!(monsters.iter().all(|(_, pos)| open[cell_of(*pos)]), "{}: a lair can't be reached from {spawn:?}", map.name);
             assert!(map.entrances.iter().all(|pos| open[cell_of(*pos)]), "{}: an entrance can't be reached from {spawn:?}", map.name);
         }
         // each entrance is a gap of 2 tiles: closed off, the lairs are shut away
-        for entrance in map.entrances {
+        for entrance in &map.entrances {
             for i in 0..16 {
                 world.grid.blocked[cell_of(*entrance + vec2((i % 4) as f32 - 1.5, (i / 4) as f32 - 1.5) * CELL)] = true;
             }
         }
-        for spawn in map.spawns {
+        for spawn in &map.spawns {
             let open = reachable(&world, *spawn);
             assert!(monsters.iter().all(|(_, pos)| !open[cell_of(*pos)]), "{}: there's another way to the lairs from {spawn:?}", map.name);
         }
@@ -3331,7 +3338,8 @@ const WALL_ROWS: [&str; 48] = {
     rows[20] = "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT..TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT";
     rows
 };
-const WALL_GROUND: Map = Map { tiles: &WALL_ROWS, ..OPEN_GROUND };
+static WALL_GROUND: std::sync::LazyLock<Map> =
+    std::sync::LazyLock::new(|| Map { tiles: WALL_ROWS.iter().map(|row| row.to_string()).collect(), ..OPEN_GROUND.clone() });
 
 // open ground with a pocket in it: one open tile (column 27, row 18)
 // walled in by trees, which no one can walk into or out of
@@ -3342,7 +3350,8 @@ const POCKET_ROWS: [&str; 48] = {
     rows[19] = "TT........................TTT.................................TT";
     rows
 };
-const POCKET_GROUND: Map = Map { tiles: &POCKET_ROWS, ..OPEN_GROUND };
+static POCKET_GROUND: std::sync::LazyLock<Map> =
+    std::sync::LazyLock::new(|| Map { tiles: POCKET_ROWS.iter().map(|row| row.to_string()).collect(), ..OPEN_GROUND.clone() });
 
 // a world on map with only these units, ids from 0
 fn world_with(map: &Map, units: &[(usize, UnitKind, Vec2)]) -> World {
@@ -3678,7 +3687,7 @@ fn a_new_game_has_nothing_in_flight() {
     world.boss_shown = true;
     world.boss_last = Some((vec2(1.0, 1.0), false, UnitKind::Troll));
     world.boss_fell = Some((vec2(1.0, 1.0), false, UnitKind::Troll, 5));
-    let map = DEFAULT_MAP;
+    let map = &DEFAULT_MAP;
     let seed = 3u64;
     ` ./world-reset.sh ${v}reset_ `
     assert!(world.projectiles.is_empty(), "an arrow outlived its game");
@@ -3712,23 +3721,42 @@ fn killing_every_monster_clears_the_forest_for_both() {
 }
 // ---- the save game (save-game.sh, read-save.sh, apply-save.sh) ----
 
-// a world saved as main.sh saves it, with its lockstep counters
+// a map's hash (map-hash.sh)
+fn hash_of(map: &Map) -> u32 {
+    ` ./map-hash.sh ${v}lshash_ `
+    hash
+}
+
+// the maps the game knows, by name and hash, as main.sh keeps them
+fn known_maps() -> Vec<(String, u32)> {
+    MAPS.iter().map(|map| (map.name.clone(), hash_of(map))).collect()
+}
+
+// a world saved as main.sh saves it (on MAPS[map_index]), with its lockstep
+// counters
 fn save_text(world: &World, map_index: usize, tick: u32, turn: u32, confirmed: &BTreeMap<u32, [Vec<Command>; 2]>) -> String {
+    let map_name = MAPS[map_index].name.as_str();
+    let map_hash = hash_of(MAPS[map_index]);
     ` ./save-game.sh ${v}save_ `
     text
 }
 
-// a save's text read back
-fn read_save(text: &str) -> Result<Save, String> {
+// a save's text read back, by a game with these maps
+fn read_save_knowing(text: &str, known: Vec<(String, u32)>) -> Result<Save, String> {
     ` ./read-save.sh ${v}readsave_ `
     read
+}
+
+// a save's text read back, by a game with the built-in maps
+fn read_save(text: &str) -> Result<Save, String> {
+    read_save_knowing(text, known_maps())
 }
 
 // a save loaded as main.sh loads it: a fresh world on its map (from
 // another seed, which the save must override), the save put in it
 fn load_save(text: &str) -> Result<(World, u32, u32, BTreeMap<u32, [Vec<Command>; 2]>), String> {
     let save = read_save(text)?;
-    let map = MAPS[save.map];
+    let map: &'static Map = MAPS.iter().copied().find(|map| map.name == save.map).unwrap();
     let seed = 987_654_321;
     let mut world = NEW_WORLD;
     world.me = save.me;
@@ -3747,7 +3775,7 @@ fn a_game_under_way() -> (World, BTreeMap<u32, [Vec<Command>; 2]>) {
     let p0 = world.units.iter().find(|unit| unit.owner == 0).unwrap().pos;
     let mut confirmed = BTreeMap::new();
     confirmed.insert(1, [vec![place(inward(p0.x, 300.0), p0.y as i32, &[0])], vec![]]);
-    run_turns_with_rival(&mut world, confirmed, 260, DEFAULT_MAP.rival_script, 0, |_| {});
+    run_turns_with_rival(&mut world, confirmed, 260, &DEFAULT_MAP.rival_script, 0, |_| {});
     world.units[0].selected = true;
     world.explored[7] = true;
     world.view = vec2(321.0, 123.0);
@@ -3776,8 +3804,8 @@ fn a_loaded_game_plays_on_as_the_saved_one() {
         loaded.units.iter().zip(world.units.iter()).all(|(a, b)| a.hitbox == b.hitbox) && loaded.buildings.iter().zip(world.buildings.iter()).all(|(a, b)| a.hitbox == b.hitbox && a.seen == b.seen),
         "the hitboxes or the buildings seen"
     );
-    run_turns_with_rival(&mut world, confirmed.clone(), 60, DEFAULT_MAP.rival_script, 260, |_| {});
-    run_turns_with_rival(&mut loaded, loaded_confirmed, 60, DEFAULT_MAP.rival_script, 260, |_| {});
+    run_turns_with_rival(&mut world, confirmed.clone(), 60, &DEFAULT_MAP.rival_script, 260, |_| {});
+    run_turns_with_rival(&mut loaded, loaded_confirmed, 60, &DEFAULT_MAP.rival_script, 260, |_| {});
     assert_eq!(checksum_of(&loaded), checksum_of(&world), "the loaded game went its own way");
 }
 
@@ -3787,7 +3815,7 @@ fn a_save_loads_on_its_map() {
     let world = new_game_on(&OUTER_GATES, 3);
     let text = save_text(&world, 1, 0, 0, &BTreeMap::new());
     let (loaded, ..) = load_save(&text).unwrap();
-    assert_eq!(read_save(&text).unwrap().map, 1);
+    assert_eq!(read_save(&text).unwrap().map, OUTER_GATES.name);
     assert_eq!(checksum_of(&loaded), checksum_of(&world));
 }
 
@@ -3812,11 +3840,30 @@ fn a_bad_save_is_refused_with_its_reason() {
         read_save(&with("version", (SAVE_VERSION + 1).into())).err(),
         Some(format!("That save is from another version of everkeep (save v{}, this game v{}).", SAVE_VERSION + 1, SAVE_VERSION))
     );
-    assert_eq!(read_save(&with("map", MAPS.len().into())).err(), Some(damaged.clone()), "a map out of range");
+    assert_eq!(read_save(&with("map", 0.into())).err(), Some(damaged.clone()), "a map by its place in the list (v1)");
     assert_eq!(read_save(&with("me", 2.into())).err(), Some(damaged.clone()), "a player out of range");
     assert_eq!(read_save(&with("blocked", serde_json::json!([true]))).err(), Some(damaged.clone()), "a grid of the wrong size");
     assert_eq!(read_save(&with("explored", serde_json::json!([true]))).err(), Some(damaged.clone()), "a fog of the wrong size");
     assert_eq!(read_save(&with("units", "none".into())).err(), Some(damaged), "a field that doesn't read");
+}
+
+// a save names its map, with its hash: a game without that map refuses it,
+// as does one whose copy of it has changed since
+#[test]
+fn a_save_needs_its_own_map() {
+    let world = new_game_on(&OUTER_GATES, 3);
+    let text = save_text(&world, 1, 0, 0, &BTreeMap::new());
+    let winter = (DEFAULT_MAP.name.clone(), hash_of(&DEFAULT_MAP));
+    let gates = (OUTER_GATES.name.clone(), hash_of(&OUTER_GATES));
+    assert!(read_save_knowing(&text, vec![winter.clone(), gates.clone()]).is_ok());
+    assert_eq!(
+        read_save_knowing(&text, vec![winter.clone()]).err(),
+        Some("That save's map, The Outer Gates, isn't in this game.".to_string())
+    );
+    assert_eq!(
+        read_save_knowing(&text, vec![winter, (gates.0, gates.1 ^ 1)]).err(),
+        Some("That save's map, The Outer Gates, has changed since it was saved.".to_string())
+    );
 }
 
 // every key a save holds, as paths ("units[].pos"), an array's keys from
@@ -3858,11 +3905,13 @@ fn the_saves_shape_is_its_versions() {
     key_paths(&serde_json::from_str(&text).unwrap(), "", &mut paths);
     paths.sort();
     let shape = paths.join("\n");
-    assert_eq!(SAVE_VERSION, 1, "a new version: record its shape below");
-    assert_eq!(shape, SAVE_SHAPE_V1.trim(), "the save's shape changed: bump SAVE_VERSION and record it");
+    assert_eq!(SAVE_VERSION, 2, "a new version: record its shape below");
+    assert_eq!(shape, SAVE_SHAPE_V2.trim(), "the save's shape changed: bump SAVE_VERSION and record it");
 }
 
-const SAVE_SHAPE_V1: &str = "
+// version 2: a save names its map, with its hash (map_hash), not its place
+// in the list
+const SAVE_SHAPE_V2: &str = "
 blasts
 blasts[].kind
 blasts[].pos
@@ -3896,6 +3945,7 @@ gold
 greed
 had_hall
 map
+map_hash
 me
 monsters_killed
 next_id

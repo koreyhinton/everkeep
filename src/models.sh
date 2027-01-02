@@ -214,6 +214,10 @@ cat << 'EOF'
         GnomeHut = 5,
         GnomeTower = 6,
         Monastery = 7, // a landmark (Map::landmarks), no lair's
+        // what's left of a homestead the monsters overran (landmarks too)
+        Rubble = 8,
+        Skull = 9,
+        Scorch = 10,
     }
 
     // what each lair prop is: one entry per LairPropKind, in its order
@@ -225,15 +229,19 @@ cat << 'EOF'
         size: Vec2,
         // the ground it blocks, relative to its bottom-center (none if empty)
         block: Rect,
+        // a picture not everyone has (from an older art pack): without it,
+        // the game starts anyway and the prop isn't drawn (it still blocks)
+        optional: bool,
     }
 
-    const LAIR_PROP_INFO: [LairPropInfo; 8] = [
+    const LAIR_PROP_INFO: [LairPropInfo; 11] = [
         LairPropInfo {
             picture: "Enemy Pack/Extra/Goblin Hut/Goblin Hut",
             frames: 16,
             offset: Vec2::new(-96.0, -230.0),
             size: Vec2::new(192.0, 256.0),
             block: Rect::new(-64.0, -64.0, 128.0, 64.0),
+            optional: false,
         },
         LairPropInfo {
             picture: "Enemy Pack/Extra/Cave/Cave_Idle",
@@ -241,6 +249,7 @@ cat << 'EOF'
             offset: Vec2::new(-96.0, -170.0),
             size: Vec2::new(192.0, 192.0),
             block: Rect::new(-64.0, -64.0, 128.0, 64.0),
+            optional: false,
         },
         LairPropInfo {
             picture: "Enemy Pack/Extra/Dead Tree/Dead Tree",
@@ -248,6 +257,7 @@ cat << 'EOF'
             offset: Vec2::new(-192.0, -290.0),
             size: Vec2::new(384.0, 320.0),
             block: Rect::new(-96.0, -96.0, 192.0, 96.0),
+            optional: false,
         },
         LairPropInfo {
             picture: "Enemy Pack/Extra/Skull decorations/Skull Spike_02",
@@ -255,6 +265,7 @@ cat << 'EOF'
             offset: Vec2::new(-32.0, -105.0),
             size: Vec2::new(64.0, 128.0),
             block: Rect::new(0.0, 0.0, 0.0, 0.0),
+            optional: false,
         },
         LairPropInfo {
             picture: "Enemy Pack/Extra/Skull decorations/Bones_01",
@@ -262,6 +273,7 @@ cat << 'EOF'
             offset: Vec2::new(-32.0, -48.0),
             size: Vec2::new(64.0, 64.0),
             block: Rect::new(0.0, 0.0, 0.0, 0.0),
+            optional: false,
         },
         LairPropInfo {
             picture: "Enemy Pack/Extra/Gnome Buildings/Gnome Hut",
@@ -269,6 +281,7 @@ cat << 'EOF'
             offset: Vec2::new(-64.0, -148.0),
             size: Vec2::new(128.0, 192.0),
             block: Rect::new(-48.0, -48.0, 96.0, 48.0),
+            optional: false,
         },
         LairPropInfo {
             picture: "Enemy Pack/Extra/Gnome Buildings/Gnome Tower",
@@ -276,6 +289,7 @@ cat << 'EOF'
             offset: Vec2::new(-64.0, -230.0),
             size: Vec2::new(128.0, 256.0),
             block: Rect::new(-48.0, -48.0, 96.0, 48.0),
+            optional: false,
         },
         // the neutral one, in the yellow no player has
         LairPropInfo {
@@ -284,6 +298,36 @@ cat << 'EOF'
             offset: Vec2::new(-96.0, -310.0),
             size: Vec2::new(192.0, 320.0),
             block: Rect::new(-72.0, -80.0, 144.0, 80.0),
+            optional: false,
+        },
+        // a collapsed house, from the older Tiny Swords pack (Update 010),
+        // unzipped into assets/ beside the current one
+        LairPropInfo {
+            picture: "Tiny Swords (Update 010)/Factions/Knights/Buildings/House/House_Destroyed",
+            frames: 1,
+            offset: Vec2::new(-64.0, -164.0),
+            size: Vec2::new(128.0, 192.0),
+            block: Rect::new(-56.0, -40.0, 112.0, 40.0),
+            optional: true,
+        },
+        LairPropInfo {
+            picture: "Enemy Pack/Extra/Skull decorations/Bones_03",
+            frames: 1,
+            offset: Vec2::new(-32.0, -48.0),
+            size: Vec2::new(64.0, 64.0),
+            block: Rect::new(0.0, 0.0, 0.0, 0.0),
+            optional: false,
+        },
+        // the scorched floor a house stood on: the terrain's shadow, placed
+        // by its top (where its dark patch starts) rather than its bottom,
+        // so it's drawn under everything standing on it
+        LairPropInfo {
+            picture: "Terrain/Tileset/Shadow",
+            frames: 1,
+            offset: Vec2::new(-96.0, -48.0),
+            size: Vec2::new(192.0, 192.0),
+            block: Rect::new(0.0, 0.0, 0.0, 0.0),
+            optional: false,
         },
     ];
 

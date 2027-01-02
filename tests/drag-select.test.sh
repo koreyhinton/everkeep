@@ -136,8 +136,8 @@ const NO_TILES: &[&str] = &[];
 const NO_LAIRS: &[Lair] = &[];
 
 // the lair props, by LairPropKind
-fn lair_names() -> [String; 8] {
-    ["hut", "cave", "dead_tree", "spike", "bones", "gnome_hut", "gnome_tower", "monastery"].map(String::from)
+fn lair_names() -> [String; 11] {
+    ["hut", "cave", "dead_tree", "spike", "bones", "gnome_hut", "gnome_tower", "monastery", "rubble", "skull", "scorch"].map(String::from)
 }
 
 fn landmarks() -> &'static [(LairPropKind, Vec2)] {

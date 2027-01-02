@@ -126,8 +126,8 @@ fn screen_height() -> f32 {
 const NO_LAIRS: &[Lair] = &[];
 
 // the lair props, by LairPropKind
-fn lair_names() -> [String; 8] {
-    ["hut", "cave", "dead_tree", "spike", "bones", "gnome_hut", "gnome_tower", "monastery"].map(String::from)
+fn lair_names() -> [String; 11] {
+    ["hut", "cave", "dead_tree", "spike", "bones", "gnome_hut", "gnome_tower", "monastery", "rubble", "skull", "scorch"].map(String::from)
 }
 
 // the map's landmarks draw-world.sh draws (none, unless a test sets them)
@@ -935,6 +935,36 @@ fn a_fence_draws_the_piece_for_its_neighbors() {
             piece(6, 3, 3.0, 2.0),
         ]
     );
+}
+
+// an overrun homestead's scorched floor is placed by its top, so a unit
+// standing on it is drawn over it, while its rubble, placed by its bottom,
+// is drawn over a unit behind it
+#[test]
+fn a_scorched_floor_is_drawn_under_what_stands_on_it() {
+    const RUIN: &[(LairPropKind, Vec2)] = &[(LairPropKind::Scorch, Vec2::new(400.0, 300.0)), (LairPropKind::Rubble, Vec2::new(400.0, 392.0))];
+    LANDMARKS.with(|landmarks| *landmarks.borrow_mut() = RUIN);
+    let (hall_textures, pawn_textures) = textures();
+    let mut units = vec![new_unit(0, vec2(430.0, 360.0), false, false)];
+    units[0].frame = Rect::new(0.0, 0.0, 192.0, 192.0);
+    let buildings: Vec<Building> = vec![];
+    let view = Vec2::ZERO;
+    ` ./draw-world.sh ${v}world_ `
+    let order: Vec<String> = drawn().into_iter().map(|draw| draw.texture).collect();
+    let at = |name: &str| order.iter().position(|texture| texture == name).unwrap_or_else(|| panic!("no {name} in {order:?}"));
+    let unit = order.iter().position(|texture| texture != "scorch" && texture != "rubble").expect("the unit wasn't drawn");
+    assert!(at("scorch") < unit, "the scorched floor is drawn over the unit standing on it: {order:?}");
+    assert!(unit < at("rubble"), "the rubble is drawn under the unit behind it: {order:?}");
+    let scorch = &drawn_at(RUIN[0]);
+    assert_eq!((scorch.0, scorch.1), (400.0 - 96.0, 300.0 - 48.0), "the scorched floor isn't hung from its top");
+    LANDMARKS.with(|landmarks| *landmarks.borrow_mut() = &[]);
+}
+
+// where draw-world.sh draws a landmark's picture (its top-left), from
+// LAIR_PROP_INFO
+fn drawn_at((kind, pos): (LairPropKind, Vec2)) -> (f32, f32) {
+    let at = pos + LAIR_PROP_INFO[kind as usize].offset;
+    (at.x, at.y)
 }
 
 // a map's landmark (The Outer Gates' monastery) is drawn from its

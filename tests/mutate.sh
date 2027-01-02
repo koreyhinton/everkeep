@@ -2038,6 +2038,20 @@ mutant bug "the link fence's pieces overlap" src/draw-world.sh \
 mutant bug "the link fence runs to the left" src/draw-world.sh \
     's/building\.pos == \${v}b\.pos + vec2(NEIGHBOR_GAP, 0\.0)/building.pos == ${v}b.pos - vec2(NEIGHBOR_GAP, 0.0)/'
 
+# ---- Winter's Edge's overrun homesteads (the map, models.sh) ----
+mutant bug "the homesteads aren't fenced" src/maps/winters-edge.sh \
+    's/FFFF/..../g' lockstep
+mutant bug "a homestead's fence has no gap" src/maps/winters-edge.sh \
+    's/FF\.F/FFFF/' lockstep
+mutant bug "Winter's Edge has no homesteads" src/maps/winters-edge.sh \
+    '/(LairPropKind::Rubble, /d' lockstep
+mutant bug "the rubble doesn't block" src/models.sh \
+    '/House_Destroyed",/,/block:/s/block: Rect::new(-56.0, -40.0, 112.0, 40.0)/block: Rect::new(0.0, 0.0, 0.0, 0.0)/' lockstep
+mutant bug "the skull blocks" src/models.sh \
+    '/Bones_03",/,/block:/s/block: Rect::new(0.0, 0.0, 0.0, 0.0)/block: Rect::new(-24.0, -32.0, 48.0, 32.0)/' lockstep
+mutant bug "the scorched floor hangs from its bottom" src/models.sh \
+    '/Terrain\/Tileset\/Shadow",/,/offset:/s/offset: Vec2::new(-96.0, -48.0)/offset: Vec2::new(-96.0, -150.0)/' draw_unit
+
 # ---- the HUD buttons' progress bars (hud-buttons.sh, draw-hud.sh) ----
 mutant bug "the gold bar waits only for the first round of tributes" src/hud-buttons.sh \
     's/\${v}due\[\${v}soonest\]\.0 += \${v}due\[\${v}soonest\]\.1;/${v}due[${v}soonest].0 += 0;/'

@@ -183,14 +183,21 @@ fn a_big_hit_lands_after_its_windup() {
     assert_eq!(units[0].winding, 0);
 }
 
-// a kind without a windup strikes at once, as before
+// any other kind swings too: its blow lands swing_hit ticks after it starts
+// (its striking sheet's hit frame), with no big hit's recovery sheets
 #[test]
-fn others_strike_at_once() {
+fn others_swing_to_their_hit_frame() {
+    let bear = &UNIT_INFO[UnitKind::Bear as usize];
+    assert!(bear.swing_hit > 0 && bear.windup == 0);
     let mut units = vec![unit(0, MONSTERS, UnitKind::Bear, vec2(1000.0, 1000.0)), unit(1, 0, UnitKind::Warrior, vec2(1040.0, 1000.0))];
     units[0].foe = Some(1);
     units[0].striking = true;
     strikes(&mut units, 1);
-    assert_eq!(get(&units, 1).wounds, UNIT_INFO[UnitKind::Bear as usize].damage);
+    assert_eq!(units[0].winding, bear.swing_hit, "the bear didn't start its swing");
+    strikes(&mut units, bear.swing_hit - 1);
+    assert_eq!(get(&units, 1).wounds, 0, "the bear's blow landed before its hit frame");
+    strikes(&mut units, 1);
+    assert_eq!(get(&units, 1).wounds, bear.damage, "the bear's blow didn't land at its hit frame");
     assert_eq!(units[0].winding, 0);
 }
 

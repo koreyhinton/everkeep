@@ -133,7 +133,7 @@ tests_for() {
         src/count-stats.sh | src/update-stats.sh) echo stats ;;
         src/draw-stats.sh) echo stats phone ;;
         src/draw-objectives.sh | src/hud-layout.sh) echo rts_flow phone ;;
-        src/update-unit-frame.sh | src/unit-sheet.sh | src/draw-projectiles.sh | src/draw-damage.sh | \
+        src/update-unit-frame.sh | src/unit-sheet.sh | src/swing-frame.sh | src/watch-deaths.sh | src/draw-projectiles.sh | src/draw-damage.sh | \
             src/draw-boss-death.sh) echo draw_unit ;;
         src/update-orders.sh | src/placing-scroll.sh) echo rts_flow ;;
         src/draw-world.sh) echo draw_unit drag_select rts_flow ;;
@@ -166,7 +166,7 @@ for snippet in hud-layout update-hud update-placement update-select update-order
     draw-outcome placing-scroll shoot fly draw-projectiles draw-damage leave-blocked update-raids draw-raid-warning \
     night-state draw-night music-mix update-defeat solo-switch draw-fallen boss-watch draw-boss draw-boss-death \
     map-buttons key-scroll watch-attacks draw-attack-warning horn-wav which-night neighbor-houses house-plots \
-    snap-plot anim-pace watch-tribute draw-tribute; do
+    snap-plot anim-pace watch-tribute draw-tribute swing-frame watch-deaths; do
     mutant missing "${snippet}.sh not written" "src/${snippet}.sh" '/^cat << EOF$/,/^EOF$/d'
 done
 mutant missing "winters-edge.sh not written" src/maps/winters-edge.sh \
@@ -482,7 +482,7 @@ mutant bug "blasts show in the fog" src/draw-projectiles.sh \
 mutant bug "a blast is drawn at the feet" src/draw-projectiles.sh \
     's/\${v}blast.pos.y - BODY_HEIGHT - \${v}size \/ 2.0 - \${!view}.y,/${v}blast.pos.y - ${v}size \/ 2.0 - ${!view}.y,/'
 mutant bug "the Shaman's hex doesn't splash" src/models.sh \
-    's/missile: Some(ProjectileKind::Hex), windup: 0, splash: 56.0 }/missile: Some(ProjectileKind::Hex), windup: 0, splash: 0.0 }/' combat
+    's/missile: Some(ProjectileKind::Hex), windup: 0, splash: 56.0,/missile: Some(ProjectileKind::Hex), windup: 0, splash: 0.0,/' combat
 mutant bug "the Gnome throws bones" src/models.sh \
     's/missile: Some(ProjectileKind::Acorn)/missile: Some(ProjectileKind::Bone)/' combat
 mutant bug "the Shaman draws the Gnome's sheets" src/models.sh \
@@ -492,11 +492,11 @@ mutant bug "the hex has no blast sheet" src/models.sh \
 
 # ---- the boss (the big hit, the map's boss, objectives, its bar and body) ----
 mutant bug "a big hit lands at once" src/strike.sh \
-    's/let \${v}blow = (\${v}ready \&\& \${v}info.windup == 0) || \${v}lands;/let ${v}blow = ${v}ready || ${v}lands;/'
+    's/let \${v}blow = (\${v}ready \&\& \${v}swing == 0) || \${v}lands;/let ${v}blow = ${v}ready || ${v}lands;/'
 mutant bug "a big hit never lands" src/strike.sh \
     's/let \${v}lands = \${v}was_winding \&\& \${!units}\[\${v}i\].winding == 0;/let ${v}lands = false;/'
 mutant bug "a big hit never winds up" src/strike.sh \
-    's/\${!units}\[\${v}i\].winding = \${v}info.windup;/${!units}[${v}i].winding = 0;/'
+    's/\${!units}\[\${v}i\].winding = \${v}swing;/${!units}[${v}i].winding = 0;/'
 mutant bug "a windup never runs down" src/strike.sh \
     's/winding = \${!units}\[\${v}i\].winding.saturating_sub(1);/winding = ${!units}[${v}i].winding;/'
 mutant bug "a windup starts over while winding" src/strike.sh \
@@ -510,7 +510,7 @@ mutant bug "a dodged big hit splashes around the striker" src/strike.sh \
 mutant bug "a big hit splashes around the striker" src/strike.sh \
     's/Some(if \${v}in_reach { \${!units}\[\${v}j\].pos }/Some(if ${v}in_reach { ${!units}[${v}i].pos }/'
 mutant bug "a big hit doesn't splash" src/strike.sh \
-    's/\${v}splash_at.filter(|_| \${v}info.splash > 0.0)/${v}splash_at.filter(|_| false)/'
+    's/\${v}splash_at.filter(|_| \${v}info.splash > 0.0 \&\& \${v}info.missile.is_none())/${v}splash_at.filter(|_| false)/'
 mutant bug "the splash hits villagers and monsters" src/strike.sh \
     's/let \${v}caught = matches!(\${v}other.kind, UnitKind::Pawn | UnitKind::Warrior)/let ${v}caught = true/'
 mutant bug "the splash hits its foe again" src/strike.sh \
@@ -536,9 +536,9 @@ mutant bug "the Troll never recovers (drawn)" src/unit-sheet.sh \
 mutant bug "the Troll draws a bear's sheets" src/models.sh \
     's/const MONSTER_SHEET_FIRST: \[usize; 8\] = \[0, 3, 6, 9, 12, 17, 20, 23\];/const MONSTER_SHEET_FIRST: [usize; 8] = [0, 3, 6, 9, 9, 17, 20, 23];/' draw_unit
 mutant bug "the Troll has no windup" src/models.sh \
-    's/cooldown: 90, missile: None, windup: 60, splash: 64.0 }/cooldown: 90, missile: None, windup: 0, splash: 64.0 }/' boss
+    's/cooldown: 90, missile: None, windup: 60, splash: 64.0,/cooldown: 90, missile: None, windup: 0, splash: 64.0,/' boss
 mutant bug "the Troll has no splash" src/models.sh \
-    's/cooldown: 90, missile: None, windup: 60, splash: 64.0 }/cooldown: 90, missile: None, windup: 60, splash: 0.0 }/' boss
+    's/cooldown: 90, missile: None, windup: 60, splash: 64.0,/cooldown: 90, missile: None, windup: 60, splash: 0.0,/' boss
 mutant bug "a raid never brings its boss" src/update-raids.sh \
     's/if \${v}raid.boss {/if false {/'
 mutant bug "every raid brings its boss" src/update-raids.sh \
@@ -1051,9 +1051,9 @@ mutant bug "Attack doesn't turn Move off" src/update-hud.sh \
 mutant bug "Move doesn't turn Attack off" src/update-hud.sh \
     '/^ *\${!attacking} = false;$/d'
 mutant bug "a striking warrior doesn't swing" src/unit-sheet.sh \
-    's/\${!unit}\.kind == UnitKind::Warrior \&\& \${!unit}\.striking/false/'
+    's/\${!unit}\.kind == UnitKind::Warrior \&\& \${!swing}\.is_some()/false/'
 mutant bug "a monster doesn't strike in its picture" src/unit-sheet.sh \
-    's/^        } else if \${!unit}\.striking {$/        } else if false {/'
+    's/^        } else if \${!swing}\.is_some() {$/        } else if false {/'
 mutant bug "no health bars" src/draw-world.sh \
     's/if \${v}unit\.wounds > 0 \&\& /if false \&\& /'
 mutant bug "the health bar's always full" src/draw-world.sh \
@@ -1160,8 +1160,6 @@ mutant bug "blows don't hurt buildings" src/strike.sh \
     's/\${v}building\.wounds = (\${v}building\.wounds + \${v}info\.damage)\.min(\${v}max_hp);//'
 mutant bug "a bone thrown at a building flies at nothing" src/strike.sh \
     's/target: \${v}building\.id,/target: u32::MAX,/'
-mutant bug "no cooldown after a blow at a building" src/strike.sh \
-    '/if \${v}gap\.length() <= \${v}info\.reach/{n;d}'
 mutant bug "bones don't hurt buildings" src/fly.sh \
     's/\${v}building\.wounds = (\${v}building\.wounds + \${v}shot\.damage)/${v}building.wounds = (${v}building.wounds + 0)/'
 mutant bug "a destroyed building stands" src/update-buildings.sh \
@@ -2051,6 +2049,49 @@ mutant bug "the skull blocks" src/models.sh \
     '/Bones_03",/,/block:/s/block: Rect::new(0.0, 0.0, 0.0, 0.0)/block: Rect::new(-24.0, -32.0, 48.0, 32.0)/' lockstep
 mutant bug "the scorched floor hangs from its bottom" src/models.sh \
     '/Terrain\/Tileset\/Shadow",/,/offset:/s/offset: Vec2::new(-96.0, -48.0)/offset: Vec2::new(-96.0, -150.0)/' draw_unit
+
+# ---- swings in time with their blows (strike.sh, unit-sheet.sh,
+# swing-frame.sh) ----
+mutant bug "a swing lands at once" src/strike.sh \
+    's/let \${v}swing = \${v}info\.windup + \${v}info\.swing_hit;/let ${v}swing = ${v}info.windup;/'
+mutant bug "a thrower splashes where it stands too" src/strike.sh \
+    's/ \&\& \${v}info\.missile\.is_none()) {/) {/'
+mutant bug "a monster's swing loops while it strikes" src/unit-sheet.sh \
+    's/} else if \${!swing}\.is_some() {/} else if ${!unit}.striking {/'
+mutant bug "a warrior's swing loops while it strikes" src/unit-sheet.sh \
+    's/UnitKind::Warrior \&\& \${!swing}\.is_some()/UnitKind::Warrior \&\& ${!unit}.striking/'
+mutant bug "a swing plays on between blows" src/unit-sheet.sh \
+    '/\.filter(|ticks| \*ticks < \${v}swing_len);/s/.*/    ;/'
+mutant bug "a swing's frames count from its blow" src/unit-sheet.sh \
+    's/Some(\${v}fights\.swing_hit + \${v}fights\.cooldown - /Some(${v}fights.cooldown - /'
+mutant bug "a swing's frame isn't drawn" src/swing-frame.sh \
+    's/if let Some(\${v}ticks) = \${!swing} {/if let Some(${v}ticks) = None::<u32> {/'
+mutant bug "a swing plays at double speed" src/swing-frame.sh \
+    's/\${v}ticks \* \${v}fps as u32 \/ 60/${v}ticks * ${v}fps as u32 \/ 30/'
+mutant bug "no recovery after a blow" src/strike.sh \
+    '/as it lands (or misses), its recovery starts/,+2{/cooldown = /d}'
+mutant bug "a unit gone doesn't fade" src/watch-deaths.sh \
+    's/if !\${!units}\.iter()\.any(|unit| unit\.id == \*\${v}id) {/if false {/'
+mutant bug "every unit seen fades" src/watch-deaths.sh \
+    's/if !\${!units}\.iter()\.any(|unit| unit\.id == \*\${v}id) {/if true {/'
+mutant bug "a unit in the fog fades" src/watch-deaths.sh \
+    's/(\${v}unit\.owner == \${!me} || \${v}in_sight) \&\& /true \&\& /'
+mutant bug "the boss fades too" src/watch-deaths.sh \
+    's/ \&\& !\${v}unit\.boss//'
+mutant bug "a unit never drawn fades" src/watch-deaths.sh \
+    's/ \&\& \${v}unit\.frame\.w > 0\.0 {/ {/'
+mutant bug "a fading unit never goes" src/watch-deaths.sh \
+    's/\.retain(|gone| \${!now} - gone\.at < FADE_SECS);/.retain(|_| true);/'
+mutant bug "a fading unit fades from when it was first seen" src/watch-deaths.sh \
+    's/\${!fading}\.push(Fading { at: \${!now}, \.\.\*\${v}last });/${!fading}.push(*${v}last);/'
+mutant bug "a fading unit isn't drawn" src/draw-world.sh \
+    '/units gone, fading out where they were/,+3{/order\.push/d}'
+mutant bug "a fading unit doesn't fade" src/draw-world.sh \
+    's/Color::new(\${v}shade, \${v}shade, \${v}shade, \${v}left)/Color::new(${v}shade, ${v}shade, ${v}shade, 1.0)/'
+mutant bug "a fading unit doesn't darken" src/draw-world.sh \
+    's/let \${v}shade = 0\.6 + 0\.4 \* \${v}left;/let ${v}shade = 1.0;/'
+mutant bug "a fading unit faces the other way" src/draw-world.sh \
+    '/let \${v}f = \&\${!fading}\[\*\${v}i\];/,/flip_x:/s/flip_x: \${v}f\.flip,/flip_x: !${v}f.flip,/'
 
 # ---- the HUD buttons' progress bars (hud-buttons.sh, draw-hud.sh) ----
 mutant bug "the gold bar waits only for the first round of tributes" src/hud-buttons.sh \

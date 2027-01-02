@@ -2,7 +2,7 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} Units Buildings Props View BuildingTextures PawnTextures PropTextures Tiles TreeTextures Me Light BarTextures Lairs Landmarks LairTextures FenceTexture Neighbors
+. ${NSMAP}/bind ${v} Units Buildings Props View BuildingTextures PawnTextures PropTextures Tiles TreeTextures Me Light BarTextures Lairs Landmarks LairTextures FenceTexture Neighbors Fading Now
 
 cat << EOF
 
@@ -30,6 +30,7 @@ cat << EOF
     let ${v}fence = 5u8;
     let ${v}landmark = 6u8;
     let ${v}link = 7u8;
+    let ${v}gone = 8u8;
     let mut ${v}order: Vec<(f32, u8, usize)> = vec![]; // (y, kind, index)
     // under the fog: a rival building once seen, a rival unit only while the
     // fog cell at its feet is at least half lit (Light, from update-fog.sh)
@@ -63,6 +64,10 @@ cat << EOF
         if ${v}shown {
             ${v}order.push((${v}p.pos.y, ${v}prop, ${v}i));
         }
+    }
+    // the units gone, fading out where they were (watch-deaths.sh)
+    for (${v}i, ${v}f) in ${!fading}.iter().enumerate() {
+        ${v}order.push((${v}f.pos.y, ${v}gone, ${v}i));
     }
     for (${v}i, ${v}u) in ${!units}.iter().enumerate() {
         let ${v}cell = ((${v}u.pos.y / FOG_CELL) as usize).min(FOG_H - 1) * FOG_W
@@ -215,6 +220,22 @@ cat << EOF
                     },
                 ),
             }
+        } else if *${v}kind == ${v}gone {
+            // drawn as it was, fading out over FADE_SECS, darkening a little
+            let ${v}f = &${!fading}[*${v}i];
+            let ${v}left = (1.0 - (${!now} - ${v}f.at) / FADE_SECS).clamp(0.0, 1.0) as f32;
+            let ${v}shade = 0.6 + 0.4 * ${v}left;
+            draw_texture_ex(
+                &${!pawn_textures}[${v}f.owner.min(MONSTERS)][${v}f.sheet],
+                ${v}f.pos.x - ${v}f.frame.w / 2.0 - ${!view}.x,
+                ${v}f.pos.y - (${v}f.frame.h * 2.0 / 3.0).round() - ${!view}.y,
+                Color::new(${v}shade, ${v}shade, ${v}shade, ${v}left),
+                DrawTextureParams {
+                    source: Some(${v}f.frame),
+                    flip_x: ${v}f.flip,
+                    ..Default::default()
+                },
+            );
         } else if *${v}kind == ${v}unit {
             let ${v}unit = &${!units}[*${v}i];
             // feet sit halfway across its square frame and two thirds down

@@ -491,6 +491,9 @@ cat << 'EOF'
     // a villager's "+10" floats up from its house for this long (seconds)
     // when it pays (watch-tribute.sh, draw-tribute.sh)
     const TRIBUTE_POP_SECS: f64 = 1.2;
+    // a unit gone (killed, or its house fallen) fades out where it was
+    // over this long (watch-deaths.sh, draw-world.sh)
+    const FADE_SECS: f64 = 0.6;
     // its shadow's offset, down and right (pixels)
     const TRIBUTE_SHADOW: f32 = 2.0;
 
@@ -613,14 +616,17 @@ cat << 'EOF'
     }
 
     // how each kind of unit fights: one entry per UnitKind, in its order
-    // (UNIT_INFO[kind as usize]). Tuned in PR 5d against both maps: two
+    // (UNIT_INFO[kind as usize]). A kind's blows come every swing_hit
+    // (or windup) plus cooldown ticks. Tuned in PR 5d against both maps: two
     // warriors clear the goblins' camp, three the bears' cave, about six the
     // Troll and nine the Minotaur (the balance_ tests in lockstep hold them).
     struct UnitInfo {
         max_hp: u32,
         damage: u32,   // a strike's; 0 for a kind that doesn't fight
         reach: f32,    // from its feet to its foe's, to strike
-        cooldown: u32, // ticks between strikes
+        // ticks from a blow landing (or a throw leaving) to the next swing
+        // starting: its recovery
+        cooldown: u32,
         // what it throws or shoots at its foe, for a ranged kind: its
         // strike flies (fly.sh) and hits when it lands. None strikes by hand.
         missile: Option<ProjectileKind>,
@@ -629,24 +635,29 @@ cat << 'EOF'
         // it hits the players' pawns and warriors too (0 for none)
         windup: u32,
         splash: f32,
+        // an ordinary swing (strike.sh): the ticks from starting it to the
+        // blow landing (or the throw leaving), at its striking sheet's hit
+        // frame (frame 2 at 10 frames a second is 12 ticks), so the health
+        // bar drops, and the dead fall, as the swing connects
+        swing_hit: u32,
     }
 
     const UNIT_INFO: [UnitInfo; 11] = [
-        UnitInfo { max_hp: 60, damage: 0, reach: 0.0, cooldown: 0, missile: None, windup: 0, splash: 0.0 },     // Pawn
-        UnitInfo { max_hp: 60, damage: 0, reach: 0.0, cooldown: 0, missile: None, windup: 0, splash: 0.0 },     // Villager
-        UnitInfo { max_hp: 200, damage: 20, reach: 60.0, cooldown: 40, missile: None, windup: 0, splash: 0.0 }, // Warrior
-        UnitInfo { max_hp: 170, damage: 18, reach: 60.0, cooldown: 60, missile: None, windup: 0, splash: 0.0 },   // TorchGoblin
-        UnitInfo { max_hp: 200, damage: 22, reach: 70.0, cooldown: 60, missile: None, windup: 0, splash: 0.0 },   // SpearGoblin
-        UnitInfo { max_hp: 130, damage: 20, reach: 240.0, cooldown: 75, missile: Some(ProjectileKind::Bone), windup: 0, splash: 0.0 }, // Gnoll
-        UnitInfo { max_hp: 400, damage: 30, reach: 64.0, cooldown: 75, missile: None, windup: 0, splash: 0.0 }, // Bear
+        UnitInfo { max_hp: 60, damage: 0, reach: 0.0, cooldown: 0, missile: None, windup: 0, splash: 0.0, swing_hit: 0 },     // Pawn
+        UnitInfo { max_hp: 60, damage: 0, reach: 0.0, cooldown: 0, missile: None, windup: 0, splash: 0.0, swing_hit: 0 },     // Villager
+        UnitInfo { max_hp: 200, damage: 20, reach: 60.0, cooldown: 28, missile: None, windup: 0, splash: 0.0, swing_hit: 12 }, // Warrior
+        UnitInfo { max_hp: 170, damage: 18, reach: 60.0, cooldown: 48, missile: None, windup: 0, splash: 0.0, swing_hit: 12 },   // TorchGoblin
+        UnitInfo { max_hp: 200, damage: 22, reach: 70.0, cooldown: 48, missile: None, windup: 0, splash: 0.0, swing_hit: 12 },   // SpearGoblin
+        UnitInfo { max_hp: 130, damage: 20, reach: 240.0, cooldown: 45, missile: Some(ProjectileKind::Bone), windup: 0, splash: 0.0, swing_hit: 30 }, // Gnoll
+        UnitInfo { max_hp: 400, damage: 30, reach: 64.0, cooldown: 39, missile: None, windup: 0, splash: 0.0, swing_hit: 36 }, // Bear
         // the boss: a big hit, wound up for a second (dodged by getting out
         // of reach), splashing, then a long recovery (its cooldown)
-        UnitInfo { max_hp: 1500, damage: 80, reach: 90.0, cooldown: 90, missile: None, windup: 60, splash: 64.0 }, // Troll
-        UnitInfo { max_hp: 130, damage: 16, reach: 260.0, cooldown: 60, missile: Some(ProjectileKind::Acorn), windup: 0, splash: 0.0 }, // SlingshotGnome
+        UnitInfo { max_hp: 1500, damage: 80, reach: 90.0, cooldown: 90, missile: None, windup: 60, splash: 64.0, swing_hit: 0 }, // Troll
+        UnitInfo { max_hp: 130, damage: 16, reach: 260.0, cooldown: 24, missile: Some(ProjectileKind::Acorn), windup: 0, splash: 0.0, swing_hit: 36 }, // SlingshotGnome
         // its hex explodes where it lands, splashing (fly.sh)
-        UnitInfo { max_hp: 150, damage: 25, reach: 280.0, cooldown: 120, missile: Some(ProjectileKind::Hex), windup: 0, splash: 56.0 }, // HexShaman
+        UnitInfo { max_hp: 150, damage: 25, reach: 280.0, cooldown: 84, missile: Some(ProjectileKind::Hex), windup: 0, splash: 56.0, swing_hit: 36 }, // HexShaman
         // a heavy brute, with plain blows
-        UnitInfo { max_hp: 4000, damage: 45, reach: 80.0, cooldown: 70, missile: None, windup: 0, splash: 0.0 }, // Minotaur
+        UnitInfo { max_hp: 4000, damage: 45, reach: 80.0, cooldown: 34, missile: None, windup: 0, splash: 0.0, swing_hit: 36 }, // Minotaur
     ];
 
     // what flies: an archer's arrow, a gnoll's bone. In
@@ -1024,6 +1035,9 @@ cat << 'EOF'
     // the archers on upgraded buildings aren't units, only drawn (draw-world.sh)
     const ARCHER_SHEET: usize = 22;
 
+    // UNIT_SHEETS play at this many frames a second
+    const UNIT_SHEET_FPS: f32 = 10.0;
+
     // the warrior's swing, in UNIT_SHEETS
     const WARRIOR_ATTACK_SHEET: usize = 23;
 
@@ -1140,6 +1154,19 @@ cat << 'EOF'
         // the buildings it acts on, one command each (Train Pawn, Train
         // Warrior and Buy Villager: every free one selected)
         targets: Vec<u32>,
+    }
+
+    // a unit as it was last drawn, fading out after it's gone (a local
+    // copy: where, whose, its sheet, frame and facing, and when it went,
+    // get_time)
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    struct Fading {
+        pos: Vec2,
+        owner: usize,
+        sheet: usize,
+        frame: Rect,
+        flip: bool,
+        at: f64,
     }
 
     struct Unit {
@@ -1374,6 +1401,11 @@ cat << 'EOF'
         // and when), from watch-tribute.sh for draw-tribute.sh (local)
         seen_tribute: Vec<(u32, u32)>,
         tribute_pops: Vec<(Vec2, f64)>,
+        // the units this player saw last frame, as drawn, and those gone
+        // since, fading out where they fell (watch-deaths.sh, for
+        // draw-world.sh; local)
+        seen_units: Vec<(u32, Fading)>,
+        fading: Vec<Fading>,
         attacks: Vec<(Vec2, u32)>,
         attack_last: Option<u32>,
         attack_alarm: Option<u32>,
@@ -1435,6 +1467,8 @@ cat << 'EOF'
         seen_wounds: Vec::new(),
         seen_tribute: Vec::new(),
         tribute_pops: Vec::new(),
+        seen_units: Vec::new(),
+        fading: Vec::new(),
         attacks: Vec::new(),
         attack_last: None,
         attack_alarm: None,

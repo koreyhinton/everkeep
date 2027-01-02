@@ -210,6 +210,8 @@ export ${v}sheet_Unit=unit
 export ${v}anim_AnimatedSprite=pawn_sprite
 export ${v}frame_Unit=unit
 export ${v}frame_Sprite=pawn_sprite
+export ${v}swingframe_Unit=unit
+export ${v}swingframe_Swing=${v}sheet_Swing
 
 export ${v}srv_Server=server
 export ${v}press_MenuButtons=menu_buttons
@@ -299,6 +301,14 @@ export ${v}world_BarTextures=resources.bar_textures
 export ${v}world_Lairs=map.lairs
 export ${v}world_Landmarks=map.landmarks
 export ${v}world_LairTextures=resources.lair_textures
+export ${v}world_Fading=world.fading
+export ${v}world_Now='get_time()'
+export ${v}deaths_Units=world.units
+export ${v}deaths_Me=world.me
+export ${v}deaths_Light=light
+export ${v}deaths_Now=frame_now
+export ${v}deaths_SeenUnits=world.seen_units
+export ${v}deaths_Fading=world.fading
 export ${v}shots_Projectiles=world.projectiles
 export ${v}shots_View=world.view
 export ${v}shots_ProjectileTextures=resources.projectile_textures
@@ -575,7 +585,7 @@ cat << EOF
         // one animation per unit sheet (UNIT_SHEETS); unit-sheet.sh picks a unit's
         let pawn_animations: Vec<Animation> = UNIT_SHEETS
             .iter()
-            .map(|(sheet, frames)| Animation { id: sheet.to_string(), row: 0, frames: *frames, fps: 10.0 })
+            .map(|(sheet, frames)| Animation { id: sheet.to_string(), row: 0, frames: *frames, fps: UNIT_SHEET_FPS })
             .collect();
 
         // and one per monster sheet
@@ -1038,6 +1048,7 @@ cat << EOF
                     pawn_sprite.frame_time += ${v}pace_Pace;
                     ` ${ORC_ANIMATE}/snippets/macroquad/animate-sprite.sh ${v}anim_ `
                     ` ./update-unit-frame.sh ${v}frame_ `
+                    ` ./swing-frame.sh ${v}swingframe_ `
                 }
             }
 
@@ -1063,6 +1074,8 @@ cat << EOF
                 // this player's villagers paying: a "+10" over the house
                 let frame_now = get_time();
                 ` ./watch-tribute.sh ${v}tribwatch_ `
+                // units gone since last frame fade out where they were
+                ` ./watch-deaths.sh ${v}deaths_ `
                 if let (true, Some(horn)) = (attack_horn, &horn_sound) {
                     play_sound(horn, PlaySoundParams { looped: false, volume: 0.6 });
                 }

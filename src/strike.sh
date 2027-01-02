@@ -14,10 +14,11 @@ cat << EOF
     // missile) throws instead: its missile goes in Projectiles, to hit when
     // it lands (fly.sh). A monster's foe can be a building, struck the same
     // way when its footprint is in reach: it takes the damage (and is
-    // destroyed in update-buildings.sh). A kind with a big hit (its
-    // UNIT_INFO windup) winds up first (winding, counting down) and the blow
-    // lands when it's done, on its foe if it's still in reach (out of reach,
-    // it's dodged), then its cooldown is its recovery. Where it lands (on
+    // destroyed in update-buildings.sh). Every swing takes time: its
+    // UNIT_INFO swing_hit (to its striking sheet's hit frame), or a big
+    // hit's windup, counted down in winding, and the blow lands (or the
+    // throw leaves) when it's done, on its foe if it's still in reach (out
+    // of reach, it's dodged), then its cooldown is its recovery. Where it lands (on
     // its foe, or at its reach toward it), its splash hits every player
     // pawn and warrior within it too. Then the dead (wounds up to their
     // max_hp, from blows or from what landed) are gone.
@@ -25,16 +26,18 @@ cat << EOF
         ${!units}[${v}i].cooldown = ${!units}[${v}i].cooldown.saturating_sub(1);
         let ${v}info = &UNIT_INFO[${!units}[${v}i].kind as usize];
         let ${v}foe = ${!units}[${v}i].foe.and_then(|id| ${!units}.iter().position(|unit| unit.id == id));
-        // a big hit wound up lands as its winding runs out; a kind without
-        // one strikes as soon as it's ready
+        // a swing lands as its winding runs out (a kind that doesn't fight
+        // never swings)
         let ${v}was_winding = ${!units}[${v}i].winding > 0;
         ${!units}[${v}i].winding = ${!units}[${v}i].winding.saturating_sub(1);
         let ${v}lands = ${v}was_winding && ${!units}[${v}i].winding == 0;
         let ${v}ready = ${!units}[${v}i].striking && ${!units}[${v}i].cooldown == 0 && ${v}info.damage > 0 && !${v}was_winding;
-        if ${v}ready && ${v}info.windup > 0 {
-            ${!units}[${v}i].winding = ${v}info.windup;
+        let ${v}swing = ${v}info.windup + ${v}info.swing_hit;
+        if ${v}ready && ${v}swing > 0 {
+            ${!units}[${v}i].winding = ${v}swing;
         }
-        let ${v}blow = (${v}ready && ${v}info.windup == 0) || ${v}lands;
+        let ${v}blow = (${v}ready && ${v}swing == 0) || ${v}lands;
+        // as it lands (or misses), its recovery starts
         if ${v}lands {
             ${!units}[${v}i].cooldown = ${v}info.cooldown;
         }
@@ -48,7 +51,6 @@ cat << EOF
             }
             let ${v}max_hp = UNIT_INFO[${!units}[${v}j].kind as usize].max_hp;
             if ${v}in_reach && ${!units}[${v}j].wounds < ${v}max_hp {
-                ${!units}[${v}i].cooldown = ${v}info.cooldown;
                 if let Some(${v}kind) = ${v}info.missile {
                     ${!projectiles}.push(Projectile {
                         kind: ${v}kind,
@@ -84,7 +86,6 @@ cat << EOF
                 ${v}splash_at = Some(${v}pos + ${v}toward);
             }
             if ${v}gap.length() <= ${v}info.reach && ${v}building.wounds < ${v}max_hp {
-                ${!units}[${v}i].cooldown = ${v}info.cooldown;
                 if let Some(${v}kind) = ${v}info.missile {
                     ${!projectiles}.push(Projectile {
                         kind: ${v}kind,
@@ -102,7 +103,8 @@ cat << EOF
             }
         }
         // the splash: every player's pawn and warrior within it but its foe
-        if let Some(${v}at) = ${v}splash_at.filter(|_| ${v}info.splash > 0.0) {
+        // (a thrower's splashes where what it threw lands: fly.sh)
+        if let Some(${v}at) = ${v}splash_at.filter(|_| ${v}info.splash > 0.0 && ${v}info.missile.is_none()) {
             let ${v}striker = ${!units}[${v}i].id;
             let ${v}struck = ${!units}[${v}i].foe;
             for ${v}other in ${!units}.iter_mut() {

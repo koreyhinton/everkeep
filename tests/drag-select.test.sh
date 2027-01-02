@@ -48,6 +48,8 @@ export ${v}world_Tiles=NO_TILES
 export ${v}world_TreeTextures='no_trees()'
 export ${v}world_FenceTexture='"fence".to_string()'
 export ${v}world_Neighbors='Vec::<u32>::new()'
+export ${v}world_Fading='Vec::<Fading>::new()'
+export ${v}world_Now='get_time()'
 # no fog: everything is in sight
 export ${v}world_Me=me
 export ${v}world_Light='full_light()'

@@ -7,6 +7,7 @@ What's left to make the game nicer to play, once it's all there: this comes afte
 - An offline game can be saved and continued later, on desktop and in the browser. Online games aren't saved.
 - A save holds the sim's state and the fog this player has explored, with a version number, so a save from an incompatible version is refused with a message, never a crash.
 - A loaded game has the checksum it was saved with, and plays on exactly as it would have.
+- Decided in PR 1: saves are files, picked with the system's dialogs on desktop (`rfd`) and downloaded or chosen in the browser (`index.html`'s plugin), as many as you like from any map. The pause screen got buttons (Resume, Save game, Leave game) and a pause button on the HUD for phones, and leaving asks first, since Escape twice used to leave at once.
 
 ## Waypoints
 
@@ -51,7 +52,7 @@ Check a row off when its PR merges. Each PR comes with its tests, a mutant for e
 
 | Done | PR | Scope |
 | --- | --- | --- |
-| [ ] | 1. Save game | <ul><li>Save an offline game, and continue it from the main menu.</li><li>The sim's state and the explored fog, with a version number.</li><li>An incompatible or broken save is refused with a message.</li><li>A test that a saved and loaded game has the same checksum, then and after playing on.</li></ul> |
+| [x] | 1. Save game | <ul><li>Save an offline game, and continue it from the main menu.</li><li>The sim's state and the explored fog, with a version number.</li><li>An incompatible or broken save is refused with a message.</li><li>A test that a saved and loaded game has the same checksum, then and after playing on.</li></ul> |
 | [ ] | 2. Waypoints | <ul><li>Shift-right-click (on the map or the minimap) adds a waypoint to the selected units' route, walked in order.</li><li>The route goes through commands, with each leg's path found in the sim as the last one ends.</li><li>The selection's route is drawn, and cleared by a plain order.</li><li>A way to add waypoints on a phone.</li><li>A test that a route around a lair keeps the units out of the alert radius, where a plain Move wakes it.</li></ul> |
 | [ ] | 3. Matching versions online | <ul><li>The game's version (its release's date).</li><li>Sent when joining; sharecmd refuses to pair different versions, with a reason.</li><li>The version checked in the first turn too, ending a mismatched match there.</li><li>A clear message to each player: who's out of date, and that they need to update.</li><li>A test that two versions are refused and the same version plays.</li></ul> |
 | [ ] | 4. Rule sets | <ul><li>Rule sets as data: an older set holds only the numbers that differ from the latest.</li><li>Each labeled by its release, with its release notes.</li><li>Picked before a game, with the map; online the host's pick, sent in the first turn and in the checksum.</li><li>The balance tests run for each kept set.</li><li>A snapshot test that fails when the numbers change with no new rule set.</li><li>A test that a game on an older set uses its numbers, and that both players' sims agree.</li></ul> |

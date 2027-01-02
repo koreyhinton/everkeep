@@ -30,6 +30,8 @@
     <!-- closes orc ws's websocket (src/ws-close.sh), which orc_ws.js can't yet, and stops
          listening to it, so a match that was left can't send into the next one -->
     <script>
+        var everkeep_load_state = 0;
+        var everkeep_load_text = "";
         miniquad_add_plugin({
             name: "everkeep",
             register_plugin: function (importObject) {
@@ -43,6 +45,47 @@
                     orc_ws_state = 2;
                     orc_ws_inbox = [];
                 };
+                // the save game's files: a save downloads, and loading one
+                // opens the browser's file chooser, whose file is read as
+                // text for everkeep_load_text once everkeep_load_state says
+                // it's done (0 nothing asked, 1 choosing or reading, 2 done,
+                // 3 cancelled or failed)
+                importObject.env.everkeep_save_download = function (name, text) {
+                    var file_name = consume_js_object(name);
+                    var blob = new Blob([consume_js_object(text)], { type: "application/json" });
+                    var link = document.createElement("a");
+                    link.href = URL.createObjectURL(blob);
+                    link.download = file_name;
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                    setTimeout(function () { URL.revokeObjectURL(link.href); }, 10000);
+                };
+                importObject.env.everkeep_load_pick = function () {
+                    var input = document.createElement("input");
+                    input.type = "file";
+                    input.accept = ".everkeep,application/json";
+                    everkeep_load_state = 1;
+                    everkeep_load_text = "";
+                    input.onchange = function () {
+                        var file = input.files && input.files[0];
+                        if (!file) {
+                            everkeep_load_state = 3;
+                            return;
+                        }
+                        var reader = new FileReader();
+                        reader.onload = function () {
+                            everkeep_load_text = String(reader.result);
+                            everkeep_load_state = 2;
+                        };
+                        reader.onerror = function () { everkeep_load_state = 3; };
+                        reader.readAsText(file);
+                    };
+                    input.oncancel = function () { everkeep_load_state = 3; };
+                    input.click();
+                };
+                importObject.env.everkeep_load_state = function () { return everkeep_load_state; };
+                importObject.env.everkeep_load_text = function () { return js_object(everkeep_load_text); };
             },
         });
     </script>

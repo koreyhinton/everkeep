@@ -253,6 +253,19 @@ export ${v}mapbtn_MenuButtons=menu_buttons
 export ${v}codebtn_Code=join_code
 export ${v}codebtn_MenuButtons=menu_buttons
 export ${v}notebtn_MenuButtons=menu_buttons
+export ${v}pausebtns_MenuButtons=menu_buttons
+export ${v}pausebtns_Online=online
+export ${v}pausebtn_MenuButtons=menu_buttons
+export ${v}pause_Pressed=menu_pressed
+export ${v}save_World=world
+export ${v}save_MapIndex='MAPS.iter().position(|each| std::ptr::eq(*each, map)).unwrap_or(0)'
+export ${v}save_Tick=tick
+export ${v}save_Turn=turn
+export ${v}save_Confirmed=confirmed
+export ${v}applysave_World=world
+export ${v}applysave_Tick=tick
+export ${v}applysave_Turn=turn
+export ${v}applysave_Confirmed=confirmed
 export ${v}btndraw_MenuButtons=menu_buttons
 export ${v}codedraw_Code=join_code
 export ${v}codedraw_CodeError=code_error
@@ -486,6 +499,11 @@ cat << EOF
     #[cfg(target_arch = "wasm32")]
     unsafe extern "C" {
         fn everkeep_ws_close();
+        // the save game's files (index.html's plugin)
+        fn everkeep_save_download(name: sapp_jsutils::JsObject, text: sapp_jsutils::JsObject);
+        fn everkeep_load_pick();
+        fn everkeep_load_state() -> i32;
+        fn everkeep_load_text() -> sapp_jsutils::JsObject;
     }
 
     enum GameState {
@@ -498,7 +516,12 @@ cat << EOF
         Joining,    // waiting for the server's reply to POST /match
         Connecting, // websocket open, waiting for the match to start
         Playing,
-        Paused,
+        // the game stopped (offline; online the match plays on) with its
+        // buttons, and confirming: asking before leaving it
+        Paused { confirming: bool },
+        // loading a saved game: asked, once the file picker has opened (the
+        // browser's answers later)
+        Loading { asked: bool },
         Over(Outcome), // the end screen, over the game: Continue plays on
         Ended,         // the match ended; ended_reason says why
     }
@@ -566,6 +589,12 @@ cat << EOF
         let mut confirmed: BTreeMap<u32, [Vec<Command>; 2]> = BTreeMap::new();
         let mut stalled_since: Option<f64> = None;
         let mut ended_reason = String::new();
+        // when the game was last saved (get_time), for the pause screen's
+        // "Game saved"
+        let mut saved_at: Option<f64> = None;
+        let mut save_error: Option<String> = None; // why the last save failed, shown there too
+        // a save file's text, once picked, to load
+        let mut load_text: Option<String> = None;
 
         // the lockstep server, if there is one (--server URL on desktop)
         ` ${ORC_WS}/snippets/default-server.sh ${v}srv_ `
@@ -604,7 +633,7 @@ cat << EOF
         fog_texture.set_filter(FilterMode::Linear);
 
         root_ui().push_skin(&resources.ui_skin);
-        let window_size = vec2(370.0, 360.0);
+        let window_size = vec2(370.0, 445.0);
         let mut music_playing: Option<usize> = None; // which of resources.music is looping
         let music_volumes = [0.5, 0.3, 0.5]; // [the story's, the battle's, the night's]: the battle's is louder, so it's turned down
         let mut music_mix: f32 = 0.0; // the battle's music (0) crossfaded with the night's (1)
@@ -764,9 +793,11 @@ cat << EOF
                     }
                 }
                 GameState::Playing => {
-                    if is_key_pressed(KeyCode::Escape) {
+                    if is_key_pressed(KeyCode::Escape) || menu_pressed == Some(MenuAction::Pause) {
                         // pause skips this player's input til it resumes
-                        game_state = GameState::Paused;
+                        game_state = GameState::Paused { confirming: false };
+                        saved_at = None;
+                        save_error = None;
                     } else {
                         // input only queues orders in world.outbox; the sim applies them on a turn
                         ` ./neighbor-houses.sh ${v}hbtnnb_ `
@@ -775,8 +806,10 @@ cat << EOF
                         ` ./update-quests.sh ${v}questsui_ `
                         let mut stats_took: bool;
                         ` ./update-stats.sh ${v}statsui_ `
-                        // the map's input, unless the stats panel has it
-                        if !stats_took && !world.stats_open {
+                        // the map's input, unless the stats panel has it, or
+                        // a press on the pause button
+                        let button_took = menu_held.is_some() || menu_pressed.is_some();
+                        if !stats_took && !world.stats_open && !button_took {
                             // the click that places a hall, or orders a move after
                             // Move, doesn't select (selection runs first, while not
                             // placing, moving or attacking; those end on the press)
@@ -836,12 +869,14 @@ cat << EOF
                         game_state = GameState::MainMenu;
                     }
                 }
-                GameState::Paused => {
-                    if is_key_pressed(KeyCode::Space) {
+                GameState::Paused { confirming } => {
+                    let mut ${v}pause_Confirming = confirming;
+                    ` ./update-pause.sh ${v}pause_ `
+                    game_state = GameState::Paused { confirming: ${v}pause_Confirming };
+                    if ${v}pause_Resume {
                         game_state = GameState::Playing;
                     }
-                    if is_key_pressed(KeyCode::Escape) {
-                        // leaving an online match closes the connection
+                    if ${v}pause_Leave {
                         if online {
                             ` ./ws-close.sh ${v}leave_ `
                         }
@@ -849,11 +884,114 @@ cat << EOF
                         game_state = GameState::MainMenu;
                     }
                 }
+                GameState::Loading { asked } => {
+                    // the file picker: on desktop the system's dialog (it
+                    // holds the game til it's answered), in the browser the
+                    // page's chooser, polled til it's answered; Cancel (or
+                    // Escape) gives up on it
+                    if !asked {
+                        #[cfg(not(target_arch = "wasm32"))]
+                        {
+                            let picked = rfd::FileDialog::new().add_filter("everkeep save", &[SAVE_EXT]).pick_file();
+                            match picked.map(std::fs::read_to_string) {
+                                Some(Ok(text)) => load_text = Some(text),
+                                Some(Err(_)) => load_text = Some(String::new()),
+                                None => game_state = GameState::MainMenu,
+                            }
+                        }
+                        #[cfg(target_arch = "wasm32")]
+                        unsafe {
+                            everkeep_load_pick();
+                        }
+                        if matches!(game_state, GameState::Loading { .. }) {
+                            game_state = GameState::Loading { asked: true };
+                        }
+                    }
+                    #[cfg(target_arch = "wasm32")]
+                    {
+                        let picking = unsafe { everkeep_load_state() };
+                        if asked && picking == 2 {
+                            let mut text = String::new();
+                            unsafe { everkeep_load_text() }.to_string(&mut text);
+                            load_text = Some(text);
+                        }
+                        if asked && picking == 3 {
+                            game_state = GameState::MainMenu;
+                        }
+                    }
+                    if menu_pressed == Some(MenuAction::Back) || is_key_pressed(KeyCode::Escape) {
+                        game_state = GameState::MainMenu;
+                    }
+                }
+            }
+
+            // Save: the pause screen's Save game, or Save and leave (offline
+            // only). On desktop the system's save dialog (a cancelled one
+            // saves nothing, and doesn't leave), in the browser a download.
+            let save_wanted = !online
+                && matches!(game_state, GameState::Paused { .. })
+                && matches!(menu_pressed, Some(MenuAction::Save) | Some(MenuAction::SaveAndLeave));
+            if save_wanted {
+                ` ./save-game.sh ${v}save_ `
+                let slug = map.name.to_lowercase().split(|c: char| !c.is_ascii_alphanumeric()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join("-");
+                let file_name = format!("everkeep-{}-{}m.{}", slug, world.ticks / 3600, SAVE_EXT);
+                #[cfg(not(target_arch = "wasm32"))]
+                let saved = match rfd::FileDialog::new().add_filter("everkeep save", &[SAVE_EXT]).set_file_name(&file_name).save_file() {
+                    Some(path) => match std::fs::write(&path, &${v}save_Text) {
+                        Ok(()) => true,
+                        Err(error) => {
+                            save_error = Some(format!("The game couldn't be saved: {}", error));
+                            false
+                        }
+                    },
+                    None => false,
+                };
+                #[cfg(target_arch = "wasm32")]
+                let saved = {
+                    unsafe {
+                        everkeep_save_download(sapp_jsutils::JsObject::string(&file_name), sapp_jsutils::JsObject::string(&${v}save_Text));
+                    }
+                    true
+                };
+                if saved {
+                    saved_at = Some(get_time());
+                    save_error = None;
+                }
+                if saved && menu_pressed == Some(MenuAction::SaveAndLeave) {
+                    game_state = GameState::MainMenu;
+                }
+            }
+
+            // Load: a picked save file read back (read-save.sh) and, if it's
+            // good, a fresh world on its map with the save put in it, paused;
+            // if not, why, on the notice
+            if let Some(${v}readsave_Text) = load_text.take() {
+                let ${v}readsave_Text = ${v}readsave_Text.as_str();
+                ` ./read-save.sh ${v}readsave_ `
+                match ${v}readsave_Read {
+                    Ok(${v}applysave_Save) => {
+                        map = MAPS[${v}applysave_Save.map];
+                        world.me = ${v}applysave_Save.me;
+                        ` ./world-reset.sh ${v}reset_ `
+                        ` ./apply-save.sh ${v}applysave_ `
+                        pawn_sprites.clear();
+                        online = false;
+                        acc = 0.0;
+                        next_send = 0;
+                        stalled_since = None;
+                        saved_at = None;
+                        game_state = GameState::Paused { confirming: false };
+                    }
+                    Err(reason) => {
+                        ended_reason = reason;
+                        game_state = GameState::Ended;
+                    }
+                }
             }
 
             // Network: read everything the server sent since the last frame
             let net_active = matches!(game_state, GameState::Connecting)
-                || (online && matches!(game_state, GameState::Playing | GameState::Paused | GameState::Over(_)));
+                || (online && matches!(game_state, GameState::Playing | GameState::Paused { .. } | GameState::Over(_)));
             if net_active {
                 let mut started: Option<(usize, i64)> = None;
                 let mut end_reason: Option<String> = None;
@@ -911,7 +1049,7 @@ cat << EOF
             // ticks) apply both players' confirmed orders; online, wait (stall)
             // until the server has sent them.
             let sim_running = matches!(game_state, GameState::Playing)
-                || (online && matches!(game_state, GameState::Paused | GameState::Over(_)));
+                || (online && matches!(game_state, GameState::Paused { .. } | GameState::Over(_)));
             if sim_running {
                 acc += t.min(0.25);
                 let mut stalled = false;
@@ -1065,7 +1203,7 @@ cat << EOF
             // the sim (and while paused online, as the sim goes on). The draw
             // below reads light: draw-world, draw-fog and draw-minimap.
             let mut light: Vec<f32> = vec![];
-            if matches!(game_state, GameState::Playing | GameState::Paused | GameState::Over(_)) {
+            if matches!(game_state, GameState::Playing | GameState::Paused { .. } | GameState::Over(_)) {
                 ` ./update-fog.sh ${v}fog_ `
                 ` ./boss-watch.sh ${v}bosswatch_ `
                 // Local: this player's buildings and units being hit, for the
@@ -1084,14 +1222,14 @@ cat << EOF
             // Local: both players' end-game statistics, for the stats panel
             // and the end screen
             let mut stats = [Stats::default(); 2];
-            let stats_shown = world.stats_open && matches!(game_state, GameState::Playing | GameState::Paused);
+            let stats_shown = world.stats_open && matches!(game_state, GameState::Playing | GameState::Paused { .. });
             if stats_shown || matches!(game_state, GameState::Over(_)) {
                 ` ./count-stats.sh ${v}stats_ `
             }
 
             // Local: the sim's checksum, for draw-net-status.sh to show online
             let mut checksum: u32 = 0;
-            if online && matches!(game_state, GameState::Playing | GameState::Paused | GameState::Over(_)) {
+            if online && matches!(game_state, GameState::Playing | GameState::Paused { .. } | GameState::Over(_)) {
                 ` ./world-checksum.sh ${v}sum_ `
             }
 
@@ -1124,6 +1262,17 @@ cat << EOF
                 }
                 GameState::Over(reached) => {
                     ` ./end-buttons.sh ${v}endbtn_ `
+                }
+                GameState::Loading { .. } => {
+                    let ${v}notebtn_Label = "Cancel";
+                    ` ./notice-buttons.sh ${v}notebtn_ `
+                }
+                GameState::Paused { confirming } => {
+                    let ${v}pausebtns_Confirming = confirming;
+                    ` ./pause-buttons.sh ${v}pausebtns_ `
+                }
+                GameState::Playing => {
+                    ` ./pause-button.sh ${v}pausebtn_ `
                 }
                 _ => {}
             }
@@ -1202,7 +1351,7 @@ cat << EOF
                     ` ./draw-ground.sh ${v}ground_ `
                     ` ./draw-preamble.sh ${v}brief_ `
                 }
-                GameState::Playing | GameState::Paused | GameState::Over(_) => {
+                GameState::Playing | GameState::Paused { .. } | GameState::Over(_) => {
                     ` ./draw-ground.sh ${v}ground_ `
                     ` ./draw-boss-death.sh ${v}bossdeath_ `
                     // the houses with a neighbor, for the fences linking
@@ -1231,19 +1380,25 @@ cat << EOF
                         ` ./draw-outcome.sh ${v}enddraw_ `
                         ` ./draw-menu-buttons.sh ${v}btndraw_ `
                     }
-                    if let GameState::Paused = game_state {
-                        let text = if online { "Paused (Escape leaves the match)" } else { "Paused" };
-                        let text_dimensions = measure_text(text, None, 50, 1.0);
-                        draw_text(
-                            text,
-                            screen_width() / 2.0 - text_dimensions.width / 2.0,
-                            screen_height() / 2.0 - text_dimensions.height / 2.0,
-                            50.0,
-                            WHITE,
-                        );
+                    if let GameState::Paused { confirming } = game_state {
+                        // the pause screen: its title above its buttons
+                        let ${v}title_Text = match (confirming, online, &save_error) {
+                            (_, false, Some(error)) => error.as_str(),
+                            (true, true, _) => "Leave the match?",
+                            (true, false, _) => "Leave the game? Anything not saved is lost.",
+                            (false, true, _) => "Paused (the match plays on)",
+                            (false, false, _) if saved_at.is_some() => "Paused. Game saved.",
+                            (false, false, _) => "Paused",
+                        };
+                        let ${v}title_Code = "";
+                        let ${v}title_Bottom = menu_buttons[0].rect.y - 20.0;
+                        ` ./draw-notice.sh ${v}title_ `
+                    }
+                    if matches!(game_state, GameState::Playing | GameState::Paused { .. }) {
+                        ` ./draw-menu-buttons.sh ${v}btndraw_ `
                     }
                 }
-                GameState::Starting | GameState::Joining | GameState::Connecting | GameState::Ended => {
+                GameState::Starting | GameState::Joining | GameState::Connecting | GameState::Ended | GameState::Loading { .. } => {
                     let ${v}note_Text = match game_state {
                         GameState::Joining => "Joining a match...".to_string(),
                         GameState::Connecting if !waiting_code.is_empty() => {
@@ -1251,6 +1406,7 @@ cat << EOF
                         }
                         GameState::Connecting => "Waiting for another player...".to_string(),
                         GameState::Ended => ended_reason.clone(),
+                        GameState::Loading { .. } => "Choose a save file...".to_string(),
                         _ => String::new(),
                     };
                     let ${v}note_Code = match game_state {

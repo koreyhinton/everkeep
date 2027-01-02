@@ -11,7 +11,7 @@ cat << EOF
     // banner for BOSS_BANNER_TICKS after it first woke in sight, and while
     // it shows (BossShown) its big bar under the banners, as long as its hp
     // left, with its name over it.
-    if let Some(${v}boss) = ${!boss} {
+    if let Some(${v}boss) = &${!boss} {
         let ${v}fresh = ${!boss_woke}.is_some_and(|tick| ${!ticks}.saturating_sub(tick) < BOSS_BANNER_TICKS);
         if ${v}fresh {
             let ${v}text = format!("{} has woken!", ${v}boss.name);
@@ -29,8 +29,8 @@ cat << EOF
             let ${v}w = BOSS_BAR_W.min(screen_width() - 40.0);
             let ${v}x = (screen_width() - ${v}w) / 2.0;
             let ${v}y = 132.0;
-            let ${v}dims = measure_text(${v}boss.name, None, 24, 1.0);
-            draw_text(${v}boss.name, (screen_width() - ${v}dims.width) / 2.0, ${v}y - 8.0, 24.0, Color::from_rgba(240, 200, 120, 255));
+            let ${v}dims = measure_text(&${v}boss.name, None, 24, 1.0);
+            draw_text(&${v}boss.name, (screen_width() - ${v}dims.width) / 2.0, ${v}y - 8.0, 24.0, Color::from_rgba(240, 200, 120, 255));
             draw_rectangle(${v}x - 3.0, ${v}y - 3.0, ${v}w + 6.0, 20.0, Color::from_rgba(20, 16, 12, 220));
             draw_rectangle(${v}x, ${v}y, ${v}w * ${v}left, 14.0, Color::from_rgba(200, 40, 30, 255));
         }

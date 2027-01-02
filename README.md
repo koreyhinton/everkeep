@@ -18,7 +18,7 @@ Music: the game includes "[Crusade](https://incompetech.com/music/royalty-free/i
 
 # Gameplay
 
-A starter RTS. Press Space (or Play) and pick a map to start (Winter's Edge or The Outer Gates; online games play Winter's Edge), and Escape (or the **II** button in the top-right corner) to pause. Before each game, the map's story is told: how you came by its letter, on a dark strip over the grass, and the letter itself on a parchment below; click (or press Space or Enter) to begin.
+A starter RTS. Press Space (or Play) and pick a map to start (Winter's Edge, The Outer Gates, or any map file in `maps/`: see [Making a map](#making-a-map); quick matches online play Winter's Edge, and a friend's match plays the map its host picks), and Escape (or the **II** button in the top-right corner) to pause. Before each game, the map's story is told: how you came by its letter, on a dark strip over the grass, and the letter itself on a parchment below; click (or press Space or Enter) to begin.
 
 - You start with one pawn and 500 gold, shown in the HUD along the bottom. The map has a spawn spot near each corner, and each game shuffles which players (or the offline rival) start at which.
 - Select a pawn (or several) and the HUD offers **Build Main Hall** (bottom-right, 200 gold): a see-through hall follows the mouse, turning red where it can't go (on trees, units or other buildings, off the world's edge, or for a house, without room for its yard or a finished hall). Left-click to place it, or right-click (or its button, now **Cancel Placing**) to cancel. To build on ground the HUD covers, move the mouse to the bottom edge of the map (just above the HUD) and the view scrolls down until the spot comes up, or keep the mouse where it is and pan down with the keys; the minimap also moves the view without cancelling. The site is paid for and reserved at once; the selected pawns walk over and build it from the side they come from (so a tower put in a gap from the inside is built from the inside), hammering, which takes 20 seconds of work. It's drawn see-through, with a progress bar over it, until it's finished. A pawn sent elsewhere stops building; right-click the site to send it back.
@@ -53,7 +53,7 @@ A starter RTS. Press Space (or Play) and pick a map to start (Winter's Edge or T
 - **Objectives** are listed in the bubble in the top-right, under the map's name (Winter's Edge or The Outer Gates). The bubble starts closed, showing only the next objective you haven't done; click its **+** to list them all, and **-** to close it again. The first is to build a main hall, checked off once one of yours is finished. The second is to find the rival's main hall: once it comes into the sight of one of your units or halls, it's checked off, for you only. Offline, that's the hall the rival builds near its start. Next comes the path to a warrior: building a village house and buying a villager (checked off as you do them), then a training fieldhouse, a barracks and a warrior, and last the map's own final objective (on Winter's Edge, "Clear the king's forest"; on The Outer Gates, "Fend off the monsters who breached the outer gates"). On Winter's Edge, the map's final objective is checked off for both players once the last monster is killed, the Troll among them.
 - **The end of the game:** when the forest is clear, the end screen says so (**Victory**) and shows both players' stats. **Continue** plays on in the same game, and **Main menu** leaves it (online, your friend's game then ends too). Once you've finished a main hall, losing your last one (burned down by monsters, or sold) puts you **out**; before your first, you're out only with nothing left, no units and no buildings (say your only pawn walked into a lair). Out, your village falls: every building of yours burns down to a ruin, its villagers with it, and your pawns and warriors are gone. It's **Defeat**, with only **Main menu**. Offline the game waits behind the end screen. Online, the other player plays on alone: a banner tells them "The other village has fallen", and their game leaves the match and goes on offline, so they can still clear the forest. (If both players are out, both have lost.)
 - **Pausing, saving and leaving:** the pause screen offers **Resume** (or Space, or Escape again), **Save game** and **Leave game**. Leaving asks first (**Stay**, **Save and leave** or **Leave**; Escape stays), so a stray press never loses a game. Online the match plays on while you're paused, and there's no saving.
-- **Saved games:** **Save game** writes the game to a file of your choosing (the system's save dialog on desktop; in the browser it downloads, named for its map and how far in it is), as many as you like, from any map. **Load game** on the main menu opens one (the system's file dialog, or the browser's file chooser) and the game picks up paused, exactly where it was: the sim's state (its checksum the same), the ground you'd explored and your view. A file that isn't a save, a save from another version of the game, or a damaged one is refused with a message.
+- **Saved games:** **Save game** writes the game to a file of your choosing (the system's save dialog on desktop; in the browser it downloads, named for its map and how far in it is), as many as you like, from any map. **Load game** on the main menu opens one (the system's file dialog, or the browser's file chooser) and the game picks up paused, exactly where it was: the sim's state (its checksum the same), the ground you'd explored and your view. A file that isn't a save, a save from another version of the game, or a damaged one is refused with a message. A save names its map (and a hash of it), so a save on a map file that's since gone, or changed, is refused too.
 
 ## Multiplayer
 
@@ -75,14 +75,39 @@ cargo run -- --server http://localhost:8080
 Choose **Multiplayer** in each, then one of:
 
 - **Quick match** pairs you with whoever is waiting, or waits for the next player.
-- **Play with a friend** starts a private match and shows its 5-character join code while it waits (up to 10 minutes, by default). **Cancel** (or Escape) stops waiting.
-- **Enter code** joins a friend's match. Type the code on the keyboard or tap the on-screen keys; a code never has the easily mixed up 0, O, 1, I or L.
+- **Play with a friend** asks which map to play, then starts a private match and shows its 5-character join code while it waits (up to 10 minutes, by default). **Cancel** (or Escape) stops waiting.
+- **Enter code** joins a friend's match, on the map they picked (its story is told once the match starts). Type the code on the keyboard or tap the on-screen keys; a code never has the easily mixed up 0, O, 1, I or L. If your copy of their map differs from theirs, or you don't have it, the match ends before it starts and both of you are told why.
 
 A friend's match needs a sharecmd server recent enough to have join codes; with an older one, the game says it needs updating.
 
 The Multiplayer button only shows on desktop when `--server` is given. In the browser it connects to port 8080 on the page's host, or to `?server=URL`.
 
 The websocket and HTTP code comes from orc's Rust ws library (`ORC_WS`, set in `orc-env.sh`), adapted from sharecmd's Rust demo client. Paths come from orc's pathfinding library (`ORC_PATHFINDING`), whose A* breaks ties the same way on every machine, so both players' units take the same paths.
+
+## Making a map
+
+A map is a file of data, in [RON](https://github.com/ron-rs/ron), in the `maps/` folder next to the game: every `*.ron` file there joins the map pick when the game starts. Winter's Edge (`maps/winters-edge.ron`) and The Outer Gates (`maps/outer-gates.ron`) are map files too, built into the game so it always has them; copy one to start from. A map only arranges what the game already has: its monsters, lair props, landmarks and buildings, by name (`TorchGoblin`, `GoblinHut`, `Monastery`, and a building in the rival's script lowercase, as `main_hall` or `house`). It names the game's art, never a copy of it, so a map file is safe to share.
+
+```ron
+Map(
+    name: "My Map",                          // its name in the pick, and its own: no two maps share one
+    final_objective: "Clear the valley",     // the objectives bubble's last line
+    intro: "...", preamble: ["..."],         // the story told before the game
+    spawns: [Vec2(700.0, 560.0), ...],       // where players start: at least 2
+    tiles: ["TT....", ...],                  // a row per 64 px: T a tree, F a fence, . open
+    lairs: [Lair(pos: Vec2(..), monsters: [(TorchGoblin, Vec2(56.0, -50.0))], props: [(GoblinHut, Vec2(..))])],
+    landmarks: [(Monastery, Vec2(2048.0, 1600.0))],
+    entrances: [Vec2(..)],                   // marked on the minimap
+    rival_script: [RivalStep(turn: 0, order: Build(main_hall, Vec2(250.0, 0.0))), ...],
+    raids: [Raid(night: 0, lair: 0, count: 2, boss: false, always: false)],
+    boss: Some(Boss(lair: 1, kind: Troll, offset: Vec2(100.0, 20.0), name: "The Troll")),
+    objective: ClearAll,                     // or ClearLair(n), or Survive(n)
+)
+```
+
+The world is 4096 by 3072 px. `//` comments are fine anywhere. When the game starts, a map file that can't be played is left out, and the map pick says why, naming the file: it doesn't parse (with RON's line and column), it has no name or another map's, fewer than 2 spawns, more rows than fit the world, something outside the world, a lair holding a pawn or a warrior, a boss or raid from a lair it doesn't have, a raid on a night past the third, an objective of a lair it doesn't have or of surviving no nights, or a rival training what no building trains.
+
+Online, a friend's match plays the map its host picks, if the friend has an identical copy of it (the game compares a hash of each copy's data, so comments and spacing don't matter); if not, the match ends before it starts and each player is told why. In the browser, the game fetches the map files listed in `maps/index.json`, which `build-web.sh` writes.
 
 ## Build and run
 
@@ -126,7 +151,7 @@ CI (`.github/workflows/rust.yml`) checks out orc's `main` next to this repo and 
 
 ## Web build
 
-Add the wasm target once with rustup, then build. `build-web.sh` runs the generator, builds `everkeep.wasm`, and copies it and orc ws's browser plugin (`orc_ws.js`) next to `index.html`.
+Add the wasm target once with rustup, then build. `build-web.sh` runs the generator, builds `everkeep.wasm`, and copies it and orc ws's browser plugin (`orc_ws.js`) next to `index.html`, and lists the map files in `maps/` beside the built-in ones in `maps/index.json`.
 
 ```bash
 rustup target add wasm32-unknown-unknown

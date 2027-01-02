@@ -16,7 +16,7 @@ cat << EOF
         .map(|sent| (sent.row, sent.target))
         .collect();
     if let Some((${v}i, ${v}target)) = ${v}fresh.last() {
-        let ${v}boss = ${!boss}.filter(|_| ${!raids}.get(*${v}i).is_some_and(|raid| raid.boss));
+        let ${v}boss = ${!boss}.as_ref().filter(|_| ${!raids}.get(*${v}i).is_some_and(|raid| raid.boss));
         let ${v}text = match (${v}boss, *${v}target == ${!me}) {
             (Some(${v}boss), true) => format!("{} is coming for your village!", ${v}boss.name),
             (Some(${v}boss), false) => format!("{} is raiding the other village.", ${v}boss.name),

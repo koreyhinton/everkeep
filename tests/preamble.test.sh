@@ -15,7 +15,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../src" || exit 1
 
 v=mn_
 # maps
-export ${v}brief_Intro=map.intro
+export ${v}brief_Intro='map.intro.as_str()'
 export ${v}brief_Preamble=map.preamble
 export ${v}brief_PaperTexture=paper_texture
 
@@ -33,10 +33,8 @@ EOF
 # the game's constants and types (the map and its preamble), and orc
 # pathfinding's PathGrid (World holds one)
 ./models.sh
-# and the maps (a file each), then MAPS, every map
-./maps/winters-edge.sh
-./maps/outer-gates.sh
-./maps/index.sh
+# and the built-in maps, read from their files: DEFAULT_MAP, OUTER_GATES, MAPS
+../tests/built-in-maps.sh ${v}
 ${ORC_PATHFINDING}/models.sh "${ORC_PATHFINDING_VERSION}" || exit 1
 
 cat << EOF
@@ -104,7 +102,7 @@ fn inside(inner: Rect, outer: Rect) -> bool {
 // screen; then "Click to continue".
 fn check_preamble(screen: Vec2) {
     let (screen_w, screen_h) = (screen.x, screen.y);
-    for map in MAPS {
+    for map in MAPS.iter() {
         let draws = preamble_on(map, screen);
         let paper: Vec<Rect> = draws.iter().filter(|draw| draw.kind == "paper").map(|draw| draw.rect).collect();
         assert_eq!(paper.len(), 9, "the parchment isn't a 9-slice");
@@ -147,7 +145,7 @@ fn check_preamble(screen: Vec2) {
 // a map with no intro draws no strip, and its note alone
 #[test]
 fn a_map_with_no_intro_shows_only_its_note() {
-    let map = Map { intro: "", ..DEFAULT_MAP };
+    let map = Map { intro: String::new(), ..DEFAULT_MAP.clone() };
     let draws = preamble_on(&map, vec2(800.0, 600.0));
     assert!(draws.iter().all(|draw| draw.kind != "strip"), "a strip with no intro on it");
     let words: Vec<&str> = draws.iter().filter(|draw| draw.kind == "text").flat_map(|draw| draw.text.split_whitespace()).collect();

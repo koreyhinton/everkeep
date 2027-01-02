@@ -42,8 +42,8 @@ export ${v}drawhudnb_Buildings=world.buildings
 export ${v}drawhud_HudButtons=hud_buttons
 export ${v}drawhud_Upkeep=upkeep
 export ${v}quests_Objectives=world.objectives[world.me]
-export ${v}quests_MapName=DEFAULT_MAP.name
-export ${v}quests_FinalObjective=DEFAULT_MAP.final_objective
+export ${v}quests_MapName='DEFAULT_MAP.name.as_str()'
+export ${v}quests_FinalObjective='DEFAULT_MAP.final_objective.as_str()'
 export ${v}quests_Open=world.objectives_open
 export ${v}quests_QuestsToggle=quests_toggle
 export ${v}statsdraw_Stats=stats
@@ -64,10 +64,8 @@ EOF
 
 # the game's constants and types, and orc pathfinding's PathGrid (World holds one)
 ./models.sh
-# and the maps (a file each), then MAPS, every map
-./maps/winters-edge.sh
-./maps/outer-gates.sh
-./maps/index.sh
+# and the built-in maps, read from their files: DEFAULT_MAP, OUTER_GATES, MAPS
+../tests/built-in-maps.sh ${v}
 ${ORC_PATHFINDING}/models.sh "${ORC_PATHFINDING_VERSION}" || exit 1
 
 cat << EOF

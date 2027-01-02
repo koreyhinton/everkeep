@@ -138,7 +138,7 @@ cat << EOF
         }
     }
     // and the map's boss, in its lair, after them
-    if let Some(${v}boss) = ${!map}.boss {
+    if let Some(${v}boss) = &${!map}.boss {
         if let Some(${v}lair) = ${!map}.lairs.get(${v}boss.lair) {
             let ${v}pos = ${v}lair.pos + ${v}boss.offset;
             ${!world}.units.push(Unit {

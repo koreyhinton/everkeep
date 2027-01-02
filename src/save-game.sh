@@ -2,18 +2,19 @@
 
 v=$1
 # maps
-. ${NSMAP}/bind ${v} World MapIndex Tick Turn Confirmed Text
+. ${NSMAP}/bind ${v} World MapName MapHash Tick Turn Confirmed Text
 
 cat << EOF
 
     // an offline game as a save (Save): the sim's state, main.sh's lockstep
     // counters (Tick, Turn, the Confirmed turns not yet applied) and this
-    // player's explored fog and view, written as JSON (Text). MapIndex is
-    // the map's index in MAPS.
+    // player's explored fog and view, written as JSON (Text), with its map's
+    // name (MapName) and hash (MapHash, map-hash.sh's).
     let ${v}save = Save {
         game: SAVE_GAME.to_string(),
         version: SAVE_VERSION,
-        map: ${!map_index},
+        map: ${!map_name}.to_string(),
+        map_hash: ${!map_hash},
         tick: ${!tick},
         turn: ${!turn},
         confirmed: ${!confirmed}.iter().map(|(turn, cmds)| (*turn, cmds.clone())).collect(),

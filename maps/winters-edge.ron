@@ -1,0 +1,196 @@
+// Winter's Edge, the default map (online games play it): its data only,
+// in RON (see the README's "Making a map"). One spawn spot toward each
+// corner of the world, with room to build on every side of it.
+Map(
+    name: "Winter's Edge",
+    final_objective: "Clear the king's forest",
+    intro: "As you enter the land surrounding the noxious woods, you break the royal family's seal on a message meant for your arrival, unroll it, and read the words, words that are equally inspiring and troubling:",
+    preamble: [
+        "\"New settlements are forming as far into the land as one can go, out to a place known in days past as Winter's Edge. The royal family has sanctioned these settlements, in lands that once thrived before the beasts arrived. These evil beas- nay, monsters! - have emerged from the deepest, uttermost, uninhabitable pith of the forest to plunder and kill. The royal family applauds your bravery. May divine protection be with you, and may the creatures of the Woods be condemned. Goodwill toward you, as you go to a place where we cannot.\"",
+    ],
+    spawns: [
+        Vec2(700.0, 560.0), // top-left
+        Vec2(3396.0, 560.0), // top-right
+        Vec2(700.0, 2552.0), // bottom-left
+        Vec2(3396.0, 2552.0), // bottom-right
+    ],
+    // trees along the edges, 2 or 3 deep, clear of the spawn spots, and the
+    // king's forest in the middle: a ring of trees around three clearings in a
+    // row (a lair in each), with a lane in from each side. It keeps clear of
+    // the ground a base needs around every spawn spot (the rival_script's,
+    // wherever its start spreads to), with 16 rows or more for a base above it
+    // and below it. 'T' is a tree and 'F' a fence (both block walking and
+    // building), anything else grass; one row of 64 px tiles per string.
+    tiles: [
+        "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+        "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+        "TT.................T...T...T..T.T....T...T..T.T...............TT",
+        "TTT...........................................................TT",
+        "TT............................................................TT",
+        "TT...........................................................TTT",
+        "TT............................................................TT",
+        "TTT...........................................................TT",
+        "TT...........................................................TTT",
+        "TT............................................................TT",
+        "TTT..........................................................TTT",
+        "TT............................................................TT",
+        "TTT...........................................................TT",
+        "TT............................................................TT",
+        "TT...........................................................TTT",
+        "TT............................................................TT",
+        "TTT...........................T..T............................TT",
+        "TT............................T..T...........................TTT",
+        "TT............................T..T............................TT",
+        "TTT.................TTTTTTTTTTT..TTTTTTTTTTT.................TTT",
+        "TT................TTTTTTTTTTTT....TTTTTTTTTTTT................TT",
+        "TTT..............TTT......T..........T......TTT...............TT",
+        "TT..FFFF.........TTT......T..........T......TTT.........FFFF..TT",
+        "TT..F..F................................................F..F.TTT",
+        "TT..F..F................................................F..F..TT",
+        "TTT.FF.F.........TTT......T..........T......TTT.........F.FF..TT",
+        "TT................TTT.....T..........T.....TTT...............TTT",
+        "TT..................TTTTTTTTTTT..TTTTTTTTTTT..................TT",
+        "TTT...........................T..T...........................TTT",
+        "TT............................T..T............................TT",
+        "TTT...........................T..T............................TT",
+        "TT............................................................TT",
+        "TT...........................................................TTT",
+        "TT............................................................TT",
+        "TTT...........................................................TT",
+        "TT............................................................TT",
+        "TT............................................................TT",
+        "TTT...........................................................TT",
+        "TT............................FFFF............................TT",
+        "TT............................F..F...........................TTT",
+        "TT............................F..F............................TT",
+        "TTT...........................FF.F............................TT",
+        "TT...........................................................TTT",
+        "TT............................................................TT",
+        "TTT..........................................................TTT",
+        "TT...............T..T...T.T....T..T....T.T..T.................TT",
+        "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+        "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+    ],
+    // the monsters' camps, their monsters and props by how far from the
+    // middle (pos): the monsters are there from the start
+    lairs: [
+        // the goblins' camp, in the west clearing
+        Lair(
+            pos: Vec2(1472.0, 1496.0),
+            monsters: [
+                (TorchGoblin, Vec2(56.0, -50.0)),
+                (TorchGoblin, Vec2(110.0, 40.0)),
+                (SpearGoblin, Vec2(-40.0, 60.0)),
+            ],
+            props: [
+                (GoblinHut, Vec2(-64.0, -56.0)),
+                (SkullSpike, Vec2(-150.0, -40.0)),
+                (Bones, Vec2(40.0, 90.0)),
+            ],
+        ),
+        // the heart of the forest, around the dead tree
+        Lair(
+            pos: Vec2(2048.0, 1516.0),
+            monsters: [
+                (Gnoll, Vec2(30.0, -10.0)),
+                (Gnoll, Vec2(150.0, -80.0)),
+                (TorchGoblin, Vec2(-30.0, 80.0)),
+                (SpearGoblin, Vec2(210.0, 50.0)),
+            ],
+            props: [
+                (DeadTree, Vec2(-160.0, 20.0)),
+                (SkullSpike, Vec2(-60.0, -100.0)),
+                (SkullSpike, Vec2(250.0, -100.0)),
+                (Bones, Vec2(90.0, 40.0)),
+            ],
+        ),
+        // the bears' cave, in the east clearing
+        Lair(
+            pos: Vec2(2624.0, 1496.0),
+            monsters: [
+                (Bear, Vec2(-70.0, 40.0)),
+                (Bear, Vec2(80.0, 60.0)),
+            ],
+            props: [
+                (Cave, Vec2(0.0, -56.0)),
+                (Bones, Vec2(130.0, 0.0)),
+                (Bones, Vec2(10.0, 80.0)),
+            ],
+        ),
+    ],
+    // three homesteads the monsters overran before the new settlements
+    // came: a fence (its tiles above, 'F', broken open where its gate was)
+    // around the scorched floor, the rubble, a skull and a bone, by their
+    // bottom-center in world space
+    landmarks: [
+        // west, between the two bases on the left
+        (Scorch, Vec2(384.0, 1480.0)),
+        (Rubble, Vec2(384.0, 1568.0)),
+        (Skull, Vec2(424.0, 1590.0)),
+        (Bones, Vec2(348.0, 1594.0)),
+        // east, between the two on the right
+        (Scorch, Vec2(3712.0, 1480.0)),
+        (Rubble, Vec2(3712.0, 1568.0)),
+        (Skull, Vec2(3672.0, 1590.0)),
+        (Bones, Vec2(3748.0, 1594.0)),
+        // south, between the two at the bottom
+        (Scorch, Vec2(2048.0, 2504.0)),
+        (Rubble, Vec2(2048.0, 2592.0)),
+        (Skull, Vec2(2088.0, 2614.0)),
+        (Bones, Vec2(2012.0, 2618.0)),
+    ],
+    // the ways into the forest, where monsters come out and players go in
+    entrances: [
+        Vec2(1088.0, 1536.0), // west
+        Vec2(3008.0, 1536.0), // east
+        Vec2(2048.0, 1024.0), // north
+        Vec2(2048.0, 1984.0), // south
+    ],
+    // the offline rival's build order. A keep beside its start, a house below
+    // it with two villagers (the first free with the house), a second pawn,
+    // then (after a minute) a second house and four more villagers (one free).
+    // Then a training fieldhouse beside the keep, a barracks below that and a
+    // warrior, and last the archers: the fieldhouse's upgrade, a guard tower
+    // toward the forest, and the keep's two levels. Train steps count
+    // villagers had, free or bought. Turns are 100 ms; a Build's spot is from
+    // where the rival started, mirrored toward the middle of the world.
+    // Nothing may stand on a step's site when its turn comes, or the script
+    // waits forever: keep sites clear of where units step out (48 px below a
+    // building) and wait.
+    rival_script: [
+        RivalStep(turn: 0, order: Build(main_hall, Vec2(250.0, 0.0))),
+        RivalStep(turn: 0, order: Build(house, Vec2(250.0, 330.0))),
+        RivalStep(turn: 0, order: Train(Villager)),
+        RivalStep(turn: 0, order: Train(Villager)),
+        RivalStep(turn: 0, order: Train(Pawn)),
+        RivalStep(turn: 600, order: Build(house, Vec2(-170.0, 330.0))),
+        RivalStep(turn: 600, order: Train(Villager)),
+        RivalStep(turn: 600, order: Train(Villager)),
+        RivalStep(turn: 600, order: Train(Villager)),
+        RivalStep(turn: 600, order: Train(Villager)),
+        RivalStep(turn: 600, order: Build(fieldhouse, Vec2(650.0, 0.0))),
+        RivalStep(turn: 600, order: Build(barracks, Vec2(650.0, 330.0))),
+        RivalStep(turn: 600, order: Train(Warrior)),
+        RivalStep(turn: 600, order: Upgrade(fieldhouse)),
+        RivalStep(turn: 600, order: Build(tower, Vec2(950.0, 330.0))),
+        RivalStep(turn: 600, order: Upgrade(tower)),
+        RivalStep(turn: 600, order: Upgrade(main_hall)),
+        RivalStep(turn: 600, order: Upgrade(main_hall)),
+    ],
+    // what comes out of the forest each night after a greedy player (tuned
+    // in PR 5d; the balance_ tests in lockstep hold them): lairs 0, 1 and 2
+    // are the goblins' camp, the heart of the forest and the bears' cave
+    raids: [
+        Raid(night: 0, lair: 0, count: 2, boss: false, always: false),
+        Raid(night: 1, lair: 0, count: 3, boss: false, always: false),
+        Raid(night: 1, lair: 1, count: 2, boss: false, always: false),
+        Raid(night: 2, lair: 0, count: 3, boss: false, always: false),
+        Raid(night: 2, lair: 1, count: 3, boss: false, always: false),
+        Raid(night: 2, lair: 2, count: 3, boss: false, always: false),
+    ],
+    // the Troll, in the heart of the forest: it stays there, never raiding
+    // (no raid brings it), for the players to come and fight
+    boss: Some(Boss(lair: 1, kind: Troll, offset: Vec2(100.0, 20.0), name: "The Troll")),
+    // clear the king's forest: every monster dead, the Troll among them
+    objective: ClearAll,
+)
